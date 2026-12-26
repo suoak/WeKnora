@@ -51,7 +51,8 @@ func personalIdentityPGFixture(t *testing.T) (*gorm.DB, context.Context, interfa
 	require.NoError(t, err)
 	require.NoError(t, db.Exec(`CREATE TABLE users (
 id varchar(36) PRIMARY KEY, is_active boolean NOT NULL DEFAULT true, deleted_at timestamptz)`).Error)
-	require.NoError(t, db.AutoMigrate(&types.TenantAPIKey{}, &types.AuditLog{}))
+	require.NoError(t, db.AutoMigrate(&types.TenantAPIKey{}, &types.APIKeyTenantScope{},
+		&types.APIKeyKnowledgeBaseScope{}, &types.AuditLog{}))
 	// Apply the actual 003075 identity column/constraint SQL, rather than
 	// inventing a permissive identity key schema for the fixture.
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", "versioned",
@@ -64,6 +65,45 @@ id varchar(36) PRIMARY KEY, is_active boolean NOT NULL DEFAULT true, deleted_at 
 	require.NoError(t, db.Exec("INSERT INTO users(id) VALUES (?)", owner).Error)
 	ctx := types.WithPrincipal(context.Background(), types.Principal{Type: types.PrincipalWebUser, ID: owner})
 	return db, ctx, NewTenantAPIKeyService(apprepo.NewTenantAPIKeyRepository(db))
+}
+
+func TestPersonalIdentityKeyPostgresOrdinaryEmptyScopeAuditRemainsAtomic(t *testing.T) {
+	db, ctx, _ := personalIdentityPGFixture(t)
+	principal, _ := types.PrincipalFromContext(ctx)
+	owner := principal.ID
+	repo := apprepo.NewTenantAPIKeyRepository(db)
+	personal := repo.(interfaces.UserMCPAPIKeyRepository)
+	key := &types.TenantAPIKey{
+		ScopeType: types.APIKeyScopeUserMCP, OwnerUserID: &owner,
+		Name: "synthetic-legacy-empty", ClientType: types.MCPClientGeneric,
+		KeyHash: "synthetic-legacy-hash", Capabilities: types.StringArray{"retrieve"},
+	}
+	require.NoError(t, repo.CreateAPIKey(ctx, key))
+	var before int64
+	require.NoError(t, db.Model(&types.AuditLog{}).Count(&before).Error)
+	require.EqualValues(t, 1, before, "PG empty-scope ordinary creation is still atomically audited")
+	require.NoError(t, db.Exec(`CREATE FUNCTION ordinary_empty_audit_fault() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN RAISE EXCEPTION 'synthetic ordinary audit fault'; END $$;
+CREATE TRIGGER ordinary_empty_audit_fault BEFORE INSERT ON audit_logs
+FOR EACH ROW EXECUTE FUNCTION ordinary_empty_audit_fault()`).Error)
+	_, err := personal.RotateUserMCPAPIKey(ctx, owner, key.ID, key.KeyHash, "must-rollback", "hint", nil)
+	require.Error(t, err)
+	require.Error(t, personal.RevokeUserMCPAPIKey(ctx, owner, key.ID))
+	create := &types.TenantAPIKey{
+		ScopeType: types.APIKeyScopeUserMCP, OwnerUserID: &owner,
+		Name: "blocked", ClientType: types.MCPClientGeneric, KeyHash: "blocked-create",
+		Capabilities: types.StringArray{"retrieve"},
+	}
+	require.Error(t, repo.CreateAPIKey(ctx, create))
+	var stored types.TenantAPIKey
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).First(&stored, key.ID).Error)
+	require.Equal(t, key.KeyHash, stored.KeyHash)
+	require.Nil(t, stored.RevokedAt)
+	var keys, audits int64
+	require.NoError(t, db.Model(&types.TenantAPIKey{}).Count(&keys).Error)
+	require.NoError(t, db.Model(&types.AuditLog{}).Count(&audits).Error)
+	require.EqualValues(t, 1, keys)
+	require.Equal(t, before, audits)
 }
 
 func TestPersonalIdentityKeyPostgresLifecycleAndAuditAtomicity(t *testing.T) {

@@ -40,7 +40,7 @@ func (r *tenantAPIKeyRepository) CreateAPIKey(ctx context.Context, key *types.Te
 		scopes := key.TenantScopes
 		err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			if key.IdentityOnly {
-				if err := lockPersonalIdentityOwner(tx, ctx, *key.OwnerUserID); err != nil {
+				if err := lockPersonalIdentityOwner(ctx, tx, *key.OwnerUserID); err != nil {
 					return err
 				}
 			}
@@ -70,7 +70,10 @@ func (r *tenantAPIKeyRepository) CreateAPIKey(ctx context.Context, key *types.Te
 				scopes[i].KnowledgeBases = children
 			}
 			key.TenantScopes = scopes
-			if key.IdentityOnly || len(scopes) == 0 {
+			// Empty-scope system audit is part of the PostgreSQL business
+			// identity feature. Ordinary Lite keys keep their existing lifecycle;
+			// identity-only issuance was already refused above on Lite.
+			if key.IdentityOnly || (r.SupportsPersonalIdentityKeys() && len(scopes) == 0) {
 				if key.OwnerUserID == nil {
 					return errPersonalIdentityMutation
 				}
@@ -246,7 +249,7 @@ func (r *tenantAPIKeyRepository) ReplaceUserMCPAPIKey(ctx context.Context, userI
 				}
 			}
 		}
-		if empty || len(key.TenantScopes) == 0 {
+		if r.SupportsPersonalIdentityKeys() && (empty || len(key.TenantScopes) == 0) {
 			return personalIdentityAudit(tx, current, userID, types.AuditActionUserMCPKeyUpdated)
 		}
 		return nil
@@ -318,7 +321,7 @@ func (r *tenantAPIKeyRepository) RotateUserMCPAPIKey(
 		if res.RowsAffected != 1 {
 			return ErrTenantAPIKeyNotFound
 		}
-		if empty {
+		if empty && r.SupportsPersonalIdentityKeys() {
 			return personalIdentityAudit(tx, current, userID, types.AuditActionUserMCPKeyRotated)
 		}
 		return nil
@@ -355,7 +358,7 @@ func (r *tenantAPIKeyRepository) RevokeUserMCPAPIKey(ctx context.Context, userID
 		if res.RowsAffected != 1 {
 			return ErrTenantAPIKeyNotFound
 		}
-		if empty {
+		if empty && r.SupportsPersonalIdentityKeys() {
 			return personalIdentityAudit(tx, current, userID, types.AuditActionUserMCPKeyRevoked)
 		}
 		return nil

@@ -450,7 +450,7 @@ func (h *TenantHandler) CreateUserMCPAPIKey(c *gin.Context) {
 		if len(req.Capabilities) != 0 || len(req.TenantScopes) != 0 ||
 			(req.FullAccess != nil && *req.FullAccess) || req.TenantID != nil || len(req.KnowledgeBaseIDs) != 0 ||
 			(req.PersonalScopeMode != "" && req.PersonalScopeMode != "fixed") {
-			c.Error(errors.NewValidationError("identity-only MCP key cannot carry knowledge authorization"))
+			_ = c.Error(errors.NewValidationError("identity-only MCP key cannot carry knowledge authorization"))
 			return
 		}
 		scopes = []types.APIKeyTenantScope{}
@@ -508,17 +508,17 @@ func (h *TenantHandler) UpdateUserMCPAPIKey(c *gin.Context) {
 	oldRows, e := svc.ListUserMCPAPIKeys(c.Request.Context(), uid)
 	if e != nil {
 		if !personalIdentityKeyHTTPError(c, e) {
-			c.Error(errors.NewInternalServerError("MCP API key service unavailable"))
+			_ = c.Error(errors.NewInternalServerError("MCP API key service unavailable"))
 		}
 		return
 	}
 	oldKey := findUserMCPKey(oldRows, id)
 	if oldKey == nil {
-		c.Error(errors.NewNotFoundError("MCP API key not found"))
+		_ = c.Error(errors.NewNotFoundError("MCP API key not found"))
 		return
 	}
 	if req.IdentityOnly != nil && *req.IdentityOnly != oldKey.IdentityOnly {
-		c.Error(errors.NewValidationError("credential issuance category is immutable"))
+		_ = c.Error(errors.NewValidationError("credential issuance category is immutable"))
 		return
 	}
 	clientType := req.ClientType
@@ -540,7 +540,7 @@ func (h *TenantHandler) UpdateUserMCPAPIKey(c *gin.Context) {
 	if oldKey.IdentityOnly {
 		if len(capabilities) != 0 || len(req.TenantScopes) != 0 ||
 			(req.FullAccess != nil && *req.FullAccess) || req.TenantID != nil || len(req.KnowledgeBaseIDs) != 0 {
-			c.Error(errors.NewValidationError("identity-only MCP key cannot carry knowledge authorization"))
+			_ = c.Error(errors.NewValidationError("identity-only MCP key cannot carry knowledge authorization"))
 			return
 		}
 		scopes = []types.APIKeyTenantScope{}
@@ -621,7 +621,7 @@ func (h *TenantHandler) PatchUserMCPAPIKey(c *gin.Context) {
 		return
 	}
 	if req.IdentityOnly != nil && *req.IdentityOnly != oldKey.IdentityOnly {
-		c.Error(errors.NewValidationError("credential issuance category is immutable"))
+		_ = c.Error(errors.NewValidationError("credential issuance category is immutable"))
 		return
 	}
 	updated := &types.TenantAPIKey{
@@ -633,7 +633,7 @@ func (h *TenantHandler) PatchUserMCPAPIKey(c *gin.Context) {
 	}
 	if req.PersonalScopeMode != nil || (oldKey.IdentityOnly &&
 		((req.FullAccess != nil && *req.FullAccess) || req.TenantID != nil || len(req.KnowledgeBaseIDs) != 0)) {
-		c.Error(errors.NewValidationError("credential issuance category or authorization is immutable"))
+		_ = c.Error(errors.NewValidationError("credential issuance category or authorization is immutable"))
 		return
 	}
 	if req.Name != nil {
@@ -652,7 +652,7 @@ func (h *TenantHandler) PatchUserMCPAPIKey(c *gin.Context) {
 	if req.TenantScopes != nil {
 		if oldKey.IdentityOnly {
 			if len(*req.TenantScopes) != 0 {
-				c.Error(errors.NewValidationError("identity-only MCP key cannot carry knowledge authorization"))
+				_ = c.Error(errors.NewValidationError("identity-only MCP key cannot carry knowledge authorization"))
 				return
 			}
 			updated.TenantScopes = []types.APIKeyTenantScope{}

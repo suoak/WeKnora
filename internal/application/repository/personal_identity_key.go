@@ -25,14 +25,14 @@ func fixedPersonalIdentityError(err error) error {
 
 // SupportsPersonalIdentityKeys reports the versioned PostgreSQL-only capability.
 func (r *tenantAPIKeyRepository) SupportsPersonalIdentityKeys() bool {
-	return r != nil && r.db != nil && r.db.Dialector.Name() == "postgres"
+	return r != nil && r.db != nil && r.db.Name() == "postgres"
 }
 
-func lockPersonalIdentityOwner(tx *gorm.DB, ctx context.Context, userID string) error {
+func lockPersonalIdentityOwner(ctx context.Context, tx *gorm.DB, userID string) error {
 	principal, ok := types.PrincipalFromContext(ctx)
 	_, machine := types.TenantAPIKeyScopeFromContext(ctx)
 	if !ok || principal.Type != types.PrincipalWebUser || principal.ID != userID || userID == "" ||
-		machine || (tx.Dialector.Name() != "postgres" && tx.Dialector.Name() != "sqlite") {
+		machine || (tx.Name() != "postgres" && tx.Name() != "sqlite") {
 		return errPersonalIdentityMutation
 	}
 	var owner struct{ ID string }
@@ -48,7 +48,7 @@ func (r *tenantAPIKeyRepository) revokePersonalIdentityKey(ctx context.Context, 
 		return types.ErrPersonalIdentityUnsupported
 	}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockPersonalIdentityOwner(tx, ctx, userID); err != nil {
+		if err := lockPersonalIdentityOwner(ctx, tx, userID); err != nil {
 			return err
 		}
 		// Revocation may disable an owned identity credential with corrupted
@@ -76,7 +76,7 @@ func (r *tenantAPIKeyRepository) CommitUserMCPKeyAccess(ctx context.Context, use
 		return errPersonalIdentityMutation
 	}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockPersonalIdentityOwner(tx, ctx, userID); err != nil {
+		if err := lockPersonalIdentityOwner(ctx, tx, userID); err != nil {
 			return err
 		}
 		var current types.TenantAPIKey
@@ -86,7 +86,7 @@ func (r *tenantAPIKeyRepository) CommitUserMCPKeyAccess(ctx context.Context, use
 		if err != nil {
 			return ErrTenantAPIKeyNotFound
 		}
-		if current.IdentityOnly && tx.Dialector.Name() != "postgres" {
+		if current.IdentityOnly && tx.Name() != "postgres" {
 			return errPersonalIdentityMutation
 		}
 		if action == types.AuditActionUserMCPKeyRevealed && (current.RevokedAt != nil ||
@@ -121,7 +121,7 @@ func personalIdentityAudit(tx *gorm.DB, key *types.TenantAPIKey, userID string, 
 }
 
 func lockPersonalIdentityKey(tx *gorm.DB, userID string, id uint64) (*types.TenantAPIKey, error) {
-	if tx.Dialector.Name() != "postgres" {
+	if tx.Name() != "postgres" {
 		return nil, errPersonalIdentityMutation
 	}
 	current, err := lockUserMCPMutationKey(tx, userID, id)
@@ -162,7 +162,7 @@ func (r *tenantAPIKeyRepository) replacePersonalIdentityKey(ctx context.Context,
 	}
 	var result *types.TenantAPIKey
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockPersonalIdentityOwner(tx, ctx, userID); err != nil {
+		if err := lockPersonalIdentityOwner(ctx, tx, userID); err != nil {
 			return err
 		}
 		current, err := lockPersonalIdentityKey(tx, userID, key.ID)
@@ -204,7 +204,7 @@ func (r *tenantAPIKeyRepository) RotateIdentityOnlyUserMCPAPIKey(ctx context.Con
 	}
 	var result *types.TenantAPIKey
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockPersonalIdentityOwner(tx, ctx, userID); err != nil {
+		if err := lockPersonalIdentityOwner(ctx, tx, userID); err != nil {
 			return err
 		}
 		current, err := lockPersonalIdentityKey(tx, userID, id)
