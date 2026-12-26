@@ -4,6 +4,7 @@ package repository_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -108,22 +109,53 @@ func TestPRBManifestPostgresBoundaryDifferential(t *testing.T) {
 			store := manifestRepo(t, f)
 			req := manifestRequest("kb")
 			ctx := f.Context()
+			// The sealed stream retains ordered run/pass/fail events but no raw
+			// errors. Check the deadline separately from other failure classes.
+			stage := func(name string, verify func(*testing.T)) {
+				t.Helper()
+				if n != 9886 {
+					verify(t)
+					return
+				}
+				if !t.Run(name, verify) {
+					t.FailNow()
+				}
+			}
 			m, err := store.LoadPortalPublishedManifest(ctx, req)
-			require.NoError(t, err)
-			require.EqualValues(t, n, m.LiveDocCount)
-			require.EqualValues(t, n, m.ReadableDocCount)
-			probe, err := store.ProbePortalManifestSize(ctx, req)
-			require.NoError(t, err)
-			require.EqualValues(t, min(n, 2049), probe)
+			stage("load_deadline", func(t *testing.T) {
+				require.False(t, errors.Is(err, context.DeadlineExceeded))
+			})
+			stage("load", func(t *testing.T) {
+				require.NoError(t, err)
+				require.NotNil(t, m)
+			})
+			stage("counts", func(t *testing.T) {
+				require.EqualValues(t, n, m.LiveDocCount)
+				require.EqualValues(t, n, m.ReadableDocCount)
+			})
+			stage("probe", func(t *testing.T) {
+				probe, err := store.ProbePortalManifestSize(ctx, req)
+				require.NoError(t, err)
+				require.EqualValues(t, min(n, 2049), probe)
+			})
 			// Independent row oracle, not the manifest's count or list implementation.
 			var oracle []string
-			require.NoError(t, f.DB.Raw(`SELECT id FROM knowledges WHERE knowledge_base_id='kb' AND tenant_id=99 AND deleted_at IS NULL AND type IN ('file','manual') AND parse_status='completed' AND enable_status='enabled' ORDER BY id`).Scan(&oracle).Error)
-			require.Len(t, oracle, n)
+			stage("oracle", func(t *testing.T) {
+				require.NoError(t, f.DB.Raw(`SELECT id FROM knowledges
+ WHERE knowledge_base_id='kb' AND tenant_id=99 AND deleted_at IS NULL AND type IN ('file','manual')
+ AND parse_status='completed' AND enable_status='enabled' ORDER BY id`).Scan(&oracle).Error)
+				require.Len(t, oracle, n)
+			})
 			for start := 0; start < len(oracle); start += 256 {
 				ids := oracle[start:min(start+256, len(oracle))]
 				checked, err := store.CheckPortalManifestDocuments(ctx, req, ids)
-				require.NoError(t, err)
-				require.Equal(t, ids, checked.MatchedIDs)
+				stage("batch_deadline", func(t *testing.T) {
+					require.False(t, errors.Is(err, context.DeadlineExceeded))
+				})
+				stage("batch", func(t *testing.T) {
+					require.NoError(t, err)
+					require.Equal(t, ids, checked.MatchedIDs)
+				})
 			}
 			if n <= 2048 {
 				old := repository.NewEnterpriseAccessRepository(f.DB)

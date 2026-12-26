@@ -41,7 +41,12 @@ func TestPortalManifestAggregateBinding(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			pool, mock, err := sqlmock.New()
 			require.NoError(t, err)
-			defer pool.Close()
+			t.Cleanup(func() {
+				if err := pool.Close(); err != nil {
+					t.Errorf("close manifest pool: %v", err)
+				}
+				require.NoError(t, mock.ExpectationsWereMet())
+			})
 			db, err := gorm.Open(postgres.New(postgres.Config{Conn: pool}), &gorm.Config{})
 			require.NoError(t, err)
 			mock.ExpectQuery("SELECT attname FROM pg_attribute").WithArgs("knowledge_bases").
@@ -94,6 +99,7 @@ func TestPortalManifestAggregateBinding(t *testing.T) {
 			} else {
 				mock.ExpectRollback()
 			}
+			mock.ExpectClose()
 			m, err := store.LoadPortalPublishedManifest(t.Context(), r)
 			if success {
 				require.NoError(t, err)
@@ -108,7 +114,6 @@ func TestPortalManifestAggregateBinding(t *testing.T) {
 					require.ErrorIs(t, err, access.ErrForbidden)
 				}
 			}
-			require.NoError(t, mock.ExpectationsWereMet())
 		})
 	}
 }
