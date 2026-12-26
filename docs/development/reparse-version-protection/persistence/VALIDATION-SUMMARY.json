@@ -1,0 +1,96 @@
+{
+  "toolchain": "go1.26.0 windows/amd64",
+  "checks": {
+    "tests": {
+      "distinct_names": 129,
+      "executions": 129,
+      "skips": 0,
+      "failures": 0,
+      "exit": 0
+    },
+    "race-final": {
+      "distinct_names": 129,
+      "executions": 1290,
+      "skips": 0,
+      "failures": 0,
+      "exit": 0
+    },
+    "clean-checkout": {
+      "distinct_names": 129,
+      "executions": 129,
+      "skips": 0,
+      "failures": 0,
+      "exit": 0
+    },
+    "vet-final": {
+      "exit": 0,
+      "execution": "completed"
+    },
+    "vet-pg-final": {
+      "exit": 0,
+      "execution": "completed"
+    },
+    "build-final": {
+      "exit": 0,
+      "execution": "completed"
+    },
+    "pg-compile-final": {
+      "exit": 0,
+      "execution": "compile only, no selected tests"
+    },
+    "aggregate_statement_coverage": "84.3%"
+  },
+  "not_run": [
+    "PostgreSQL execution",
+    "PostgreSQL cross-process CAS execution",
+    "Linux race",
+    "real authorization/index integration",
+    "full repository checks"
+  ],
+  "publication": "local review only; no push or CI trigger",
+  "red_then_green": {
+    "F1": "equivalent extracted original guard rejected by opener-spy regression; final guard tests pass",
+    "F3": "original claim retry and rollback-error regressions fail before fixes; final publication barrier tests pass",
+    "F4": "original Bootstrap collision regression fails; final conflict/storage tests pass",
+    "F5": "original unsafe identifier regressions fail; final identifier and namespace bounds pass",
+    "F6": "missing API probe using fail-closed placeholder fails before implementation; final retained-read tests pass",
+    "F7": "original source audit rejects raw evidence and credential literal; final source-only audit passes"
+  },
+  "prepared_ci": {
+    "runtime": "NOT_RUN",
+    "linux_gate": true,
+    "expected_named_cases": 140,
+    "required_pg_named_cases": 11,
+    "yaml": "parsed",
+    "bash": "syntax pass",
+    "simulated_audit_cases": [
+      "positive",
+      "skip",
+      "empty",
+      "missing-occurrence",
+      "omit-ordinary",
+      "wrong-package",
+      "build-fail",
+      "extra-name",
+      "duplicate-package"
+    ],
+    "python_optimized_empty_rejected": true
+  },
+  "reviewed_model_sha256": {
+    "version.go": "c08fdd735e9a3692eb72965ce17b6d8f583020827c9f54278875c7cc0afd405f",
+    "version_test.go": "f9809205edf2fe58cdd423d502a10411b85f9ca019b297e04260a3e581c0b5e2",
+    "review_regression_test.go": "796af72d41790b48d33d5a02de2f759f216fb032e74dbdd0f98e64208cdeaef7"
+  },
+  "internal_evidence_sha256": {
+    "clean-checkout.jsonl": "9b4eef0ce5d778b3cfebb622bab9cf45cbc5da960a45049cc7532be5b8e10f3b",
+    "tests.jsonl": "236c4e0cebaa8342ec9fe38c8fbc464675d40ebbbb6de2c6b1601564e257db7c",
+    "race-final.jsonl": "5705e54a96d87311dbac5aa36d35cc05f91951d7b0d8e2644d87735de46ae856",
+    "coverage.out": "6114d6666ffecc047e5a5a88d0ee6f550896abb70639f11e4a17090ef2252320",
+    "red-F1.jsonl": "d5e9f1126625dd7db6e71a656c61ad1cf152e803321ea6dfd1bca2bde5b09745",
+    "red-F3-F4-F5.jsonl": "2d1ee38f0c9c223b3dc8b0ceb28cd59e281879d73d9b5928c98412a8cfaa3196",
+    "red-F3-rollback.jsonl": "2916575cd1d4aa5a2d30d7db22d0c6d03350efd63e0ab78452b7ab5ba10e1571",
+    "red-F6.jsonl": "198b43568aa8bb2dbeed4c21fe78a0e197f358ceeed49e717ef822b9ab24e2ad",
+    "red-F7.log": "764dc37bb8626dbb090e478a7d34258fef7cb5143fb7df1101a36cf06a4c42a2",
+    "pg-opt-in-denial.jsonl": "ceccca3c09f928c7a947a384386792595f1ae106116b4ff33853d41e861cf0db"
+  }
+}
