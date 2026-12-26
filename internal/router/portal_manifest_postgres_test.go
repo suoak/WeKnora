@@ -110,8 +110,12 @@ func TestPRBManifestPostgresAuthenticatedHTTPAndRace(t *testing.T) {
 		require.NotEmpty(t, reply.Result.Content)
 		return reply
 	}
-	check("list_knowledge_bases", map[string]any{}, false)
-	check("get_knowledge_base", map[string]any{"knowledge_base_id": "bulk"}, false)
+	catalog := check("list_knowledge_bases", map[string]any{}, false)
+	require.Contains(t, catalog.Result.Content[0].Text, `"bulk"`)
+	require.Contains(t, catalog.Result.Content[0].Text, `"small"`)
+	require.NotContains(t, catalog.Result.Content[0].Text, `"hidden"`)
+	metadata := check("get_knowledge_base", map[string]any{"knowledge_base_id": "bulk"}, false)
+	require.Contains(t, metadata.Result.Content[0].Text, "2049")
 	page := check("list_documents", map[string]any{"knowledge_base_id": "bulk", "page": 1, "page_size": 100}, false)
 	var first service.PortalMCPDocumentPage
 	require.NoError(t, json.Unmarshal([]byte(page.Result.Content[0].Text), &first))
@@ -124,10 +128,18 @@ func TestPRBManifestPostgresAuthenticatedHTTPAndRace(t *testing.T) {
 	require.Less(t, first.Documents[99].DocumentID, second.Documents[0].DocumentID)
 	check("search_documents", map[string]any{"knowledge_base_ids": []string{"bulk", "small"}, "query": "ordinary", "limit": 5}, false)
 	for _, tool := range []string{"search_knowledge", "grep_chunks"} {
-		check(tool, map[string]any{"knowledge_base_ids": []string{"bulk"}, "query": "ordinary", "mode": "keyword", "limit": 5}, false)
+		reply := check(tool, map[string]any{"knowledge_base_ids": []string{"bulk"}, "query": "ordinary", "mode": "keyword", "limit": 5}, false)
+		require.Contains(t, reply.Result.Content[0].Text, "HTTP_BODY_")
+		require.NotContains(t, reply.Result.Content[0].Text, "FORBIDDEN_HTTP_CANARY")
 	}
-	check("read_document", map[string]any{"knowledge_id": doc, "offset": 0, "limit": 2}, false)
-	check("read_document", map[string]any{"knowledge_id": doc, "query": "HTTP_BODY_2", "limit": 10}, false)
+	read := check("read_document", map[string]any{"knowledge_id": doc, "offset": 0, "limit": 2}, false)
+	require.Contains(t, read.Result.Content[0].Text, "HTTP_BODY_1")
+	require.Contains(t, read.Result.Content[0].Text, "HTTP_BODY_2")
+	require.NotContains(t, read.Result.Content[0].Text, "HTTP_BODY_3")
+	matches := check("read_document", map[string]any{"knowledge_id": doc, "query": "HTTP_BODY_2", "limit": 10}, false)
+	for _, text := range []string{"HTTP_BODY_1", "HTTP_BODY_2", "HTTP_BODY_3"} {
+		require.Contains(t, matches.Result.Content[0].Text, text)
+	}
 	check("read_document", map[string]any{"knowledge_id": "foreign-secret"}, true)
 	hidden := check("read_document", map[string]any{"knowledge_id": fixture.Doc("hidden", 1)}, true)
 	for _, part := range hidden.Result.Content {
