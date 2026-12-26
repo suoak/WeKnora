@@ -165,6 +165,91 @@ VALUES ('inactive-hardening','synthetic-inactive','inactive@example.invalid',fal
 	}
 }
 
+func TestPGAdminAccessExplicitProjectAndSubjectMatrix(t *testing.T) {
+	for _, op := range []string{AggMin, AggMax, AggCount} {
+		for _, project := range []bool{false, true} {
+			t.Run(op+map[bool]string{false: "/without_project", true: "/with_project"}[project], func(t *testing.T) {
+				f := newPGFixture(t)
+				bindSyntheticPGScope(t, f)
+				change := testAccessChange()
+				change.Grant.Fields[0].Project, change.Grant.Fields[0].Aggregate = project, []string{op}
+				_, err := NewPGAdminAccess(f.pools).Put(context.Background(), AccessAdminPrincipal{UserID: f.userID, Kind: "jwt"}, change)
+				if op != AggCount && !project {
+					if CodeOf(err) != CodeInvalidArguments {
+						t.Fatalf("code=%s", CodeOf(err))
+					}
+					var version int64
+					if err := f.admin.QueryRow(`SELECT version FROM business_data_grants`).Scan(&version); err != nil || version != 7 {
+						t.Fatal("invalid aggregate mutated grant")
+					}
+				} else if err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+	for _, state := range []string{"ordinary", "inactive", "deleted"} {
+		t.Run(state, func(t *testing.T) {
+			f := newPGFixture(t)
+			bindSyntheticPGScope(t, f)
+			if _, err := f.admin.Exec(`INSERT INTO users(id,username,email,is_active,is_system_admin)
+VALUES ('subject-matrix','subject-matrix','subject-matrix@example.invalid',$1,false)`, state != "inactive"); err != nil {
+				t.Fatal(err)
+			}
+			if state == "deleted" {
+				if _, err := f.admin.Exec(`UPDATE users SET deleted_at=clock_timestamp() WHERE id='subject-matrix'`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			change := testAccessChange()
+			change.ExpectedVersion, change.Grant.Scope.UserID = 0, "subject-matrix"
+			manager := NewPGAdminAccess(f.pools)
+			actor := AccessAdminPrincipal{UserID: f.userID, Kind: "jwt"}
+			result, err := manager.Put(context.Background(), actor, change)
+			if state == "ordinary" {
+				if err != nil || result.Version != 1 || result.SubjectLiveSystemAdmin {
+					t.Fatal("active ordinary future configuration refused or promoted")
+				}
+				change.ExpectedVersion = 1
+			} else if CodeOf(err) != CodePermissionDenied {
+				t.Fatalf("inactive/deleted allow code=%s", CodeOf(err))
+			}
+			f.pools.sourceBoundary = &sourceBoundary{}
+			change.OperationID = uuid.NewString()
+			change.Grant.Denied, change.Grant.Actions, change.Grant.Fields = true, AccessGrantActions{}, nil
+			if _, err := f.admin.Exec(`CREATE FUNCTION fail_scope_revoke_audit() RETURNS trigger LANGUAGE plpgsql AS
+$$ BEGIN RAISE EXCEPTION 'synthetic audit failure'; END $$;
+CREATE TRIGGER fail_scope_revoke_audit BEFORE INSERT ON business_data_admin_audits
+FOR EACH ROW EXECUTE FUNCTION fail_scope_revoke_audit()`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := manager.Put(context.Background(), actor, change); CodeOf(err) != CodeAuditUnavailable {
+				t.Fatalf("audit failure code=%s", CodeOf(err))
+			}
+			var writes int
+			if err := f.admin.QueryRow(`SELECT count(*) FROM business_data_grants WHERE user_id='subject-matrix' AND revoked_at IS NOT NULL`).Scan(&writes); err != nil || writes != 0 {
+				t.Fatal("failed audit committed revocation")
+			}
+			if _, err := f.admin.Exec(`DROP TRIGGER fail_scope_revoke_audit ON business_data_admin_audits`); err != nil {
+				t.Fatal(err)
+			}
+			result, err = manager.Put(context.Background(), actor, change)
+			if err != nil || !result.Denied || result.Version != change.ExpectedVersion+1 {
+				t.Fatal("unbound audited revoke failed")
+			}
+			if _, err := manager.Put(context.Background(), actor, change); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := manager.Get(context.Background(), actor, change.Grant.Scope); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.admin.QueryRow(`SELECT count(*) FROM business_data_admin_audits WHERE operation_id=$1`, change.OperationID).Scan(&writes); err != nil || writes != 1 {
+				t.Fatal("revoke replay lost exactly-one audit")
+			}
+		})
+	}
+}
+
 func TestPGTrustedSourceScopeUnboundAndPhysicalDrift(t *testing.T) {
 	f := newPGFixture(t)
 	ctx := context.Background()
