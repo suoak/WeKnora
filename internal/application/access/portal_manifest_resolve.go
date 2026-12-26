@@ -28,6 +28,12 @@ func (r *PortalMCPResolver) resolveManifestCandidate(ctx context.Context, d Port
 		return nil, false, nil
 	}
 	if err != nil {
+		// A candidate's own bounded deadline is a HOLD, just like its size
+		// budget. Preserve wanted so explicit selection still denies; a parent
+		// deadline/cancellation must continue to abort the request.
+		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+			return nil, true, nil
+		}
 		return nil, true, err
 	}
 	if count < 0 || count > 2049 {
@@ -37,6 +43,9 @@ func (r *PortalMCPResolver) resolveManifestCandidate(ctx context.Context, d Port
 		return nil, false, nil
 	}
 	grant, err := r.Manifest.Authorize(ctx, d.TenantID, d.ID)
+	if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+		return nil, true, nil
+	}
 	if errors.Is(err, ErrForbidden) || errors.Is(err, ErrUnauthorized) || errors.Is(err, types.ErrPrivateKnowledgeBase) || errors.Is(err, types.ErrLegacySourceRestricted) {
 		return nil, true, nil
 	}
@@ -44,5 +53,8 @@ func (r *PortalMCPResolver) resolveManifestCandidate(ctx context.Context, d Port
 		return nil, true, err
 	}
 	target, err := BindPortalManifestTarget(ctx, r, d, grant)
+	if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+		return nil, true, nil
+	}
 	return target, true, err
 }
