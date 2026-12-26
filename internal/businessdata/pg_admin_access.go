@@ -292,7 +292,7 @@ func (a *PGAdminAccess) Get(
 			if err != nil {
 				return codeError(CodePermissionDenied)
 			}
-			if _, err := readSourceRowTx(managementSourceContext(txCtx), tx, scope.SourceID, true); err != nil {
+			if _, err := readManagementSourceRowTx(txCtx, tx, scope.SourceID, true); err != nil {
 				return codeError(CodePermissionDenied)
 			}
 			result, _, err = readAccessGrant(txCtx, tx, scope)
@@ -361,11 +361,11 @@ FROM business_data_admin_audits WHERE operation_id=$1`, change.OperationID).
 			if ownerErr != nil || (!change.Grant.Denied && (!owner.active || owner.deletedAt.Valid)) {
 				return codeError(CodePermissionDenied)
 			}
-			sourceCtx := txCtx
+			sourceReader := readSourceRowTx
 			if change.Grant.Denied {
-				sourceCtx = managementSourceContext(txCtx)
+				sourceReader = readManagementSourceRowTx
 			}
-			row, sourceErr := readSourceRowTx(sourceCtx, tx, change.Grant.Scope.SourceID, true)
+			row, sourceErr := sourceReader(txCtx, tx, change.Grant.Scope.SourceID, true)
 			if sourceErr != nil {
 				return codeError(CodePermissionDenied)
 			}

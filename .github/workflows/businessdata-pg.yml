@@ -209,6 +209,8 @@ jobs:
             TestTrustedSourceScopeEmptyLiveCatalogRejected \
             TestTrustedSourceScopeMissingBindingRejectsBeforeCatalogSQL \
             TestTrustedSourceScopeUnboundCompiledOutputRefusedBeforeSQL \
+            TestTrustedSourceScopeUnboundAdmissionRollsBackBeforeLease \
+            TestTrustedSourceScopeHistoryReadCannotAuthorizeData \
             TestPGAdminAccessInactiveAllowRefusalAndAuditedRevoke \
             TestPGAdminAccessExplicitProjectAndSubjectMatrix \
             TestPGTrustedSourceScopeUnboundAndPhysicalDrift \
@@ -271,6 +273,8 @@ jobs:
             TestTrustedSourceScopeEmptyLiveCatalogRejected \
             TestTrustedSourceScopeMissingBindingRejectsBeforeCatalogSQL \
             TestTrustedSourceScopeUnboundCompiledOutputRefusedBeforeSQL \
+            TestTrustedSourceScopeUnboundAdmissionRollsBackBeforeLease \
+            TestTrustedSourceScopeHistoryReadCannotAuthorizeData \
             TestPGAdminAccessInactiveAllowRefusalAndAuditedRevoke \
             TestPGAdminAccessExplicitProjectAndSubjectMatrix \
             TestPGTrustedSourceScopeUnboundAndPhysicalDrift \

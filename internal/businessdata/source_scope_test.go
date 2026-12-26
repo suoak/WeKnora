@@ -47,6 +47,74 @@ func TestTrustedSourceScopeUnboundCompiledOutputRefusedBeforeSQL(t *testing.T) {
 	}
 }
 
+func TestTrustedSourceScopeHistoryReadCannotAuthorizeData(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	mock.ExpectBegin()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.WithValue(context.Background(), sourceBoundaryKey{}, &sourceBoundary{})
+	for i := 0; i < 2; i++ {
+		mock.ExpectQuery("SELECT source_id, enabled, tombstone_at").WillReturnRows(sqlmock.NewRows([]string{
+			"id", "enabled", "tombstone", "host", "port", "database", "tls", "config", "catalog", "key", "key_version",
+		}).AddRow("synthetic", true, nil, "127.0.0.1", 3306, "synthetic", "false", 1, 1, "key", 1))
+		if i == 0 {
+			if _, err := readManagementSourceRowTx(ctx, tx, "synthetic", true); err != nil {
+				t.Fatal(err)
+			}
+		} else if _, err := readSourceRowTx(ctx, tx, "synthetic", true); CodeOf(err) != CodeSourceUnavailable {
+			t.Fatal("existence read authorized data")
+		}
+	}
+	if _, err := loadCatalogTx(ctx, nil, "synthetic", 1, 1, false); CodeOf(err) != CodeSourceUnavailable {
+		t.Fatal("existence read authorized catalog")
+	}
+	mock.ExpectRollback()
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTrustedSourceScopeUnboundAdmissionRollsBackBeforeLease(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	pools := &PGPools{business: db, maintenance: db, bizSlots: make(chan struct{}, 4), now: time.Now, sourceBoundary: &sourceBoundary{}}
+	control, err := NewPGBeginAdmission(pools, "synthetic", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &pgFixture{userID: "synthetic-owner", keyID: 42, keyHash: syntheticKeyHashHex}
+	inv := f.sealInvocation(t, "11111111-1111-1111-1111-111111111111", "scope-admission")
+	attempt := AttemptHandle{inv: inv, instance: control.instance, boot: control.boot}
+	mock.ExpectBegin()
+	mock.ExpectExec("SET LOCAL lock_timeout").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("SET LOCAL statement_timeout").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("SELECT is_active, is_system_admin, deleted_at FROM users").WillReturnRows(sqlmock.NewRows([]string{"active", "admin", "deleted"}).AddRow(true, true, nil))
+	mock.ExpectQuery("SELECT owner_user_id, key_hash, revoked_at, expires_at, clock_timestamp").WillReturnRows(sqlmock.NewRows([]string{"owner", "hash", "revoked", "expires", "now"}).AddRow(f.userID, f.keyHash, nil, nil, time.Now()))
+	mock.ExpectRollback()
+	lease, err := control.AdmitExecution(context.Background(), attempt, AdmissionInput{
+		SourceID: "synthetic", TableID: "sample", CatalogVersion: 1, SourceVersion: 1, GrantVersion: 1,
+		References: []Reference{{Use: UseQuery, TableID: "sample", Position: "table"}},
+	})
+	if CodeOf(err) != CodePermissionDenied || lease.valid() {
+		t.Fatal("unbound admission created authority")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestTrustedSourceScopeNineTableExactSet(t *testing.T) {
 	for _, mutate := range []struct {
 		name   string
@@ -197,15 +265,8 @@ func TestTrustedSourceScopeMissingBindingRejectsBeforeCatalogSQL(t *testing.T) {
 	if CodeOf(err) != CodeSourceUnavailable || len(result.Tables) != 0 {
 		t.Fatal("unbound catalog not closed")
 	}
-	historyCtx := managementSourceContext(ctx)
-	if boundaryFromContext(historyCtx) != boundaryFromContext(ctx) {
-		t.Fatal("history exception removed deployment boundary")
-	}
-	if _, err := loadCatalogTx(historyCtx, nil, "synthetic-source", 1, 1, false); CodeOf(err) != CodeSourceUnavailable {
-		t.Fatal("history exception escaped into catalog")
-	}
-	if err := validateTrustedSourceTx(historyCtx, nil, "synthetic-source", 1, 1); CodeOf(err) != CodeSourceUnavailable {
-		t.Fatal("history exception escaped into admission/finalization")
+	if err := validateTrustedSourceTx(ctx, nil, "synthetic-source", 1, 1); CodeOf(err) != CodeSourceUnavailable {
+		t.Fatal("unbound admission/finalization admitted")
 	}
 }
 

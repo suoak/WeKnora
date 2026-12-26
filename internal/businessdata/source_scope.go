@@ -126,20 +126,13 @@ func (s *TrustedSourceScope) validateCatalog(c Catalog, sourceVersion int64) err
 }
 
 type (
-	sourceBoundary      struct{ scope *TrustedSourceScope }
-	sourceBoundaryKey   struct{}
-	managementSourceKey struct{}
+	sourceBoundary    struct{ scope *TrustedSourceScope }
+	sourceBoundaryKey struct{}
 )
 
 func boundaryFromContext(ctx context.Context) *sourceBoundary {
 	boundary, _ := ctx.Value(sourceBoundaryKey{}).(*sourceBoundary)
 	return boundary
-}
-
-// Management history and deny/revoke may read a source row without authorizing
-// that source for data access. This private exception never wraps catalog load.
-func managementSourceContext(ctx context.Context) context.Context {
-	return context.WithValue(ctx, managementSourceKey{}, true)
 }
 
 // Recheck the complete live mapping under shared locks at admission and output.
@@ -152,11 +145,8 @@ func validateTrustedSourceTx(ctx context.Context, tx *sql.Tx, sourceID string, c
 	if err := boundary.scope.validateVersions(sourceID, catalogVersion, sourceVersion); err != nil {
 		return err
 	}
-	row, err := readSourceRowTx(ctx, tx, sourceID, true)
+	_, err := readSourceRowTx(ctx, tx, sourceID, true)
 	if err != nil {
-		return err
-	}
-	if err := boundary.scope.validateSource(row); err != nil {
 		return err
 	}
 	_, err = loadCatalogTx(ctx, tx, sourceID, catalogVersion, sourceVersion, true)

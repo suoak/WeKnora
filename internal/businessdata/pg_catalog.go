@@ -82,6 +82,23 @@ func (p *PGSourceConfigs) readSource(ctx context.Context, sourceID string) (pgSo
 func readSourceRowTx(
 	ctx context.Context, tx *sql.Tx, sourceID string, lock bool,
 ) (pgSourceRow, error) {
+	row, err := readManagementSourceRowTx(ctx, tx, sourceID, lock)
+	if err != nil {
+		return pgSourceRow{}, err
+	}
+	if boundary := boundaryFromContext(ctx); boundary != nil {
+		if err := boundary.scope.validateSource(row); err != nil {
+			return pgSourceRow{}, err
+		}
+	}
+	return row, nil
+}
+
+// This private existence read is only for management GET and deny/revoke.
+// It never changes context or authorizes any subsequent data/catalog read.
+func readManagementSourceRowTx(
+	ctx context.Context, tx *sql.Tx, sourceID string, lock bool,
+) (pgSourceRow, error) {
 	query := `SELECT source_id, enabled, tombstone_at, host, port, database_name, tls_mode,
        config_version, catalog_version, credential_key_id, credential_version
 FROM business_data_sources WHERE source_id = $1`
@@ -95,12 +112,6 @@ FROM business_data_sources WHERE source_id = $1`
 		&row.CredentialKeyID, &row.CredentialVersion)
 	if err != nil {
 		return pgSourceRow{}, err
-	}
-	management, _ := ctx.Value(managementSourceKey{}).(bool)
-	if boundary := boundaryFromContext(ctx); boundary != nil && !management {
-		if err := boundary.scope.validateSource(row); err != nil {
-			return pgSourceRow{}, err
-		}
 	}
 	return row, nil
 }
