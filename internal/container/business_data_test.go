@@ -168,6 +168,7 @@ func TestBusinessDataUsageUsesCommittedAttribution(t *testing.T) {
 		PrincipalType: "user", PrincipalID: "reader", APIKeyID: 9,
 		CallerTenantID: &tenant, EntryPoint: "external", ToolName: "query_business_data", EventKey: "bd:event",
 	}
+	//nolint:staticcheck // Deliberately verify the nil-context attribution fallback.
 	require.NoError(t, (businessUsageSink{u}).RecordBusinessUsage(nil, p))
 	require.Equal(t, uint64(7), types.CallerFromContext(u.ctx).TenantID)
 	principal, ok := types.PrincipalFromContext(u.ctx)
