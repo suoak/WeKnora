@@ -22,6 +22,7 @@ type AuthorityLoader interface {
 // PGPersonalAuthority is the server-side Personal catalog/grant/policy loader.
 type PGPersonalAuthority struct{ Configs *PGSourceConfigs }
 
+// LoadAuthority resolves the current server-owned source catalog, grants and policy.
 func (p *PGPersonalAuthority) LoadAuthority(
 	ctx context.Context, request AuthorityRequest,
 ) (Catalog, VerifiedGrant, error) {

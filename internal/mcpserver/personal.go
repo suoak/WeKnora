@@ -43,6 +43,8 @@ type PersonalServer struct {
 }
 
 func NewDisabledPersonalServer() *PersonalServer { return NewPersonalServer(false, nil) }
+
+// Enabled reports whether at least one Personal tool family is configured.
 func (s *PersonalServer) Enabled() bool {
 	return s != nil && (s.KnowledgeEnabled() || (s.business != nil && s.business.Enabled()))
 }
