@@ -15,6 +15,7 @@ func (s *PortalMCPKnowledge) ResolveDocument(ctx context.Context, id string) ([]
 		return nil, access.ErrForbidden
 	}
 	var ids []string
+	lookedUp := false
 	if s == nil || s.Resolver == nil {
 		return nil, access.ErrForbidden
 	}
@@ -29,12 +30,22 @@ func (s *PortalMCPKnowledge) ResolveDocument(ctx context.Context, id string) ([]
 			return nil, access.ErrForbidden
 		}
 		ids = []string{kb}
+		lookedUp = true
 	}
 	targets, err := s.Resolve(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
 	for _, target := range targets {
+		if grant := target.ManifestGrant(); grant != nil {
+			if !lookedUp {
+				return nil, access.ErrForbidden
+			}
+			if _, err := grant.MatchesDocument(ctx, id); err != nil {
+				return nil, err
+			}
+			return []*access.PortalKBTarget{target}, nil
+		}
 		if portalContains(target, id) {
 			return []*access.PortalKBTarget{target}, nil
 		}
@@ -78,6 +89,26 @@ func (s *PortalMCPKnowledge) readDocumentPage(
 	targets, err := s.ResolveDocument(ctx, id)
 	if err != nil {
 		return nil, 0, err
+	}
+	if len(targets) == 1 && targets[0].ManifestGrant() != nil {
+		grant := targets[0].ManifestGrant()
+		var page *types.PortalManifestContentPageResult
+		if query == "" {
+			page, err = grant.ReadDocumentPage(ctx, id, offset, limit)
+		} else {
+			page, err = grant.ReadDocumentMatches(ctx, id, query, offset, limit)
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		hits, err := manifestContentHits(targets[0], page)
+		if err != nil {
+			return nil, 0, err
+		}
+		if err := validatePortalManifestHits(ctx, targets, hits); err != nil {
+			return nil, 0, err
+		}
+		return hits, page.Total, nil
 	}
 	pager, ok := s.Chunks.(readableTextPager)
 	matcher, canMatch := s.Chunks.(readableTextMatcher)

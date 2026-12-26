@@ -51,8 +51,10 @@ type Config struct {
 }
 
 type PersonalMCPConfig struct {
-	CompatibleGlobalRanks bool `yaml:"compatible_global_ranks" json:"compatible_global_ranks"`
-	TechnicalAPIRoutes    bool `yaml:"technical_api_routes" json:"technical_api_routes"`
+	ManifestMode          string `yaml:"manifest_mode" json:"manifest_mode"`
+	MaxPublicKBDocuments  int64  `yaml:"max_public_kb_documents" json:"max_public_kb_documents"`
+	CompatibleGlobalRanks bool   `yaml:"compatible_global_ranks" json:"compatible_global_ranks"`
+	TechnicalAPIRoutes    bool   `yaml:"technical_api_routes" json:"technical_api_routes"`
 
 	UploadScannerAddress string                       `yaml:"upload_scanner_address" json:"-"`
 	Concurrency          PersonalMCPConcurrencyConfig `yaml:"concurrency" json:"concurrency"`
@@ -737,6 +739,9 @@ func ValidateApplicationConfig(cfg *Config) error {
 
 func validateConfig(cfg *Config, includeOIDC bool) error {
 	var errs []string
+	if _, _, err := cfg.PersonalMCP.ManifestSettings(); err != nil {
+		errs = append(errs, err.Error())
+	}
 	if includeOIDC {
 		if err := ValidateOIDCProviderConfig(cfg.OIDCAuth); err != nil {
 			errs = append(errs, err.Error())

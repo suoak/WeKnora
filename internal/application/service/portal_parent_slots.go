@@ -50,6 +50,9 @@ func (s *PortalMCPKnowledge) canonicalPortalHit(
 	if target == nil {
 		return PortalMCPHit{}, access.ErrForbidden
 	}
+	if target.ManifestGrant() != nil {
+		return canonicalManifestHit(ctx, target, ranked)
+	}
 	row, err := s.document(ctx, target, ranked.DocumentID)
 	if err != nil {
 		return PortalMCPHit{}, err
