@@ -25,7 +25,11 @@ func NewTenantAPIKeyRepository(db *gorm.DB) interfaces.TenantAPIKeyRepository {
 
 func (r *tenantAPIKeyRepository) CreateAPIKey(ctx context.Context, key *types.TenantAPIKey) error {
 	if key.IsUserMCP() {
-		if key.PreserveCapabilities && key.Capabilities != nil {
+		if key.IdentityOnly {
+			if !r.SupportsPersonalIdentityKeys() || key.ValidatePersonalIdentityKey() != nil {
+				return errPersonalIdentityMutation
+			}
+		} else if key.PreserveCapabilities && key.Capabilities != nil {
 			key.Capabilities = types.NormalizeAPIKeyCapabilities(key.Capabilities)
 			if len(key.Capabilities) == 0 {
 				return errors.New("at least one user_mcp capability is required")
@@ -34,7 +38,12 @@ func (r *tenantAPIKeyRepository) CreateAPIKey(ctx context.Context, key *types.Te
 			key.Capabilities = types.WithPersonalMCPBuiltinCapabilities(key.Capabilities)
 		}
 		scopes := key.TenantScopes
-		return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if key.IdentityOnly {
+				if err := lockPersonalIdentityOwner(ctx, tx, *key.OwnerUserID); err != nil {
+					return err
+				}
+			}
 			key.TenantScopes = nil
 			if err := tx.Create(key).Error; err != nil {
 				return err
@@ -61,8 +70,21 @@ func (r *tenantAPIKeyRepository) CreateAPIKey(ctx context.Context, key *types.Te
 				scopes[i].KnowledgeBases = children
 			}
 			key.TenantScopes = scopes
+			// Empty-scope system audit is part of the PostgreSQL business
+			// identity feature. Ordinary Lite keys keep their existing lifecycle;
+			// identity-only issuance was already refused above on Lite.
+			if key.IdentityOnly || (r.SupportsPersonalIdentityKeys() && len(scopes) == 0) {
+				if key.OwnerUserID == nil {
+					return errPersonalIdentityMutation
+				}
+				return personalIdentityAudit(tx, key, *key.OwnerUserID, types.AuditActionUserMCPKeyCreated)
+			}
 			return nil
 		})
+		if key.IdentityOnly {
+			return fixedPersonalIdentityError(err)
+		}
+		return err
 	}
 	return r.db.WithContext(ctx).Create(key).Error
 }
@@ -175,11 +197,22 @@ func (r *tenantAPIKeyRepository) GetUserMCPTenantScope(ctx context.Context, keyI
 }
 
 func (r *tenantAPIKeyRepository) ReplaceUserMCPAPIKey(ctx context.Context, userID string, key *types.TenantAPIKey) (*types.TenantAPIKey, error) {
+	if key.IdentityOnly {
+		return r.replacePersonalIdentityKey(ctx, userID, key)
+	}
 	key.Capabilities = types.NormalizeAPIKeyCapabilities(key.Capabilities)
 	if len(key.Capabilities) == 0 {
 		return nil, errors.New("at least one user_mcp capability is required")
 	}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		current, err := lockUserMCPMutationKey(tx, userID, key.ID)
+		if err != nil || current.IdentityOnly {
+			return ErrTenantAPIKeyNotFound
+		}
+		empty, err := personalKeyHasNoScopes(tx, key.ID)
+		if err != nil {
+			return err
+		}
 		res := tx.Model(&types.TenantAPIKey{}).Where("id=? AND owner_user_id=? AND scope_type=? AND revoked_at IS NULL", key.ID, userID, types.APIKeyScopeUserMCP).
 			Updates(map[string]any{
 				"name":         key.Name,
@@ -216,6 +249,9 @@ func (r *tenantAPIKeyRepository) ReplaceUserMCPAPIKey(ctx context.Context, userI
 				}
 			}
 		}
+		if r.SupportsPersonalIdentityKeys() && (empty || len(key.TenantScopes) == 0) {
+			return personalIdentityAudit(tx, current, userID, types.AuditActionUserMCPKeyUpdated)
+		}
 		return nil
 	})
 	if err != nil {
@@ -251,7 +287,27 @@ func (r *tenantAPIKeyRepository) RotateUserMCPAPIKey(
 			return nil, errors.New("MCP secret must be encrypted")
 		}
 	}
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	identityOnly, err := r.personalIdentityCategory(ctx, userID, id)
+	if err != nil {
+		return nil, err
+	}
+	if identityOnly {
+		current, err := r.personalIdentitySnapshot(ctx, userID, id)
+		if err != nil {
+			return nil, err
+		}
+		return r.RotateIdentityOnlyUserMCPAPIKey(ctx, userID, id, expectedHash, current.UpdatedAt,
+			newHash, tokenHint, expiresAt, secret)
+	}
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		current, err := lockUserMCPMutationKey(tx, userID, id)
+		if err != nil || current.IdentityOnly || current.KeyHash != expectedHash {
+			return ErrTenantAPIKeyNotFound
+		}
+		empty, err := personalKeyHasNoScopes(tx, id)
+		if err != nil {
+			return err
+		}
 		// Rotate only the secret and expiry. Capabilities, including revoked
 		// builtin grants, remain exactly as stored, even during concurrent edits.
 		where := "id=? AND owner_user_id=? AND scope_type=? AND revoked_at IS NULL AND key_hash=?"
@@ -265,6 +321,9 @@ func (r *tenantAPIKeyRepository) RotateUserMCPAPIKey(
 		if res.RowsAffected != 1 {
 			return ErrTenantAPIKeyNotFound
 		}
+		if empty && r.SupportsPersonalIdentityKeys() {
+			return personalIdentityAudit(tx, current, userID, types.AuditActionUserMCPKeyRotated)
+		}
 		return nil
 	})
 	if err != nil {
@@ -274,16 +333,36 @@ func (r *tenantAPIKeyRepository) RotateUserMCPAPIKey(
 }
 
 func (r *tenantAPIKeyRepository) RevokeUserMCPAPIKey(ctx context.Context, userID string, id uint64) error {
-	now := time.Now().UTC()
-	res := r.db.WithContext(ctx).Model(&types.TenantAPIKey{}).
-		Where("id=? AND owner_user_id=? AND scope_type=? AND revoked_at IS NULL", id, userID, types.APIKeyScopeUserMCP).Update("revoked_at", &now)
-	if res.Error != nil {
-		return res.Error
+	identityOnly, err := r.personalIdentityCategory(ctx, userID, id)
+	if err != nil {
+		return err
 	}
-	if res.RowsAffected == 0 {
-		return ErrTenantAPIKeyNotFound
+	if identityOnly {
+		return r.revokePersonalIdentityKey(ctx, userID, id)
 	}
-	return nil
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		current, err := lockUserMCPMutationKey(tx, userID, id)
+		if err != nil || current.IdentityOnly {
+			return ErrTenantAPIKeyNotFound
+		}
+		empty, err := personalKeyHasNoScopes(tx, id)
+		if err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		res := tx.Model(&types.TenantAPIKey{}).Where("id=? AND key_hash=?", id, current.KeyHash).
+			Update("revoked_at", &now)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected != 1 {
+			return ErrTenantAPIKeyNotFound
+		}
+		if empty && r.SupportsPersonalIdentityKeys() {
+			return personalIdentityAudit(tx, current, userID, types.AuditActionUserMCPKeyRevoked)
+		}
+		return nil
+	})
 }
 
 func (r *tenantAPIKeyRepository) ListAPIKeys(ctx context.Context, tenantID uint64) ([]*types.TenantAPIKey, error) {

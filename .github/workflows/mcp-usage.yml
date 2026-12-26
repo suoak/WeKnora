@@ -41,6 +41,50 @@ jobs:
           ./internal/application/repository ./internal/handler ./internal/database
           -run 'TestMCPUsage|TestPersonalRPC|TestPersonalScopeTimeout|TestPersonalAdmission|Test.*UsageAnalytics|TestMigrationGovernanceManifest|TestSQLite.*Migration'
 
+      - name: Verify Personal identity issuance and atomic audit without skips
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -race -json -p 1 -count=1 -timeout=8m ./internal/types ./internal/utils ./internal/application/repository ./internal/application/service ./internal/middleware ./internal/router -run 'TestPersonalIdentityKey|TestPersonalKeyIdentityPathsAreExact|TestUserMCPTenantlessManagementWithoutMembership|TestUserMCPTenantlessOnlyDeletedTenantMembershipReturnsTenantRequired|TestUserMCPCredentialRotateIsOwnerScopedAndCompareAndSwap|TestListUserMCPCredentialsRetainsRevokedHistory|TestConcurrentUserMCPRotateHasSingleCASWinner' > "$RUNNER_TEMP/personal-identity-keys.jsonl"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          events = [json.loads(line) for line in Path(os.environ['RUNNER_TEMP'], 'personal-identity-keys.jsonl').read_text().splitlines()]
+          required = {
+              'TestPersonalIdentityKeyShape',
+              'TestPersonalIdentityKeyLiteKeepsHistoricalSchema',
+              'TestPersonalKeyIdentityPathsAreExact',
+              'TestPersonalIdentityKeyServiceIssuanceIsExplicitAndEmpty',
+              'TestPersonalIdentityKeyMetadataWaitsForAudit',
+              'TestPersonalIdentityKeyMetadataStorageErrorsAreFixed',
+              'TestPersonalIdentityKeyPayloadPrivacy',
+              'TestPersonalIdentityKeyPostgresLifecycleAndAuditAtomicity',
+              'TestPersonalIdentityKeyPostgresOrdinaryEmptyScopeAuditRemainsAtomic',
+              'TestPersonalIdentityKeyLiteKeepsOrdinaryLifecycle',
+              'TestUserMCPCredentialRotateIsOwnerScopedAndCompareAndSwap',
+              'TestListUserMCPCredentialsRetainsRevokedHistory',
+              'TestConcurrentUserMCPRotateHasSingleCASWinner',
+              'TestPersonalIdentityKeyPostgresHTTPLifecycleAndDenials',
+              'TestPersonalIdentityKeyPostgresHTTPAuditFailureAndDeletedOwner',
+              'TestPersonalIdentityKeyPostgresHTTPRejectsAPIKeyManagement',
+              'TestPersonalIdentityKeyPostgresHTTPRevokeRacesRevealAndRotate',
+              'TestPersonalIdentityKeyLiteHTTPRejectsIssuance',
+              'TestUserMCPTenantlessManagementWithoutMembership',
+              'TestUserMCPTenantlessOnlyDeletedTenantMembershipReturnsTenantRequired',
+          }
+          passed = {e.get('Test') for e in events if e.get('Action') == 'pass'}
+          assert required <= passed, sorted(required - passed)
+          assert not any(e.get('Action') == 'skip' and e.get('Test') in required for e in events)
+          assert not any(e.get('Action') == 'fail' for e in events)
+          PY
+
+      - name: Preserve Personal identity execution evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: personal-identity-${{ github.sha }}
+          path: ${{ runner.temp }}/personal-identity-keys.jsonl
+
   personal-concurrency:
     name: Personal MCP authenticated concurrency and SSE isolation
     runs-on: ubuntu-latest
