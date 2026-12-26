@@ -3,11 +3,11 @@
 set -euo pipefail
 umask 077
 [[ "${SOURCE_SHA:-}" =~ ^[0-9a-f]{40}$ ]]
-[[ "${PRB_PG_IMAGE:-}" =~ ^paradedb/paradedb@sha256:[0-9a-f]{64}$ ]]
 test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
 test -z "$(git status --porcelain --untracked-files=no)"
 recipe=docker/Dockerfile.app.knowhub-release
 echo '5f8ec2998cb89ae6d8b6b5f9960fbd9153269ac73c55eb741d8e8edd142cedf4  docker/Dockerfile.app.knowhub-release' | sha256sum -c --strict
+bash scripts/ci/prb_manifest_pull_pg.sh
 work="$(mktemp -d "${RUNNER_TEMP:?}/prb-manifest.XXXXXXXX")"
 pg_name="prb-pg-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
 test_image="prb-manifest:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -32,7 +32,7 @@ printf '::add-mask::%s\n' "$fixture_password"
 db_name="prb_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}_test"
 [[ "$db_name" =~ ^prb_[0-9]+_[0-9]+_test$ ]]
 printf 'POSTGRES_USER=prb_bootstrap\nPOSTGRES_PASSWORD=%s\nPOSTGRES_DB=%s\n' "$admin_password" "$db_name" > "$work/pg.env"
-docker run -d --name "$pg_name" --env-file "$work/pg.env" --shm-size=256m \
+docker run --pull=never -d --name "$pg_name" --env-file "$work/pg.env" --shm-size=256m \
   --cpus=2 --memory=2g -p 127.0.0.1::5432 "$PRB_PG_IMAGE" > /dev/null
 ready=false
 for ((attempt=0; attempt<30; attempt++)); do

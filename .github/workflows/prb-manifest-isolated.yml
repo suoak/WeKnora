@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       pg_image_digest:
-        description: Approved ParadeDB PG17 image as paradedb/paradedb@sha256 digest
+        description: Approved full docker.io/library/postgres:17@sha256 reference
         required: true
         type: string
 permissions:
