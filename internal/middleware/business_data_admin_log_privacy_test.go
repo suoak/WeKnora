@@ -63,7 +63,9 @@ func (p *adminPrivacyPort) Get(ctx context.Context, _ businessdata.AccessAdminPr
 ) (businessdata.AccessGrantSnapshot, error) {
 	p.calls++
 	logger.Infof(ctx, "grant diagnostic %s", scope.SourceID)
-	return businessdata.AccessGrantSnapshot{AccessGrantSpec: businessdata.AccessGrantSpec{Scope: scope}, Version: 7}, nil
+	return businessdata.AccessGrantSnapshot{
+		AccessGrantSpec: businessdata.AccessGrantSpec{Scope: scope}, Version: 7,
+	}, nil
 }
 
 func (p *adminPrivacyPort) Put(ctx context.Context, _ businessdata.AccessAdminPrincipal,
@@ -171,7 +173,9 @@ func TestBusinessDataAdminPrivacyRealAuthenticationChain(t *testing.T) {
 			require.Equal(t, reference.Body.String(), actual.Body.String())
 			require.Equal(t, referenceCalls, calls)
 			require.NotContains(t, output.String(), marker)
-			for _, forbidden := range []string{"example.invalid", "request_body", "response_body", "source_id", "?user_id="} {
+			for _, forbidden := range []string{
+				"example.invalid", "request_body", "response_body", "source_id", "?user_id=",
+			} {
 				require.NotContains(t, output.String(), forbidden)
 			}
 			require.Contains(t, output.String(), "business_data_admin")

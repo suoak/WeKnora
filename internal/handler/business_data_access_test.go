@@ -54,8 +54,9 @@ func accessHTTPContext(admin bool) context.Context {
 	return types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalWebUser, ID: "actor"})
 }
 
-func accessHTTPRequest(t *testing.T, h *BusinessDataAccessHandler, method, path, body, media string,
-	ctx context.Context, bearer bool,
+func accessHTTPRequest(
+	ctx context.Context, t *testing.T, h *BusinessDataAccessHandler, method, path, body, media string,
+	bearer bool,
 ) *httptest.ResponseRecorder {
 	t.Helper()
 	g := gin.New()
@@ -75,15 +76,17 @@ func accessHTTPRequest(t *testing.T, h *BusinessDataAccessHandler, method, path,
 func TestBusinessDataAccessHTTPTrustedActorAndTuple(t *testing.T) {
 	p := &accessHTTPPort{}
 	h := NewBusinessDataAccessHandler(p)
-	w := accessHTTPRequest(t, h, http.MethodGet, "/grants?user_id=subject&source_id=source&table_id=sample",
-		"", "", accessHTTPContext(true), true)
+	w := accessHTTPRequest(
+		accessHTTPContext(true), t, h, http.MethodGet, "/grants?user_id=subject&source_id=source&table_id=sample",
+		"", "", true)
 	require.Equal(t, 200, w.Code)
 	require.Equal(t, "private, no-store", w.Header().Get("Cache-Control"))
 	require.Equal(t, businessdata.AccessAdminPrincipal{UserID: "actor", Kind: "jwt"}, p.actor)
 	require.Equal(t, "subject", p.scope.UserID)
 	require.True(t, p.private)
-	w = accessHTTPRequest(t, h, http.MethodPut, "/grants", accessHTTPValidBody,
-		"application/json; charset=utf-8", accessHTTPContext(true), true)
+	w = accessHTTPRequest(
+		accessHTTPContext(true), t, h, http.MethodPut, "/grants", accessHTTPValidBody,
+		"application/json; charset=utf-8", true)
 	require.Equal(t, 200, w.Code)
 	require.Equal(t, int64(7), p.change.ExpectedVersion)
 	require.Equal(t, "subject", p.change.Grant.Scope.UserID)
@@ -106,16 +109,18 @@ func TestBusinessDataAccessHTTPRefusesUntrustedPrincipals(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := &accessHTTPPort{}
 			for _, method := range []string{http.MethodGet, http.MethodPut} {
-				w := accessHTTPRequest(t, NewBusinessDataAccessHandler(p), method, "/grants",
-					accessHTTPValidBody, "application/json", ctx, true)
+				w := accessHTTPRequest(
+					ctx, t, NewBusinessDataAccessHandler(p), method, "/grants",
+					accessHTTPValidBody, "application/json", true)
 				require.Equal(t, 403, w.Code)
 			}
 			require.Zero(t, p.calls)
 		})
 	}
 	p := &accessHTTPPort{}
-	w := accessHTTPRequest(t, NewBusinessDataAccessHandler(p), http.MethodPut, "/grants", accessHTTPValidBody,
-		"application/json", accessHTTPContext(true), false)
+	w := accessHTTPRequest(
+		accessHTTPContext(true), t, NewBusinessDataAccessHandler(p), http.MethodPut, "/grants", accessHTTPValidBody,
+		"application/json", false)
 	require.Equal(t, 403, w.Code, "cookie/ambient context is not a Bearer management session")
 	require.Zero(t, p.calls)
 }
@@ -130,8 +135,9 @@ func TestBusinessDataAccessHTTPStrictRequests(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := &accessHTTPPort{}
-			w := accessHTTPRequest(t, NewBusinessDataAccessHandler(p), http.MethodPut, "/grants", body,
-				"application/json", accessHTTPContext(true), true)
+			w := accessHTTPRequest(
+				accessHTTPContext(true), t, NewBusinessDataAccessHandler(p), http.MethodPut, "/grants", body,
+				"application/json", true)
 			if name == "oversized" {
 				require.Equal(t, 413, w.Code)
 			} else {
@@ -146,8 +152,9 @@ func TestBusinessDataAccessHTTPStrictRequests(t *testing.T) {
 		"?user_id=a&source_id=b&table_id=" + strings.Repeat("x", 4096),
 	} {
 		p := &accessHTTPPort{}
-		w := accessHTTPRequest(t, NewBusinessDataAccessHandler(p), http.MethodGet, "/grants"+query,
-			"", "", accessHTTPContext(true), true)
+		w := accessHTTPRequest(
+			accessHTTPContext(true), t, NewBusinessDataAccessHandler(p), http.MethodGet, "/grants"+query,
+			"", "", true)
 		require.Equal(t, 400, w.Code)
 		require.Zero(t, p.calls)
 	}
@@ -158,8 +165,9 @@ func TestBusinessDataAccessHTTPStrictRequests(t *testing.T) {
 	}{
 		{"/grants", "text/plain", 415}, {"/grants?actor=forged", "application/json", 400},
 	} {
-		w := accessHTTPRequest(t, NewBusinessDataAccessHandler(p), http.MethodPut, tc.path, accessHTTPValidBody,
-			tc.media, accessHTTPContext(true), true)
+		w := accessHTTPRequest(
+			accessHTTPContext(true), t, NewBusinessDataAccessHandler(p), http.MethodPut, tc.path, accessHTTPValidBody,
+			tc.media, true)
 		require.Equal(t, tc.status, w.Code)
 	}
 	require.Zero(t, p.calls)
@@ -183,14 +191,16 @@ func TestBusinessDataAccessHTTPFixedErrorsAndDisabled(t *testing.T) {
 		{&businessdata.Error{Code: businessdata.CodePermissionDenied}, 403, "PERMISSION_DENIED"},
 		{errors.New("sensitive-driver-canary"), 503, "COORDINATOR_UNAVAILABLE"},
 	} {
-		w := accessHTTPRequest(t, NewBusinessDataAccessHandler(&accessHTTPPort{err: tc.err}), http.MethodPut,
-			"/grants", accessHTTPValidBody, "application/json", accessHTTPContext(true), true)
+		w := accessHTTPRequest(
+			accessHTTPContext(true), t, NewBusinessDataAccessHandler(&accessHTTPPort{err: tc.err}), http.MethodPut,
+			"/grants", accessHTTPValidBody, "application/json", true)
 		require.Equal(t, tc.status, w.Code)
 		require.Contains(t, w.Body.String(), tc.code)
 		require.NotContains(t, w.Body.String(), "canary")
 	}
-	w := accessHTTPRequest(t, NewBusinessDataAccessHandler(nil), http.MethodGet, "/grants",
-		"", "", accessHTTPContext(true), true)
+	w := accessHTTPRequest(
+		accessHTTPContext(true), t, NewBusinessDataAccessHandler(nil), http.MethodGet, "/grants",
+		"", "", true)
 	require.Equal(t, 503, w.Code)
 	require.Contains(t, w.Body.String(), "BUSINESS_DATA_DISABLED")
 	g := gin.New()
