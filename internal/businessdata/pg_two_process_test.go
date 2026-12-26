@@ -164,8 +164,8 @@ func TestPGTwoProcessAdmissionAndCrashLease(t *testing.T) {
 	f := newPGFixture(t)
 	ctx := context.Background()
 	// Seed a second user/key for the child process.
-	if _, err := f.admin.ExecContext(ctx, `INSERT INTO users (id, username, email, is_active)
-VALUES ('user-synthetic-2','syn2','syn2@example.invalid',true)`); err != nil {
+	if _, err := f.admin.ExecContext(ctx, `INSERT INTO users (id, username, email, is_active, is_system_admin)
+VALUES ('user-synthetic-2','syn2','syn2@example.invalid',true,true)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.admin.ExecContext(ctx, `INSERT INTO tenant_api_keys (id, owner_user_id, scope_type, name, key_hash)
@@ -222,8 +222,8 @@ VALUES ('dddddddd-dddd-dddd-dddd-dddddddddddd',$1,'sample_table','id',true,true,
 
 	// Third user (user3) attempts while 2 leases remain active: allowed
 	// (active=3).
-	if _, err := f.admin.ExecContext(ctx, `INSERT INTO users (id, username, email, is_active)
-VALUES ('user-synthetic-3','syn3','syn3@example.invalid',true)`); err != nil {
+	if _, err := f.admin.ExecContext(ctx, `INSERT INTO users (id, username, email, is_active, is_system_admin)
+VALUES ('user-synthetic-3','syn3','syn3@example.invalid',true,true)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.admin.ExecContext(ctx, `INSERT INTO tenant_api_keys (id, owner_user_id, scope_type, name, key_hash)
@@ -270,8 +270,8 @@ VALUES ('ffffffff-ffff-ffff-ffff-ffffffffffff',$1,'sample_table','id',true,true,
 		time.Sleep(25 * time.Millisecond)
 	}
 	// Fourth user4 admission: global active cap 3 reached -> concurrency limited.
-	if _, err := f.admin.ExecContext(ctx, `INSERT INTO users (id, username, email, is_active)
-VALUES ('user-synthetic-4','syn4','syn4@example.invalid',true)`); err != nil {
+	if _, err := f.admin.ExecContext(ctx, `INSERT INTO users (id, username, email, is_active, is_system_admin)
+VALUES ('user-synthetic-4','syn4','syn4@example.invalid',true,true)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.admin.ExecContext(ctx, `INSERT INTO tenant_api_keys (id, owner_user_id, scope_type, name, key_hash)

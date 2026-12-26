@@ -132,14 +132,43 @@ func TestPGSourceLoadGrant(t *testing.T) {
 		t.Fatalf("id field grant wrong: %+v", fg)
 	}
 
-	// A user without any grant receives an empty grant snapshot (denied by
-	// validAuthoritySnapshot), never a wildcard.
-	empty, err := configs.LoadGrant(ctx, "user-without-grants", f.sourceID)
+	// A live platform administrator without grants receives an empty snapshot,
+	// never a wildcard. Missing and non-admin owners are rejected before source
+	// lookup, as asserted below.
+	if _, err := f.admin.ExecContext(ctx, `INSERT INTO users
+(id,username,email,is_active,is_system_admin) VALUES
+('admin-without-grants','no-grants','no-grants@example.invalid',true,true)`); err != nil {
+		t.Fatal(err)
+	}
+	empty, err := configs.LoadGrant(ctx, "admin-without-grants", f.sourceID)
 	if err != nil {
 		t.Fatalf("empty grant: %v", err)
 	}
 	if len(empty.Tables) != 0 || empty.GrantVersion != 0 || !empty.SourceEnabled {
 		t.Fatalf("empty grant must have no tables/version: %+v", empty)
+	}
+
+	if _, err := f.admin.ExecContext(ctx, `INSERT INTO users
+(id,username,email,is_active,is_system_admin,deleted_at) VALUES
+('ordinary-owner','ordinary','ordinary@example.invalid',true,false,NULL),
+('disabled-owner','disabled','disabled@example.invalid',false,true,NULL),
+('deleted-owner','deleted','deleted@example.invalid',true,true,clock_timestamp())`); err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range []string{"nonexistent-owner", "ordinary-owner", "disabled-owner", "deleted-owner"} {
+		t.Run(owner, func(t *testing.T) {
+			for _, source := range []string{f.sourceID, "nonexistent-source"} {
+				denied, err := configs.LoadGrant(ctx, owner, source)
+				if err == nil || CodeOf(err) != CodePermissionDenied || err.Error() != string(CodePermissionDenied) {
+					t.Fatalf("owner denial must use the fixed public error: %v", err)
+				}
+				if denied.UserID != "" || denied.SourceID != "" || denied.SourceEnabled ||
+					denied.CatalogVersion != 0 || denied.GrantVersion != 0 || denied.SourceVersion != 0 ||
+					len(denied.Tables) != 0 {
+					t.Fatalf("owner denial leaked source or grant state: %+v", denied)
+				}
+			}
+		})
 	}
 
 	// Disabled and tombstoned sources fail closed before grant loading.

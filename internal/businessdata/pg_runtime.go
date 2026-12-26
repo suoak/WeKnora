@@ -49,6 +49,10 @@ func (p *PGSourceConfigs) LoadGrant(ctx context.Context, userID, sourceID string
 	var grant VerifiedGrant
 	err := p.Control.pools.withBusinessTx(ctx, deadline, "",
 		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
+			owner, err := lockBusinessOwner(txCtx, tx, userID, false)
+			if err != nil || !owner.allowed() {
+				return codeError(CodePermissionDenied)
+			}
 			row, rerr := readSourceRowTx(txCtx, tx, sourceID, true)
 			if rerr != nil {
 				return codeError(CodeSourceUnavailable)

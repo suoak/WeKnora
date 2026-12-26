@@ -10,6 +10,7 @@ on:
   pull_request:
     paths:
       - internal/businessdata/**
+      - internal/testutil/pgfixtureguard/**
       - migrations/versioned/003076_business_data_cost_metadata.*.sql
       - migrations/migration-map.json
       - internal/config/business_data*
@@ -36,7 +37,7 @@ permissions:
 
 env:
   GO_VERSION: "1.26.11"
-  BUSINESSDATA_TEST_PG_DSN: postgres://postgres:synthetic-pg-password@127.0.0.1:5432/synthetic_business_data?sslmode=disable
+  BUSINESSDATA_TEST_PG_DSN: postgres://postgres:synthetic-pg-password@127.0.0.1:5432/synthetic_business_data_test?sslmode=disable
 
 jobs:
   businessdata-application:
@@ -126,11 +127,11 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: synthetic-pg-password
-          POSTGRES_DB: synthetic_business_data
+          POSTGRES_DB: synthetic_business_data_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d synthetic_business_data"
+          --health-cmd "pg_isready -U postgres -d synthetic_business_data_test"
           --health-interval 3s
           --health-timeout 5s
           --health-retries 30
@@ -147,7 +148,7 @@ jobs:
         run: |
           set -euo pipefail
           for i in $(seq 1 60); do
-            if pg_isready -h 127.0.0.1 -p 5432 -U postgres -d synthetic_business_data; then
+            if pg_isready -h 127.0.0.1 -p 5432 -U postgres -d synthetic_business_data_test; then
               break
             fi
             sleep 2
@@ -157,7 +158,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go test -count=1 -v -timeout=10m ./internal/businessdata/ -run 'TestPGContract|TestPG1|TestPG2|TestPG3|TestPG4|TestPG5|TestPG6|TestPG7|TestPG8Executor|TestPG9|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath|TestPGSource|TestPGMetadata' 2>&1 | tee pg-test.log
+          go test -count=1 -v -timeout=10m ./internal/businessdata/ -run 'TestPGContract|TestPG1|TestPG2|TestPG3|TestPG4|TestPG5|TestPG6|TestPG7|TestPG8Executor|TestPG9|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath|TestPGSource|TestPGMetadata|TestPGAdminPolicy|TestAdminPolicy|TestPGPhase1|TestPGAdminAccess|TestAdminAccess|TestBusinessDataSystemAdminOwner' 2>&1 | tee pg-test.log
           for name in TestPG1AdmissionAndConcurrencyLimit TestPG2RevocationAndFinalizeOrdering \
             TestPG3FinalizeAtomicityAndCommitUncertainty TestPG4LeaseEvidenceAndQuarantine \
             TestPG5OutboxConflictAndCleanupBoundary TestPG6IdempotentOutboxAndAuthenticatedDenial \
@@ -189,7 +190,30 @@ jobs:
             TestPGMetadataPersonalNeutralAndCanceledAttempts TestPGMetadataPersonalDeliveryIsSeparateAndIdempotent \
             TestPGMetadataPersonalCancelAfterBeginIsFinalized \
             TestPGSourceCostMetadataVersionBinding TestPGSourceCostMetadataMigrationRollback \
-            TestPGSourceLoadGrant TestPGSourceAESCredentialRoundTrip TestPGMetadataOutboxDelivery TestPGMetadataOutboxDeliveryInvalidInputs; do
+            TestPGSourceLoadGrant TestPGSourceAESCredentialRoundTrip TestPGMetadataOutboxDelivery TestPGMetadataOutboxDeliveryInvalidInputs \
+            TestPGPhase1SystemAdminDiscoveryAndAuditedDenials \
+            TestPGPhase1SystemAdminStillRequiresGrant \
+            TestPGPhase1SystemAdminAdmissionRechecksRole \
+            TestPGPhase1SystemAdminFinalizerDiscardsAfterDemotion \
+            TestPGPhase1SystemAdminMetadataFinalizerRechecks \
+            TestPGPhase1SystemAdminConcurrentDemotionFencesOutput \
+            TestPGPhase1SystemAdminOwnerAndOldKeyDenials \
+            TestPGAdminAccessCASReplayDenyAndOrdinarySubject \
+            TestPGAdminAccessAuditFailureAndDemotion \
+            TestPGAdminAccessRevokeInflightAndRejectUnknownField \
+            TestAdminAccessStrictConfiguration \
+            TestAdminAccessRejectsEveryAPIKeyAndUsesLiveRole \
+            TestBusinessDataSystemAdminOwnerFreshAndLocked \
+            TestBusinessDataSystemAdminOwnerFailClosed \
+            TestPGAdminAccessConcurrentCASHasOneWinner \
+            TestPGPhase1SystemAdminDoesNotBorrowAnotherUsersGrant \
+            TestAdminAccessUnknownFieldRefusesWithoutSilentPartialWrite \
+            TestAdminAccessPutLocksOwnersBeforeAdvisory \
+            TestAdminPolicyStrictRequest \
+            TestAdminPolicyChangeBoundsAndUnavailable \
+            TestPGAdminPolicyAtomicCASAndAudit \
+            TestPGAdminPolicyFirstInstallIsDisabledAndSerialized \
+            TestBusinessDataSystemAdminOwnerMissingOrUnknownRole; do
             grep -q -- "--- PASS: $name " pg-test.log
             if grep -q -- "--- SKIP: $name" pg-test.log; then
               echo "required test skipped: $name"
@@ -201,7 +225,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go test -race -count=1 -v -timeout=8m ./internal/businessdata/ -run 'TestPGContract|TestPG[1-9]|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath|TestPGSource|TestPGMetadata' 2>&1 | tee pg-race-test.log
+          go test -race -count=1 -v -timeout=8m ./internal/businessdata/ -run 'TestPGContract|TestPG[1-9]|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath|TestPGSource|TestPGMetadata|TestPGAdminPolicy|TestAdminPolicy|TestPGPhase1|TestPGAdminAccess|TestAdminAccess|TestBusinessDataSystemAdminOwner' 2>&1 | tee pg-race-test.log
           for name in TestPGSourceProviderAndSecretResolver TestPGSourceCatalogLoadsAuthorizedMetadata \
             TestPG6CleanupUsesAuthoritativeRetention \
             TestPGMetadataExecutorListTablesAudited TestPGMetadataExecutorGetSchemaFiltersUnauthorized \
@@ -215,13 +239,68 @@ jobs:
             TestPGMetadataPersonalNeutralAndCanceledAttempts TestPGMetadataPersonalDeliveryIsSeparateAndIdempotent \
             TestPGMetadataPersonalCancelAfterBeginIsFinalized \
             TestPGSourceCostMetadataVersionBinding TestPGSourceCostMetadataMigrationRollback \
-            TestPGSourceLoadGrant TestPGSourceAESCredentialRoundTrip TestPGMetadataOutboxDelivery TestPGMetadataOutboxDeliveryInvalidInputs; do
+            TestPGSourceLoadGrant TestPGSourceAESCredentialRoundTrip TestPGMetadataOutboxDelivery TestPGMetadataOutboxDeliveryInvalidInputs \
+            TestPGPhase1SystemAdminDiscoveryAndAuditedDenials \
+            TestPGPhase1SystemAdminStillRequiresGrant \
+            TestPGPhase1SystemAdminAdmissionRechecksRole \
+            TestPGPhase1SystemAdminFinalizerDiscardsAfterDemotion \
+            TestPGPhase1SystemAdminMetadataFinalizerRechecks \
+            TestPGPhase1SystemAdminConcurrentDemotionFencesOutput \
+            TestPGPhase1SystemAdminOwnerAndOldKeyDenials \
+            TestPGAdminAccessCASReplayDenyAndOrdinarySubject \
+            TestPGAdminAccessAuditFailureAndDemotion \
+            TestPGAdminAccessRevokeInflightAndRejectUnknownField \
+            TestAdminAccessStrictConfiguration \
+            TestAdminAccessRejectsEveryAPIKeyAndUsesLiveRole \
+            TestBusinessDataSystemAdminOwnerFreshAndLocked \
+            TestBusinessDataSystemAdminOwnerFailClosed \
+            TestPGAdminAccessConcurrentCASHasOneWinner \
+            TestPGPhase1SystemAdminDoesNotBorrowAnotherUsersGrant \
+            TestAdminAccessUnknownFieldRefusesWithoutSilentPartialWrite \
+            TestAdminAccessPutLocksOwnersBeforeAdvisory \
+            TestAdminPolicyStrictRequest \
+            TestAdminPolicyChangeBoundsAndUnavailable \
+            TestPGAdminPolicyAtomicCASAndAudit \
+            TestPGAdminPolicyFirstInstallIsDisabledAndSerialized \
+            TestBusinessDataSystemAdminOwnerMissingOrUnknownRole; do
             grep -q -- "--- PASS: $name " pg-race-test.log
             if grep -q -- "--- SKIP: $name" pg-race-test.log; then
               echo "required race test skipped: $name"
               exit 1
             fi
           done
+
+      - name: Install SQLite headers for real shared HTTP fixture
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsqlite3-dev
+
+      - name: Test fixture refusal guards with no skips
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -race -json -count=1 ./internal/testutil/pgfixtureguard > phase1-guard.jsonl
+          python3 -c 'import json; e=[json.loads(l) for l in open("phase1-guard.jsonl") if l.startswith("{")]; p={x.get("Test") for x in e if x.get("Action")=="pass"}; assert {"TestPhase1FixtureGuardRefusesUnsafeTargetsBeforeConnection","TestPhase1FixtureGuardVerifiesDatabaseAndAuthenticatedLogin"} <= p; assert not any(x.get("Action") in ("skip","fail","build-fail") for x in e)'
+
+      - name: Race-test phase-one shared HTTP against synthetic PostgreSQL
+        env:
+          BUSINESSDATA_PHASE1_FIXTURE_OPT_IN: "1"
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -race -json -p 1 -count=1 -timeout=4m ./internal/mcpserver -run '^TestPersonalPhase1SystemAdminPostgresSharedHTTP$' > phase1-http.jsonl
+          python3 -c 'import json; e=[json.loads(l) for l in open("phase1-http.jsonl") if l.startswith("{")]; n="TestPersonalPhase1SystemAdminPostgresSharedHTTP"; assert any(x.get("Test")==n and x.get("Action")=="pass" for x in e); assert not any(x.get("Action") in ("skip","fail","build-fail") for x in e)'
+
+      - name: Require integrated policy for cross-admin lock regression
+        env:
+          BUSINESSDATA_PHASE1_FIXTURE_OPT_IN: "1"
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f internal/businessdata/pg_admin_policy.go ]; then
+            echo "BLOCKED: reviewed policy service must be integrated before cross-management CI"
+            exit 1
+          fi
+          go test -race -json -count=1 -timeout=2m -tags item7_policy_lock_integration ./internal/businessdata -run '^TestPGAdminAccessPolicyPutCrossAdminLockOrdering$' > phase1-management-lock.jsonl
+          python3 -c 'import json; e=[json.loads(l) for l in open("phase1-management-lock.jsonl") if l.startswith("{")]; n="TestPGAdminAccessPolicyPutCrossAdminLockOrdering"; assert any(x.get("Test")==n and x.get("Action")=="pass" for x in e); assert not any(x.get("Action") in ("skip","fail","build-fail") for x in e)'
 
       - name: Preserve synthetic PostgreSQL evidence
         if: always()
@@ -231,3 +310,6 @@ jobs:
           path: |
             pg-test.log
             pg-race-test.log
+            phase1-http.jsonl
+            phase1-guard.jsonl
+            phase1-management-lock.jsonl

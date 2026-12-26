@@ -437,18 +437,25 @@ func (a *PGBeginAdmission) finalizeDecision(
 		return code, fixedCodeToAuditStatus(code), failureRPC(inv, cand, code), nil
 	}
 	// 1. owner user FOR SHARE.
-	var userActive bool
-	var userDeleted sql.NullTime
-	if err := tx.QueryRowContext(ctx, `
-SELECT is_active, deleted_at FROM users WHERE id = $1 FOR SHARE`,
-		inv.UserID()).Scan(&userActive, &userDeleted); err != nil {
+	owner, err := lockBusinessOwner(ctx, tx, inv.UserID(), false)
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return denial(CodePermissionDenied)
 		}
 		return "", "", nil, classifyPGError(err)
 	}
-	if !userActive || userDeleted.Valid {
+	if !owner.active || owner.deletedAt.Valid {
 		return denial(CodePermissionDenied)
+	}
+	if !owner.systemAdmin {
+		// A role denial is always neutral, even if an earlier candidate
+		// carried a source/schema error. An encoded success whose owner
+		// was demoted is discarded and recorded as revoked_before_return.
+		code := CodePermissionDenied
+		if cand.Code == "" && len(cand.CandidateRPC) > 0 {
+			code = CodeRevokedBeforeReturn
+		}
+		return code, fixedCodeToAuditStatus(code), failureRPC(inv, cand, code), nil
 	}
 
 	// 2. key FOR SHARE: owner, revoked, expiry, hash.
