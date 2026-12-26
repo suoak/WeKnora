@@ -15,22 +15,36 @@ import (
 
 func (s *wikiIngestService) withGenerationLease(
 	ctx context.Context, task *asynq.Task, fn func(context.Context, *asynq.Task) error,
-) error {
+) (retErr error) {
 	var payload WikiIngestPayload
 	if err := json.Unmarshal(task.Payload(), &payload); err != nil {
 		return err
 	}
+	taskID, _ := asynq.GetTaskID(ctx)
+	ctx = withWikiPhaseDiagnostics(
+		ctx, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID, task.Type(), taskID,
+	)
+	executionDone := wikiBeginPhase(ctx, "execution", "")
+	defer func() { executionDone(retErr) }()
+	admissionDone := wikiBeginPhase(ctx, "generation_admission", "")
 	required, err := s.workerWikiProofRequired(ctx, payload.KnowledgeBaseID)
+	admissionDone(err)
 	if err != nil {
 		return err
 	}
 	if !required {
 		return fn(ctx, task)
 	}
-	run := func(locked context.Context) error {
+	waitDone := wikiBeginPhase(ctx, "generation_lease_wait", "")
+	run := func(locked context.Context) (runErr error) {
+		waitDone(nil)
+		heldDone := wikiBeginPhase(locked, "generation_lease_held", "")
+		defer func() { heldDone(runErr) }()
 		if payload.RecoveryPlanID == "" {
 			if pages, ok := s.wikiService.(*wikiPageService); ok {
+				fenceDone := wikiBeginPhase(locked, "generation_source_fence", "")
 				fenced, err := repository.WikiBoundedSourceBlockFence(locked, pages.repo, payload.KnowledgeBaseID)
+				fenceDone(err)
 				if err != nil {
 					return err
 				}
@@ -46,7 +60,9 @@ func (s *wikiIngestService) withGenerationLease(
 			if recovery, ok := s.pendingRepo.(interface {
 				RecoverWikiClaimsForGeneration(context.Context, uint64, string) (int64, error)
 			}); ok {
+				claimDone := wikiBeginPhase(locked, "claim_recovery", "")
 				_, err := recovery.RecoverWikiClaimsForGeneration(locked, payload.TenantID, payload.KnowledgeBaseID)
+				claimDone(err)
 				if err != nil {
 					return err
 				}
@@ -55,6 +71,11 @@ func (s *wikiIngestService) withGenerationLease(
 		return fn(locked, task)
 	}
 	err = withWorkerWikiGenerationLease(ctx, s.redisClient, payload.KnowledgeBaseID, run)
+	if errors.Is(err, ErrWikiIngestConcurrent) {
+		waitDone(errWikiDiagnosticBusy)
+	} else {
+		waitDone(err)
+	}
 	if errors.Is(err, ErrWikiIngestConcurrent) && s.coalesceWikiGenerationWait(ctx, task, payload, time.Now()) {
 		s.releaseFollowUpTask(ctx, payload.KnowledgeBaseID)
 		return nil
