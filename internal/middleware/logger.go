@@ -158,12 +158,16 @@ func RequestID() gin.HandlerFunc {
 		// Get request ID from header or generate a new one
 		requestID := c.GetHeader("X-Request-ID")
 		if secutils.IsPersonalMCPPath(c.Request.URL.Path) || secutils.IsPersonalKeyPayloadPath(c.Request.URL.Path) ||
-			isEvaluationPayloadPath(c.Request.URL.Path) {
+			isEvaluationPayloadPath(c.Request.URL.Path) || isBusinessDataAdminPayloadPath(c.Request.URL.Path) {
 			requestID = ""
 			c.Request = c.Request.WithContext(logger.WithPrivatePayload(c.Request.Context()))
 		}
 		if requestID == "" {
 			requestID = uuid.New().String()
+		}
+		if isBusinessDataAdminPayloadPath(c.Request.URL.Path) {
+			c.Request = c.Request.WithContext(context.WithValue(
+				c.Request.Context(), businessDataAdminRequestIDKey{}, requestID))
 		}
 		safeRequestID := secutils.SanitizeForLog(requestID)
 		// Set request ID in header
@@ -196,11 +200,36 @@ func isEvaluationPayloadPath(path string) bool {
 	return path == "/api/v1/evaluation" || strings.HasPrefix(path, "/api/v1/evaluation/")
 }
 
+// Match complete path segments, including unknown routes before authentication.
+func isBusinessDataAdminPayloadPath(path string) bool {
+	const root = "/api/v1/system/admin/business-data"
+	return path == root || strings.HasPrefix(path, root+"/")
+}
+
+// Only RequestID can supply this server-generated identifier to access telemetry.
+type businessDataAdminRequestIDKey struct{}
+
 // Logger middleware logs request details with request ID, input and output
 func Logger() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
 		path := c.Request.URL.Path
+		if isBusinessDataAdminPayloadPath(path) {
+			// Protect outer authentication/RBAC diagnostics before reading bodies,
+			// buffering responses or inspecting any client-controlled URL material.
+			c.Request = c.Request.WithContext(logger.WithPrivatePayload(c.Request.Context()))
+			requestID, _ := c.Request.Context().Value(businessDataAdminRequestIDKey{}).(string)
+			c.Next()
+			fields := map[string]interface{}{
+				"entry_point": "business_data_admin", "status": c.Writer.Status(),
+				"duration_ms": time.Since(start).Milliseconds(),
+			}
+			if requestID != "" {
+				fields["request_id"] = requestID
+			}
+			logger.GetLogger(context.Background()).WithFields(fields).Info("business data admin request")
+			return
+		}
 		if isEvaluationPayloadPath(path) {
 			c.Request = c.Request.WithContext(logger.WithPrivatePayload(c.Request.Context()))
 			c.Next()
