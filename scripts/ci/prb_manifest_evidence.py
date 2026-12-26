@@ -14,6 +14,17 @@ def collect(source, raw_root, output_root):
     output_root.mkdir(parents=True, exist_ok=True)
     problems = []
     summary = {"source_sha": source, "suites": {}}
+    try:
+        versions = (raw_root / "versions.txt").read_text(encoding="ascii")
+        # Only the three catalog values may reach the artifact. Reject extra
+        # rows, absent extensions and any non-PG17 server.
+        version = r"[0-9]{1,4}(?:\.[0-9]{1,4}){1,3}"
+        match = re.fullmatch(rf"(17[0-9]{{4}})\|({version})\|({version})\n?", versions)
+        if not match:
+            raise ValueError
+        summary["extension_versions"] = dict(zip(("server_version_num", "vector", "pg_search"), match.groups()))
+    except (OSError, ValueError):
+        problems.append("missing or invalid PG17, vector or pg_search version evidence")
     for suite, required in REQUIRED.items():
         passed = Counter()
         package_pass = False

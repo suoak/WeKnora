@@ -38,6 +38,39 @@ func manifestGrant(t *testing.T, f *fixture.PostgresFixture, store types.PortalP
 	return g
 }
 
+func TestPRBManifestPostgresExtensionCapabilities(t *testing.T) {
+	f := fixture.Open(t)
+	f.SeedKB(t, "kb", 1)
+	f.Exec(t, `INSERT INTO chunks(id,tenant_id,knowledge_base_id,knowledge_id,content,chunk_index)
+ VALUES ('positive',99,'kb',?,'我爱北京天安门',1),('negative',99,'kb',?,'上海外滩',2)`, fixture.Doc("kb", 1), fixture.Doc("kb", 1))
+	f.Index(t)
+	t.Run("halfvec", func(t *testing.T) {
+		var distance float64
+		require.NoError(t, f.DB.WithContext(t.Context()).Raw(`SELECT embedding <=> '[0,1,0]'::halfvec(3)
+ FROM embeddings WHERE source_id='positive' AND vector_dims(embedding)=3`).Row().Scan(&distance))
+		require.InDelta(t, 1, distance, 1e-6)
+	})
+	t.Run("bm25", func(t *testing.T) {
+		var indexOK bool
+		require.NoError(t, f.DB.WithContext(t.Context()).Raw(`SELECT i.indisvalid AND am.amname='bm25'
+ FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_am am ON am.oid=c.relam
+ WHERE i.indexrelid='fixture_bm25'::regclass AND i.indrelid='embeddings'::regclass`).Row().Scan(&indexOK))
+		require.True(t, indexOK)
+	})
+	t.Run("chinese_lindera", func(t *testing.T) {
+		// Match a word inside an unspaced sentence, with an unrelated control.
+		var hits []struct {
+			SourceID string
+			Score    float64
+		}
+		require.NoError(t, f.DB.WithContext(t.Context()).Raw(`SELECT source_id,paradedb.score(id) AS score
+ FROM embeddings WHERE content ||| '北京' ORDER BY score DESC`).Scan(&hits).Error)
+		require.Len(t, hits, 1)
+		require.Equal(t, "positive", hits[0].SourceID)
+		require.Positive(t, hits[0].Score)
+	})
+}
+
 func TestPRBManifestPostgresOrdinaryPreTopK(t *testing.T) {
 	f := fixture.Open(t)
 	f.SeedKB(t, "kb", 2049)

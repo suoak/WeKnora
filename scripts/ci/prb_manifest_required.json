@@ -1,7 +1,7 @@
 {
   "access": ["TestPortalManifestCandidateTimeoutIsolation/probe", "TestPortalManifestCandidateTimeoutIsolation/manifest", "TestPortalManifestContentFinalRevocationBarrier", "TestPortalManifestRetrievalRequiresLiveIDsAndFreshFinal"],
   "repository": ["TestPRBManifestPostgresResourceContract", "TestPRBManifestPostgresBoundaryDifferential/2048", "TestPRBManifestPostgresBoundaryDifferential/2049", "TestPRBManifestPostgresBoundaryDifferential/9886", "TestPRBManifestPostgresPagingAndMatches", "TestPRBManifestPostgresIntegrityAndOrdinaryNegatives", "TestPRBManifestPostgresFreshFinalCommitBarrier"],
-  "repository_extensions": ["TestPRBManifestPostgresOrdinaryPreTopK/keywords", "TestPRBManifestPostgresOrdinaryPreTopK/vector"],
+  "repository_extensions": ["TestPRBManifestPostgresExtensionCapabilities/halfvec", "TestPRBManifestPostgresExtensionCapabilities/bm25", "TestPRBManifestPostgresExtensionCapabilities/chinese_lindera", "TestPRBManifestPostgresOrdinaryPreTopK/keywords", "TestPRBManifestPostgresOrdinaryPreTopK/vector"],
   "postgres": ["TestPortalManifestOrdinarySQLParses/keywords", "TestPortalManifestOrdinarySQLParses/vector", "TestPortalManifestOrdinaryPolicyPrecedesOnlyTopK"],
   "service": ["TestPortalManifestBodyConsumersAndFinalRevocation", "TestPortalManifestEachBodyConsumerAndFinalBoundaryIsFresh"],
   "router": ["TestPRBManifestPostgresAuthenticatedHTTPAndRace"],
