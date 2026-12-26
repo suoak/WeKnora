@@ -128,6 +128,9 @@ func validateAccessChange(change AccessGrantChange) (string, error) {
 			if ops[op] || (op != AggCount && op != AggMin && op != AggMax) {
 				return "", codeError(CodeInvalidArguments)
 			}
+			if (op == AggMin || op == AggMax) && !f.Project {
+				return "", codeError(CodeInvalidArguments)
+			}
 			ops[op] = true
 		}
 	}
@@ -355,7 +358,7 @@ FROM business_data_admin_audits WHERE operation_id=$1`, change.OperationID).
 				return codeError(CodeAuditUnavailable)
 			}
 			// Target owner/source locks precede grant locks, matching execution.
-			if ownerErr != nil || (owner.deletedAt.Valid && !change.Grant.Denied) {
+			if ownerErr != nil || (!change.Grant.Denied && (!owner.active || owner.deletedAt.Valid)) {
 				return codeError(CodePermissionDenied)
 			}
 			if _, err := readSourceRowTx(txCtx, tx, change.Grant.Scope.SourceID, true); err != nil {
