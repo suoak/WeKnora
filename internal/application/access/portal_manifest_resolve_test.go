@@ -39,8 +39,17 @@ func TestPortalManifestResolveUsesBoundedProbeBeforeLargeSnapshot(t *testing.T) 
 	require.NoError(t, err)
 	require.True(t, PortalRetrievalHasDocuments(execution))
 	require.True(t, PortalRetrievalKBHasDocuments(execution, "big-kb"))
-	_, err = GuardPortalRetrieval(execution, types.PostgresRetrieverEngineType, types.RetrieveParams{Query: "query", TopK: 10})
-	require.ErrorIs(t, err, ErrDocumentFilterDenied, "metadata capability does not permit an old unscoped chunk adapter")
+	_, err = GuardPortalRetrieval(
+		execution,
+		types.PostgresRetrieverEngineType,
+		types.RetrieveParams{Query: "query", TopK: 10},
+	)
+	require.ErrorIs(
+		t,
+		err,
+		ErrDocumentFilterDenied,
+		"metadata capability does not permit an old unscoped chunk adapter",
+	)
 }
 
 func TestPortalManifestResolveOffZeroAndLegacyKeepOldBudgetSemantics(t *testing.T) {

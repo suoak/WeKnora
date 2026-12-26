@@ -9,7 +9,18 @@ import (
 
 func TestPortalManifestEvidenceAndIntegrity(t *testing.T) {
 	r := PortalManifestRequest{UserID: "u", KeyID: 1, TenantID: 2, CallerTenantID: 2, KBID: "kb", MaxDocuments: 9886}
-	valid := PortalKBManifest{Version: PortalPublishedManifestVersion, Kind: PortalEvidencePublishedManifest, UserID: "u", KeyID: 1, TenantID: 2, CallerTenantID: 2, KBID: "kb", LiveDocCount: 2049, ReadableDocCount: 2048, Digest: strings.Repeat("a", 64)}
+	valid := PortalKBManifest{
+		Version:          PortalPublishedManifestVersion,
+		Kind:             PortalEvidencePublishedManifest,
+		UserID:           "u",
+		KeyID:            1,
+		TenantID:         2,
+		CallerTenantID:   2,
+		KBID:             "kb",
+		LiveDocCount:     2049,
+		ReadableDocCount: 2048,
+		Digest:           strings.Repeat("a", 64),
+	}
 	require.True(t, valid.ValidFor(r))
 	for _, tc := range []struct {
 		name   string

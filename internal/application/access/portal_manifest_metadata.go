@@ -8,23 +8,47 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
-func (g *PortalManifestGrant) ListDocumentsPage(ctx context.Context, keyword string, page, size int) (*types.PortalManifestMetadataPage, error) {
+// ListDocumentsPage returns an authorized page and total from one snapshot.
+func (g *PortalManifestGrant) ListDocumentsPage(
+	ctx context.Context,
+	keyword string,
+	page, size int,
+) (*types.PortalManifestMetadataPage, error) {
 	if page < 1 || page > 10000 || size < 1 || size > 100 {
 		return nil, ErrForbidden
 	}
-	return g.readMetadata(ctx, types.PortalManifestMetadataQuery{Kind: types.PortalManifestMetadataList, Keyword: keyword, Offset: (page - 1) * size, Limit: size})
+	return g.readMetadata(
+		ctx,
+		types.PortalManifestMetadataQuery{
+			Kind:    types.PortalManifestMetadataList,
+			Keyword: keyword,
+			Offset:  (page - 1) * size,
+			Limit:   size,
+		},
+	)
 }
 
+// SearchDocuments ranks authorized title and filename matches.
 // Limit may include the existing one-row lookahead used for truncated status.
-func (g *PortalManifestGrant) SearchDocuments(ctx context.Context, keyword string, limit int) (*types.PortalManifestMetadataPage, error) {
+func (g *PortalManifestGrant) SearchDocuments(
+	ctx context.Context,
+	keyword string,
+	limit int,
+) (*types.PortalManifestMetadataPage, error) {
 	keyword = strings.TrimSpace(keyword)
 	if err := ValidatePortalQuery(keyword); err != nil {
 		return nil, err
 	}
-	return g.readMetadata(ctx, types.PortalManifestMetadataQuery{Kind: types.PortalManifestMetadataSearch, Keyword: keyword, Limit: limit})
+	return g.readMetadata(
+		ctx,
+		types.PortalManifestMetadataQuery{Kind: types.PortalManifestMetadataSearch, Keyword: keyword, Limit: limit},
+	)
 }
 
-func (g *PortalManifestGrant) readMetadata(ctx context.Context, q types.PortalManifestMetadataQuery) (*types.PortalManifestMetadataPage, error) {
+func (g *PortalManifestGrant) readMetadata(
+	ctx context.Context,
+	q types.PortalManifestMetadataQuery,
+) (*types.PortalManifestMetadataPage, error) {
 	if ctx == nil || !q.Valid() {
 		return nil, ErrForbidden
 	}
@@ -40,20 +64,29 @@ func (g *PortalManifestGrant) readMetadata(ctx context.Context, q types.PortalMa
 	if err != nil {
 		return nil, err
 	}
-	if page == nil || !page.Manifest.ValidFor(g.request) || *page.Manifest != g.manifest || page.Total < 0 || page.Total > g.manifest.ReadableDocCount {
+	if page == nil || !page.Manifest.ValidFor(g.request) || *page.Manifest != g.manifest || page.Total < 0 ||
+		page.Total > g.manifest.ReadableDocCount {
 		return nil, ErrForbidden
 	}
 	expected := min(int64(q.Limit), max(int64(0), page.Total-int64(q.Offset)))
 	if int64(len(page.Documents)) != expected {
 		return nil, ErrForbidden
 	}
-	out := &types.PortalManifestMetadataPage{Total: page.Total, Documents: make([]types.PortalManifestDocumentMetadata, 0, len(page.Documents))}
+	out := &types.PortalManifestMetadataPage{
+		Total:     page.Total,
+		Documents: make([]types.PortalManifestDocumentMetadata, 0, len(page.Documents)),
+	}
 	facts := *page.Manifest
 	out.Manifest = &facts
 	ids := make([]string, 0, len(page.Documents))
 	seen := map[string]bool{}
 	for _, row := range page.Documents {
-		if row.ID == "" || strings.TrimSpace(row.ID) != row.ID || seen[row.ID] || row.TenantID != g.request.TenantID || row.KnowledgeBaseID != g.request.KBID || row.Type != "file" && row.Type != types.KnowledgeTypeManual || row.ParseStatus != types.ParseStatusCompleted || row.EnableStatus != "enabled" || row.UpdatedAt.IsZero() {
+		if row.ID == "" || strings.TrimSpace(row.ID) != row.ID || seen[row.ID] || row.TenantID != g.request.TenantID ||
+			row.KnowledgeBaseID != g.request.KBID ||
+			row.Type != "file" && row.Type != types.KnowledgeTypeManual ||
+			row.ParseStatus != types.ParseStatusCompleted ||
+			row.EnableStatus != "enabled" ||
+			row.UpdatedAt.IsZero() {
 			return nil, ErrForbidden
 		}
 		seen[row.ID] = true

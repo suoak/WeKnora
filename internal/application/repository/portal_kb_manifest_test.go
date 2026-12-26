@@ -18,20 +18,46 @@ import (
 
 func manifestTestPointer[T any](v T) *T { return &v }
 func manifestTestRequest() types.PortalManifestRequest {
-	return types.PortalManifestRequest{UserID: "alice", KeyID: 1, TenantID: 99, CallerTenantID: 99, KBID: "kb", MaxDocuments: 9886}
+	return types.PortalManifestRequest{
+		UserID:         "alice",
+		KeyID:          1,
+		TenantID:       99,
+		CallerTenantID: 99,
+		KBID:           "kb",
+		MaxDocuments:   9886,
+	}
 }
 
 func TestPortalManifestRepositoryNilContextHasNoFallback(t *testing.T) {
 	r := &PortalPublishedManifestRepository{}
-	_, err := r.LoadPortalPublishedManifest(nil, manifestTestRequest())
+	// Exercise the fail-closed boundary with an intentionally absent request context.
+	var missingContext context.Context
+	_, err := r.LoadPortalPublishedManifest(missingContext, manifestTestRequest())
 	require.ErrorIs(t, err, access.ErrForbidden)
-	_, err = r.CheckPortalManifestDocuments(nil, manifestTestRequest(), []string{"doc"})
+	_, err = r.CheckPortalManifestDocuments(missingContext, manifestTestRequest(), []string{"doc"})
 	require.ErrorIs(t, err, access.ErrForbidden)
-	_, err = r.ReadPortalManifestContent(nil, manifestTestRequest(), types.PortalManifestContentQuery{Kind: types.PortalManifestContentMetadata, DocumentID: "doc"})
+	_, err = r.ReadPortalManifestContent(
+		missingContext,
+		manifestTestRequest(),
+		types.PortalManifestContentQuery{Kind: types.PortalManifestContentMetadata, DocumentID: "doc"},
+	)
 	require.ErrorIs(t, err, access.ErrForbidden)
 }
+
 func manifestTestDocument() manifestDocument {
-	return manifestDocument{ID: "doc", TenantID: 99, KBID: "kb", Type: manifestTestPointer("file"), ParseStatus: manifestTestPointer("completed"), EnableStatus: manifestTestPointer("enabled"), Channel: manifestTestPointer("api"), Generation: manifestTestPointer(int64(1)), Incarnation: manifestTestPointer(strings.Repeat("a", 32)), UpdatedAt: manifestTestPointer(time.Date(2026, 12, 26, 0, 0, 0, 123000, time.UTC)), Readable: true}
+	return manifestDocument{
+		ID:           "doc",
+		TenantID:     99,
+		KBID:         "kb",
+		Type:         manifestTestPointer("file"),
+		ParseStatus:  manifestTestPointer("completed"),
+		EnableStatus: manifestTestPointer("enabled"),
+		Channel:      manifestTestPointer("api"),
+		Generation:   manifestTestPointer(int64(1)),
+		Incarnation:  manifestTestPointer(strings.Repeat("a", 32)),
+		UpdatedAt:    manifestTestPointer(time.Date(2026, 12, 26, 0, 0, 0, 123000, time.UTC)),
+		Readable:     true,
+	}
 }
 
 func TestPortalManifestDocumentIntegrityAndReadableRelations(t *testing.T) {
@@ -66,9 +92,13 @@ func TestPortalManifestDocumentIntegrityAndReadableRelations(t *testing.T) {
 			d.Type = manifestTestPointer("url")
 			d.Policy = &manifestPolicy{ContentClass: manifestTestPointer("mixed")}
 		}, true, false},
-		{"personal_no_receipt", func(d *manifestDocument) { d.Channel = manifestTestPointer("feishu_personal") }, false, false},
+		{"personal_no_receipt", func(d *manifestDocument) {
+			d.Channel = manifestTestPointer("feishu_personal")
+		}, false, false},
 		{"exact_receipt_never_ordinary", func(d *manifestDocument) { d.ExactReceipt = true }, false, false},
-		{"archived", func(d *manifestDocument) { d.Lifecycle = &manifestLifecycle{State: manifestTestPointer("archived")} }, false, false},
+		{"archived", func(d *manifestDocument) {
+			d.Lifecycle = &manifestLifecycle{State: manifestTestPointer("archived")}
+		}, false, false},
 		{"revoked_datasource", func(d *manifestDocument) {
 			d.Sources = []manifestSource{{ID: "source", State: manifestTestPointer("revoked")}}
 		}, false, false},
@@ -121,7 +151,10 @@ func TestPortalManifestTypedDigest(t *testing.T) {
 		func(d *manifestDocument) { d.Policy = &manifestPolicy{} },
 		func(d *manifestDocument) { d.Policy = &manifestPolicy{ResourceVersion: manifestTestPointer("changed")} },
 		func(d *manifestDocument) {
-			d.Lifecycle = &manifestLifecycle{State: manifestTestPointer("active"), Version: manifestTestPointer(int64(1))}
+			d.Lifecycle = &manifestLifecycle{
+				State:   manifestTestPointer("active"),
+				Version: manifestTestPointer(int64(1)),
+			}
 		},
 		func(d *manifestDocument) { d.DataSourceID = manifestTestPointer("source") },
 	} {
@@ -139,7 +172,25 @@ func TestPortalManifestAnchorUnsupportedAndCredentialGates(t *testing.T) {
 	req := manifestTestRequest()
 	now := time.Now()
 	valid := func() manifestAnchor {
-		return manifestAnchor{UserID: "alice", UserActive: true, TenantID: 99, KBID: "kb", KBType: "document", TenantStatus: "active", PortalStatus: "published", CallerMember: true, Credential: manifestCredential{PersonalScopeMode: "dynamic_all", EnterpriseCredential: types.EnterpriseCredential{ID: 1, OwnerUserID: manifestTestPointer("alice"), ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"retrieve", "enterprise_retrieve"}}}}
+		return manifestAnchor{
+			UserID:       "alice",
+			UserActive:   true,
+			TenantID:     99,
+			KBID:         "kb",
+			KBType:       "document",
+			TenantStatus: "active",
+			PortalStatus: "published",
+			CallerMember: true,
+			Credential: manifestCredential{
+				PersonalScopeMode: "dynamic_all",
+				EnterpriseCredential: types.EnterpriseCredential{
+					ID:           1,
+					OwnerUserID:  manifestTestPointer("alice"),
+					ScopeType:    types.APIKeyScopeUserMCP,
+					Capabilities: types.StringArray{"retrieve", "enterprise_retrieve"},
+				},
+			},
+		}
 	}
 	a := valid()
 	require.True(t, a.validFor(req, now))

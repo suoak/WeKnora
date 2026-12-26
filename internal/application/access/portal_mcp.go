@@ -86,7 +86,10 @@ type PortalKBTarget struct {
 }
 
 func (t *PortalKBTarget) Descriptor() PortalKBDescriptor { return t.descriptor }
-func (t *PortalKBTarget) Public() bool                   { return t.public != nil || t.manifest != nil }
+
+// Public reports whether the target uses published access.
+func (t *PortalKBTarget) Public() bool { return t.public != nil || t.manifest != nil }
+
 func (t *PortalKBTarget) DocumentIDs() []string {
 	if t.public != nil {
 		return t.public.KnowledgeIDs()

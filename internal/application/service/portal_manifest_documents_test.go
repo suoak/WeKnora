@@ -22,18 +22,30 @@ type manifestConsumerStore struct {
 	checks, loads int
 }
 
-func (s *manifestConsumerStore) LoadPortalPublishedManifest(context.Context, types.PortalManifestRequest) (*types.PortalKBManifest, error) {
+func (s *manifestConsumerStore) LoadPortalPublishedManifest(
+	context.Context,
+	types.PortalManifestRequest,
+) (*types.PortalKBManifest, error) {
 	s.loads++
 	m := s.m
 	return &m, nil
 }
-func (s *manifestConsumerStore) ProbePortalManifestSize(_ context.Context, r types.PortalManifestRequest) (int64, error) {
+
+func (s *manifestConsumerStore) ProbePortalManifestSize(
+	_ context.Context,
+	r types.PortalManifestRequest,
+) (int64, error) {
 	if r.KBID == s.m.KBID {
 		return 2049, nil
 	}
 	return 1, nil
 }
-func (s *manifestConsumerStore) CheckPortalManifestDocuments(_ context.Context, _ types.PortalManifestRequest, ids []string) (*types.PortalManifestDocumentCheck, error) {
+
+func (s *manifestConsumerStore) CheckPortalManifestDocuments(
+	_ context.Context,
+	_ types.PortalManifestRequest,
+	ids []string,
+) (*types.PortalManifestDocumentCheck, error) {
 	s.checks++
 	m := s.m
 	matched := []string{}
@@ -44,7 +56,12 @@ func (s *manifestConsumerStore) CheckPortalManifestDocuments(_ context.Context, 
 	}
 	return &types.PortalManifestDocumentCheck{Manifest: &m, MatchedIDs: matched}, nil
 }
-func (s *manifestConsumerStore) ReadPortalManifestMetadata(_ context.Context, _ types.PortalManifestRequest, q types.PortalManifestMetadataQuery) (*types.PortalManifestMetadataPage, error) {
+
+func (s *manifestConsumerStore) ReadPortalManifestMetadata(
+	_ context.Context,
+	_ types.PortalManifestRequest,
+	q types.PortalManifestMetadataQuery,
+) (*types.PortalManifestMetadataPage, error) {
 	m := s.m
 	rows := []types.PortalManifestDocumentMetadata{}
 	if q.Offset == 0 {
@@ -65,7 +82,13 @@ func (manifestConsumerEmployee) IsEnterpriseEmployee(context.Context, string) (b
 
 type manifestConsumerBase struct{}
 
-func (manifestConsumerBase) CheckDocumentReadBase(context.Context, uint64, string, types.DocumentOperation, bool) error {
+func (manifestConsumerBase) CheckDocumentReadBase(
+	context.Context,
+	uint64,
+	string,
+	types.DocumentOperation,
+	bool,
+) error {
 	return nil
 }
 
@@ -76,28 +99,49 @@ type manifestConsumerDirectory struct {
 }
 
 func manifestConsumerDescriptor() access.PortalKBDescriptor {
-	return access.PortalKBDescriptor{ID: "manifest-kb", TenantID: 99, Name: "Manifest KB", SpaceName: "Enterprise", Type: "document"}
+	return access.PortalKBDescriptor{
+		ID:        "manifest-kb",
+		TenantID:  99,
+		Name:      "Manifest KB",
+		SpaceName: "Enterprise",
+		Type:      "document",
+	}
 }
+
 func (d *manifestConsumerDirectory) ListPortalMCPCandidates(ctx context.Context) ([]access.PortalKBDescriptor, error) {
 	rows, err := d.EnterpriseAccessRepository.ListPortalMCPCandidates(ctx)
 	return append(rows, manifestConsumerDescriptor()), err
 }
-func (d *manifestConsumerDirectory) ListPortalMCPCandidatesForSubject(ctx context.Context, u string, k types.TenantAPIKeyScope) ([]access.PortalKBDescriptor, error) {
+
+func (d *manifestConsumerDirectory) ListPortalMCPCandidatesForSubject(
+	ctx context.Context,
+	u string,
+	k types.TenantAPIKeyScope,
+) ([]access.PortalKBDescriptor, error) {
 	rows, err := d.EnterpriseAccessRepository.ListPortalMCPCandidatesForSubject(ctx, u, k)
 	return append(rows, manifestConsumerDescriptor()), err
 }
+
 func (d *manifestConsumerDirectory) LookupPortalDocumentKB(ctx context.Context, id string) (string, error) {
 	if id == d.store.row.ID {
 		return "manifest-kb", nil
 	}
 	return d.EnterpriseAccessRepository.LookupPortalDocumentKB(ctx, id)
 }
-func (d *manifestConsumerDirectory) LoadPortalMCPMetadata(ctx context.Context, targets []*access.PortalKBTarget) (map[string]access.PortalKBMetadata, error) {
+
+func (d *manifestConsumerDirectory) LoadPortalMCPMetadata(
+	ctx context.Context,
+	targets []*access.PortalKBTarget,
+) (map[string]access.PortalKBMetadata, error) {
 	finite := []*access.PortalKBTarget{}
 	out := map[string]access.PortalKBMetadata{}
 	for _, target := range targets {
 		if target.ManifestGrant() != nil {
-			out[target.Descriptor().ID] = access.PortalKBMetadata{ID: target.Descriptor().ID, Description: "ordinary metadata", CreatorName: "Author"}
+			out[target.Descriptor().ID] = access.PortalKBMetadata{
+				ID:          target.Descriptor().ID,
+				Description: "ordinary metadata",
+				CreatorName: "Author",
+			}
 		} else {
 			finite = append(finite, target)
 		}
@@ -117,14 +161,51 @@ func (d *manifestConsumerDirectory) LoadPortalMCPMetadata(ctx context.Context, t
 	return out, nil
 }
 
-func newManifestConsumerService(t *testing.T) (context.Context, *PortalMCPKnowledge, *manifestConsumerStore, *manifestConsumerDirectory) {
+func newManifestConsumerService(
+	t *testing.T,
+) (context.Context, *PortalMCPKnowledge, *manifestConsumerStore, *manifestConsumerDirectory) {
 	f := fixture.New(t)
 	f.PreparePublished(t)
 	s := publishedServiceM7(t, f)
 	ctx := fixture.Key("A", 1, 1, true)
-	store := &manifestConsumerStore{m: types.PortalKBManifest{Version: types.PortalPublishedManifestVersion, Kind: types.PortalEvidencePublishedManifest, UserID: "A", KeyID: 1, TenantID: 99, CallerTenantID: 1, KBID: "manifest-kb", LiveDocCount: 2049, ReadableDocCount: 1, Digest: strings.Repeat("a", 64)}, row: types.PortalManifestDocumentMetadata{ID: "manifest-doc", TenantID: 99, KnowledgeBaseID: "manifest-kb", Title: "ordinary", FileName: "ordinary.md", FileType: "md", Type: "file", ParseStatus: "completed", EnableStatus: "enabled", UpdatedAt: time.Now()}}
-	s.Resolver.Manifest = &access.PortalManifestReader{Enabled: true, PublishedDefaults: true, MaxDocuments: 9886, Store: store, Employees: manifestConsumerEmployee{}, Base: manifestConsumerBase{}}
-	directory := &manifestConsumerDirectory{EnterpriseAccessRepository: repository.NewEnterpriseAccessRepository(f.DB), store: store}
+	store := &manifestConsumerStore{
+		m: types.PortalKBManifest{
+			Version:          types.PortalPublishedManifestVersion,
+			Kind:             types.PortalEvidencePublishedManifest,
+			UserID:           "A",
+			KeyID:            1,
+			TenantID:         99,
+			CallerTenantID:   1,
+			KBID:             "manifest-kb",
+			LiveDocCount:     2049,
+			ReadableDocCount: 1,
+			Digest:           strings.Repeat("a", 64),
+		},
+		row: types.PortalManifestDocumentMetadata{
+			ID:              "manifest-doc",
+			TenantID:        99,
+			KnowledgeBaseID: "manifest-kb",
+			Title:           "ordinary",
+			FileName:        "ordinary.md",
+			FileType:        "md",
+			Type:            "file",
+			ParseStatus:     "completed",
+			EnableStatus:    "enabled",
+			UpdatedAt:       time.Now(),
+		},
+	}
+	s.Resolver.Manifest = &access.PortalManifestReader{
+		Enabled:           true,
+		PublishedDefaults: true,
+		MaxDocuments:      9886,
+		Store:             store,
+		Employees:         manifestConsumerEmployee{},
+		Base:              manifestConsumerBase{},
+	}
+	directory := &manifestConsumerDirectory{
+		EnterpriseAccessRepository: repository.NewEnterpriseAccessRepository(f.DB),
+		store:                      store,
+	}
 	s.Resolver.Directory = directory
 	return ctx, s, store, directory
 }

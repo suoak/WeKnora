@@ -15,10 +15,30 @@ type manifestBodyConsumerStore struct {
 	foreign   bool
 }
 
-func (s *manifestBodyConsumerStore) ReadPortalManifestContent(_ context.Context, _ types.PortalManifestRequest, q types.PortalManifestContentQuery) (*types.PortalManifestContentPageResult, error) {
+func (s *manifestBodyConsumerStore) ReadPortalManifestContent(
+	_ context.Context,
+	_ types.PortalManifestRequest,
+	q types.PortalManifestContentQuery,
+) (*types.PortalManifestContentPageResult, error) {
 	m := s.m
 	doc := s.row
-	p := &types.PortalManifestContentPageResult{Manifest: &m, Document: &doc, Total: 1, Chunks: []*types.Chunk{{ID: "manifest-chunk", KnowledgeID: doc.ID, KnowledgeBaseID: doc.KnowledgeBaseID, TenantID: doc.TenantID, Content: "ordinary content", IsEnabled: true, ChunkType: types.ChunkTypeText, ChunkIndex: 1}}}
+	p := &types.PortalManifestContentPageResult{
+		Manifest: &m,
+		Document: &doc,
+		Total:    1,
+		Chunks: []*types.Chunk{
+			{
+				ID:              "manifest-chunk",
+				KnowledgeID:     doc.ID,
+				KnowledgeBaseID: doc.KnowledgeBaseID,
+				TenantID:        doc.TenantID,
+				Content:         "ordinary content",
+				IsEnabled:       true,
+				ChunkType:       types.ChunkTypeText,
+				ChunkIndex:      1,
+			},
+		},
+	}
 	if q.Kind == types.PortalManifestContentMetadata {
 		p.Total = 0
 		p.Chunks = nil
@@ -43,26 +63,54 @@ type manifestBodyConsumerEngine struct {
 func (s *manifestBodyConsumerEngine) EngineType() types.RetrieverEngineType {
 	return types.PostgresRetrieverEngineType
 }
+
 func (s *manifestBodyConsumerEngine) Retrieve(context.Context, types.RetrieveParams) ([]*types.RetrieveResult, error) {
 	s.legacy = true
 	return nil, access.ErrForbidden
 }
-func (s *manifestBodyConsumerEngine) RetrievePortalManifest(_ context.Context, _ *access.PortalManifestGrant, p types.RetrieveParams) ([]*types.RetrieveResult, error) {
+
+func (s *manifestBodyConsumerEngine) RetrievePortalManifest(
+	_ context.Context,
+	_ *access.PortalManifestGrant,
+	p types.RetrieveParams,
+) ([]*types.RetrieveResult, error) {
 	if s.after != nil {
 		s.after()
 	}
-	return []*types.RetrieveResult{{RetrieverEngineType: types.PostgresRetrieverEngineType, RetrieverType: p.RetrieverType, Results: []*types.IndexWithScore{{ID: "1", KnowledgeID: s.store.row.ID, KnowledgeBaseID: s.store.row.KnowledgeBaseID, ChunkID: "manifest-chunk", SourceID: "manifest-chunk", SourceType: types.ChunkSourceType, Content: "ordinary content", Score: 1}}}}, nil
+	return []*types.RetrieveResult{
+		{
+			RetrieverEngineType: types.PostgresRetrieverEngineType,
+			RetrieverType:       p.RetrieverType,
+			Results: []*types.IndexWithScore{
+				{
+					ID:              "1",
+					KnowledgeID:     s.store.row.ID,
+					KnowledgeBaseID: s.store.row.KnowledgeBaseID,
+					ChunkID:         "manifest-chunk",
+					SourceID:        "manifest-chunk",
+					SourceType:      types.ChunkSourceType,
+					Content:         "ordinary content",
+					Score:           1,
+				},
+			},
+		},
+	}, nil
 }
 
-func manifestBodyConsumerFixture(t *testing.T) (context.Context, *PortalMCPKnowledge, *manifestBodyConsumerStore, *manifestBodyConsumerEngine) {
+func manifestBodyConsumerFixture(
+	t *testing.T,
+) (context.Context, *PortalMCPKnowledge, *manifestBodyConsumerStore, *manifestBodyConsumerEngine) {
 	ctx, s, store, _ := newManifestConsumerService(t)
 	body := &manifestBodyConsumerStore{manifestConsumerStore: store}
 	s.Resolver.Manifest.Store = body
 	engine := &manifestBodyConsumerEngine{store: store}
 	s.Engine = func(context.Context, access.PortalKBDescriptor) (access.DocumentRetriever, error) { return engine, nil }
-	s.SearchCapabilities = func(context.Context, access.PortalKBDescriptor) ([]string, error) { return []string{"keyword"}, nil }
+	s.SearchCapabilities = func(context.Context, access.PortalKBDescriptor) ([]string, error) {
+		return []string{"keyword"}, nil
+	}
 	return ctx, s, body, engine
 }
+
 func TestPortalManifestBodyConsumersAndFinalRevocation(t *testing.T) {
 	for _, operation := range []string{"read", "page", "matches", "search", "grep"} {
 		for _, scenario := range []string{"valid", "foreign_chunk", "revoked"} {
@@ -107,6 +155,7 @@ func TestPortalManifestBodyConsumersAndFinalRevocation(t *testing.T) {
 		}
 	}
 }
+
 func TestPortalManifestEachBodyConsumerAndFinalBoundaryIsFresh(t *testing.T) {
 	ctx, s, store, _ := manifestBodyConsumerFixture(t)
 	called := 0
@@ -119,7 +168,9 @@ func TestPortalManifestEachBodyConsumerAndFinalBoundaryIsFresh(t *testing.T) {
 	require.Nil(t, result)
 	require.Equal(t, 1, called)
 	ctx, s, store, _ = manifestBodyConsumerFixture(t)
-	s.Consumers = []func(context.Context, []PortalMCPHit) error{func(context.Context, []PortalMCPHit) error { store.m.BlockedDocumentCount = 1; return nil }}
+	s.Consumers = []func(context.Context, []PortalMCPHit) error{
+		func(context.Context, []PortalMCPHit) error { store.m.BlockedDocumentCount = 1; return nil },
+	}
 	result, err = s.Search(ctx, []string{"manifest-kb"}, "ordinary", "keyword", 20)
 	require.Error(t, err)
 	require.Nil(t, result)

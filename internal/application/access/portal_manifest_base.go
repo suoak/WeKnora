@@ -9,24 +9,53 @@ import (
 // This uses the SAME membership/Key/KB checks as the formal Personal base.
 // Only the enterprise publication proof is provided by the independent manifest
 // store, rather than recursively requesting an old whole-document snapshot.
-type portalManifestDocumentBase struct{ live *LiveDocumentBaseVerifier }
-type portalManifestEnterpriseBase struct{ reader *PortalManifestReader }
+type (
+	portalManifestDocumentBase   struct{ live *LiveDocumentBaseVerifier }
+	portalManifestEnterpriseBase struct{ reader *PortalManifestReader }
+)
 
-func NewPortalManifestDocumentBase(reader *PortalManifestReader, members DocumentMembershipLookup, keys DocumentKeyScopeLookup, kbs DocumentKBLookup) (DocumentBaseVerifier, error) {
-	if reader == nil || nilManifestDependency(reader.Store) || nilManifestDependency(reader.Employees) || nilManifestDependency(members) || nilManifestDependency(keys) || nilManifestDependency(kbs) {
+// NewPortalManifestDocumentBase checks membership, key scope and KB identity using a live manifest.
+func NewPortalManifestDocumentBase(
+	reader *PortalManifestReader,
+	members DocumentMembershipLookup,
+	keys DocumentKeyScopeLookup,
+	kbs DocumentKBLookup,
+) (DocumentBaseVerifier, error) {
+	if reader == nil || nilManifestDependency(reader.Store) || nilManifestDependency(reader.Employees) ||
+		nilManifestDependency(members) ||
+		nilManifestDependency(keys) ||
+		nilManifestDependency(kbs) {
 		return nil, ErrForbidden
 	}
-	return &portalManifestDocumentBase{live: &LiveDocumentBaseVerifier{Members: members, Keys: keys, KBs: kbs, EnterpriseBase: &portalManifestEnterpriseBase{reader: reader}}}, nil
+	return &portalManifestDocumentBase{
+		live: &LiveDocumentBaseVerifier{
+			Members:        members,
+			Keys:           keys,
+			KBs:            kbs,
+			EnterpriseBase: &portalManifestEnterpriseBase{reader: reader},
+		},
+	}, nil
 }
 
-func (b *portalManifestDocumentBase) CheckDocumentReadBase(ctx context.Context, tenant uint64, kb string, operation types.DocumentOperation, enterprise bool) error {
-	if ctx == nil || b == nil || b.live == nil || !enterprise || operation != types.DocumentRead && operation != types.DocumentSearch {
+func (b *portalManifestDocumentBase) CheckDocumentReadBase(
+	ctx context.Context,
+	tenant uint64,
+	kb string,
+	operation types.DocumentOperation,
+	enterprise bool,
+) error {
+	if ctx == nil || b == nil || b.live == nil || !enterprise ||
+		operation != types.DocumentRead && operation != types.DocumentSearch {
 		return ErrForbidden
 	}
 	return b.live.CheckDocumentReadBase(WithoutPortalSnapshotReads(ctx), tenant, kb, operation, true)
 }
 
-func (b *portalManifestEnterpriseBase) CheckEnterpriseDocumentBase(ctx context.Context, tenant uint64, kb string) error {
+func (b *portalManifestEnterpriseBase) CheckEnterpriseDocumentBase(
+	ctx context.Context,
+	tenant uint64,
+	kb string,
+) error {
 	if b == nil || b.reader == nil {
 		return ErrForbidden
 	}
@@ -35,7 +64,14 @@ func (b *portalManifestEnterpriseBase) CheckEnterpriseDocumentBase(ctx context.C
 	if err != nil {
 		return err
 	}
-	req := types.PortalManifestRequest{UserID: p.ID, KeyID: key.KeyID, CallerTenantID: c.TenantID, TenantID: tenant, KBID: kb, MaxDocuments: b.reader.MaxDocuments}
+	req := types.PortalManifestRequest{
+		UserID:         p.ID,
+		KeyID:          key.KeyID,
+		CallerTenantID: c.TenantID,
+		TenantID:       tenant,
+		KBID:           kb,
+		MaxDocuments:   b.reader.MaxDocuments,
+	}
 	if !req.Valid() {
 		return ErrForbidden
 	}

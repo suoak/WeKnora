@@ -72,13 +72,31 @@ func validatePortalManifestHits(ctx context.Context, targets []*access.PortalKBT
 }
 
 func portalManifestKnowledge(row types.PortalManifestDocumentMetadata) *types.Knowledge {
-	return &types.Knowledge{ID: row.ID, TenantID: row.TenantID, KnowledgeBaseID: row.KnowledgeBaseID, Title: row.Title, FileName: row.FileName, FileType: row.FileType, Type: row.Type, ParseStatus: row.ParseStatus, EnableStatus: row.EnableStatus, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, FileHash: row.FileHash, CustomMetadata: append(types.JSON{}, row.CustomMetadata...)}
+	return &types.Knowledge{
+		ID:              row.ID,
+		TenantID:        row.TenantID,
+		KnowledgeBaseID: row.KnowledgeBaseID,
+		Title:           row.Title,
+		FileName:        row.FileName,
+		FileType:        row.FileType,
+		Type:            row.Type,
+		ParseStatus:     row.ParseStatus,
+		EnableStatus:    row.EnableStatus,
+		CreatedAt:       row.CreatedAt,
+		UpdatedAt:       row.UpdatedAt,
+		FileHash:        row.FileHash,
+		CustomMetadata:  append(types.JSON{}, row.CustomMetadata...),
+	}
 }
 
 // Manifest ordinary reads already have a live, explicit document proof. They
 // must not enter the separate personal exact-receipt adapter. Finite targets
 // retain that adapter unchanged, including in a mixed request.
-func (s *PortalMCPKnowledge) validatePublishedPortalTargetHits(ctx context.Context, targets []*access.PortalKBTarget, hits []PortalMCPHit) error {
+func (s *PortalMCPKnowledge) validatePublishedPortalTargetHits(
+	ctx context.Context,
+	targets []*access.PortalKBTarget,
+	hits []PortalMCPHit,
+) error {
 	if err := validatePortalManifestHits(ctx, targets, hits); err != nil {
 		return err
 	}
@@ -97,7 +115,10 @@ func (s *PortalMCPKnowledge) validatePublishedPortalTargetHits(ctx context.Conte
 	return s.validatePublishedPortalHits(ctx, finite)
 }
 
-func manifestContentHits(target *access.PortalKBTarget, page *types.PortalManifestContentPageResult) ([]PortalMCPHit, error) {
+func manifestContentHits(
+	target *access.PortalKBTarget,
+	page *types.PortalManifestContentPageResult,
+) ([]PortalMCPHit, error) {
 	if target == nil || page == nil || page.Document == nil {
 		return nil, access.ErrForbidden
 	}
@@ -124,12 +145,17 @@ func manifestContentHits(target *access.PortalKBTarget, page *types.PortalManife
 	return hits, nil
 }
 
-func canonicalManifestHit(ctx context.Context, target *access.PortalKBTarget, ranked PortalMCPHit) (PortalMCPHit, error) {
+func canonicalManifestHit(
+	ctx context.Context,
+	target *access.PortalKBTarget,
+	ranked PortalMCPHit,
+) (PortalMCPHit, error) {
 	page, err := target.ManifestGrant().ReadCanonicalChunk(ctx, ranked.DocumentID, ranked.ChunkID)
 	if err != nil {
 		return PortalMCPHit{}, err
 	}
-	if len(page.Chunks) != 1 || portalContentDigest(page.Chunks[0].Content, "") != portalContentDigest(ranked.Text, ranked.canonicalDigest) {
+	if len(page.Chunks) != 1 ||
+		portalContentDigest(page.Chunks[0].Content, "") != portalContentDigest(ranked.Text, ranked.canonicalDigest) {
 		return PortalMCPHit{}, access.ErrForbidden
 	}
 	hits, err := manifestContentHits(target, page)
@@ -141,7 +167,12 @@ func canonicalManifestHit(ctx context.Context, target *access.PortalKBTarget, ra
 	return hit, nil
 }
 
-func (s *PortalMCPKnowledge) listManifestDocumentsPage(ctx context.Context, target *access.PortalKBTarget, keyword string, page, size int) (*PortalMCPDocumentPage, error) {
+func (s *PortalMCPKnowledge) listManifestDocumentsPage(
+	ctx context.Context,
+	target *access.PortalKBTarget,
+	keyword string,
+	page, size int,
+) (*PortalMCPDocumentPage, error) {
 	grant := target.ManifestGrant()
 	if grant == nil {
 		return nil, access.ErrForbidden
@@ -161,7 +192,18 @@ func (s *PortalMCPKnowledge) listManifestDocumentsPage(ctx context.Context, targ
 			return nil, err
 		}
 		hits = append(hits, hit)
-		out.Documents = append(out.Documents, PortalMCPListedDocument{PortalMCPHit: hit, FileName: metadata.FileName, FileType: metadata.FileType, Type: metadata.Type, ParseStatus: metadata.ParseStatus, CreatedAt: metadata.CreatedAt, UpdatedAt: metadata.UpdatedAt})
+		out.Documents = append(
+			out.Documents,
+			PortalMCPListedDocument{
+				PortalMCPHit: hit,
+				FileName:     metadata.FileName,
+				FileType:     metadata.FileType,
+				Type:         metadata.Type,
+				ParseStatus:  metadata.ParseStatus,
+				CreatedAt:    metadata.CreatedAt,
+				UpdatedAt:    metadata.UpdatedAt,
+			},
+		)
 	}
 	if err := validatePortalManifestHits(ctx, []*access.PortalKBTarget{target}, hits); err != nil {
 		return nil, err

@@ -6,12 +6,15 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
+// ManifestGrant returns the live manifest capability, or nil for finite targets.
 func (t *PortalKBTarget) ManifestGrant() *PortalManifestGrant {
 	if t == nil {
 		return nil
 	}
 	return t.manifest
 }
+
+// EvidenceKind identifies the authorization evidence for this target.
 func (t *PortalKBTarget) EvidenceKind() types.PortalEvidenceKind {
 	if t == nil {
 		return ""
@@ -21,6 +24,8 @@ func (t *PortalKBTarget) EvidenceKind() types.PortalEvidenceKind {
 	}
 	return types.PortalEvidenceFullSnapshot
 }
+
+// ReadableCount returns the readable document count for metadata only.
 func (t *PortalKBTarget) ReadableCount() int64 {
 	if t == nil {
 		return 0
@@ -30,13 +35,21 @@ func (t *PortalKBTarget) ReadableCount() int64 {
 	}
 	return int64(len(t.DocumentIDs()))
 }
+
+// HasReadableDocuments reports whether the current evidence includes readable documents.
 func (t *PortalKBTarget) HasReadableDocuments() bool { return t.ReadableCount() > 0 }
 
-// Binding is server-side and can only wrap an independently issued live grant.
-// It is not installed in Resolve or production composition yet: full ordinary
-// retrieval/read/Wiki capability decisions must be completed as one slice.
-func BindPortalManifestTarget(ctx context.Context, r *PortalMCPResolver, d PortalKBDescriptor, g *PortalManifestGrant) (*PortalKBTarget, error) {
-	if ctx == nil || r == nil || !r.Enabled || !r.PublishedDefaults || g == nil || r.Manifest != g.reader || d.TenantID != g.request.TenantID || d.ID != g.request.KBID || d.Type != "document" {
+// BindPortalManifestTarget binds a revalidated grant to its matching KB descriptor.
+func BindPortalManifestTarget(
+	ctx context.Context,
+	r *PortalMCPResolver,
+	d PortalKBDescriptor,
+	g *PortalManifestGrant,
+) (*PortalKBTarget, error) {
+	if ctx == nil || r == nil || !r.Enabled || !r.PublishedDefaults || g == nil || r.Manifest != g.reader ||
+		d.TenantID != g.request.TenantID ||
+		d.ID != g.request.KBID ||
+		d.Type != "document" {
 		return nil, ErrForbidden
 	}
 	if err := g.Revalidate(ctx); err != nil {
@@ -49,5 +62,12 @@ func BindPortalManifestTarget(ctx context.Context, r *PortalMCPResolver, d Porta
 	if d.SpaceName, err = SanitizePortalText(d.SpaceName); err != nil {
 		return nil, err
 	}
-	return &PortalKBTarget{descriptor: d, resolver: r, manifest: g, principal: g.principal, caller: g.caller, credential: normalizedReadCredential(ctx)}, nil
+	return &PortalKBTarget{
+		descriptor: d,
+		resolver:   r,
+		manifest:   g,
+		principal:  g.principal,
+		caller:     g.caller,
+		credential: normalizedReadCredential(ctx),
+	}, nil
 }

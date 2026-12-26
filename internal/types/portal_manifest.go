@@ -6,16 +6,19 @@ import (
 	"errors"
 )
 
+// PortalEvidenceKind distinguishes finite snapshots from manifest preflight evidence.
 // Evidence kinds are not interchangeable. In particular, a manifest is a KB
 // preflight/fence, never a document allow-set or a receipt for personal content.
 type PortalEvidenceKind string
 
+// Evidence kinds distinguish finite IDs from live preflight.
 const (
 	PortalEvidenceFullSnapshot      PortalEvidenceKind = "full_snapshot"
 	PortalEvidencePublishedManifest PortalEvidenceKind = "published_manifest"
 	PortalPublishedManifestVersion                     = "published-manifest-knowhub-account-v3"
 )
 
+// ErrPortalManifestUnavailable indicates that this store cannot issue manifest evidence.
 var ErrPortalManifestUnavailable = errors.New("portal manifest unavailable")
 
 // PortalManifestRequest is server constructed after public admission. A zero
@@ -29,8 +32,10 @@ type PortalManifestRequest struct {
 	MaxDocuments   int64
 }
 
+// Valid checks the input bounds and required fields for this operation.
 func (r PortalManifestRequest) Valid() bool {
-	return r.UserID != "" && r.KeyID != 0 && r.TenantID != 0 && r.CallerTenantID != 0 && r.KBID != "" && r.MaxDocuments > 0
+	return r.UserID != "" && r.KeyID != 0 && r.TenantID != 0 && r.CallerTenantID != 0 && r.KBID != "" &&
+		r.MaxDocuments > 0
 }
 
 // PortalKBManifest contains no document IDs and conveys no document authority.
@@ -52,6 +57,7 @@ type PortalKBManifest struct {
 	Digest                     string
 }
 
+// ValidFor checks request binding, inventory integrity and digest shape.
 func (m *PortalKBManifest) ValidFor(r PortalManifestRequest) bool {
 	if m == nil {
 		return false
@@ -64,7 +70,10 @@ func (m *PortalKBManifest) ValidFor(r PortalManifestRequest) bool {
 		m.Kind == PortalEvidencePublishedManifest && m.UserID == r.UserID && m.KeyID == r.KeyID &&
 		m.TenantID == r.TenantID && m.CallerTenantID == r.CallerTenantID && m.KBID == r.KBID && m.LiveDocCount >= 0 &&
 		m.LiveDocCount <= r.MaxDocuments && m.ReadableDocCount >= 0 && m.ReadableDocCount <= m.LiveDocCount &&
-		m.InvalidIdentityCount == 0 && m.MissingOrInvalidEpochCount == 0 && m.BlockedDocumentCount == 0 && len(m.Digest) == 64
+		m.InvalidIdentityCount == 0 &&
+		m.MissingOrInvalidEpochCount == 0 &&
+		m.BlockedDocumentCount == 0 &&
+		len(m.Digest) == 64
 }
 
 // PortalManifestDocumentCheck is produced in the SAME fresh transaction as its
@@ -83,6 +92,7 @@ type PortalPublishedManifestStore interface {
 	CheckPortalManifestDocuments(context.Context, PortalManifestRequest, []string) (*PortalManifestDocumentCheck, error)
 }
 
+// PortalPublishedManifestSizeStore probes inventory size without granting access.
 // Size is a bounded inventory hint, never authority. The probe returns at most
 // 2049, sufficient to select the old <=2048 path without loading a big snapshot.
 type PortalPublishedManifestSizeStore interface {

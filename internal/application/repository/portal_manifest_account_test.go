@@ -18,9 +18,20 @@ func TestPortalManifestAccountContractDoesNotRequireSourceIDEnrollment(t *testin
 	t.Cleanup(func() { _ = pool.Close() })
 	require.NoError(t, db.Exec("CREATE TABLE users(id TEXT PRIMARY KEY,is_active BOOLEAN,deleted_at DATETIME)").Error)
 	require.NoError(t, db.Exec("INSERT INTO users(id,is_active) VALUES('alice',true)").Error)
-	ctx := context.WithValue(context.Background(), types.PrincipalContextKey, types.Principal{Type: types.PrincipalWebUser, ID: "alice"})
+	ctx := context.WithValue(
+		context.Background(),
+		types.PrincipalContextKey,
+		types.Principal{Type: types.PrincipalWebUser, ID: "alice"},
+	)
 	ctx = types.WithCaller(ctx, types.Caller{UserID: "alice", TenantID: 99, Role: types.TenantRoleViewer})
-	ctx = types.WithTenantAPIKeyScope(ctx, types.TenantAPIKeyScope{KeyID: 1, ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"retrieve", "enterprise_retrieve"}})
+	ctx = types.WithTenantAPIKeyScope(
+		ctx,
+		types.TenantAPIKeyScope{
+			KeyID:        1,
+			ScopeType:    types.APIKeyScopeUserMCP,
+			Capabilities: types.StringArray{"retrieve", "enterprise_retrieve"},
+		},
+	)
 	verifier := &KnowHubPersonalUserVerifier{DB: db}
 	active, err := verifier.IsEnterpriseEmployee(ctx, "alice")
 	require.NoError(t, err)

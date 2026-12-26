@@ -43,6 +43,7 @@ func nilManifestDependency(value any) bool {
 	return false
 }
 
+// EvidenceKind identifies the authorization evidence for this target.
 func (g *PortalManifestGrant) EvidenceKind() types.PortalEvidenceKind {
 	if g == nil {
 		return ""
@@ -53,6 +54,7 @@ func (g *PortalManifestGrant) EvidenceKind() types.PortalEvidenceKind {
 // DocumentIDs remains a finite explicit allow-set. Empty never means whole KB.
 func (g *PortalManifestGrant) DocumentIDs() []string { return []string{} }
 
+// ReadableCount returns the readable document count for metadata only.
 func (g *PortalManifestGrant) ReadableCount() int64 {
 	if g == nil {
 		return 0
@@ -60,9 +62,12 @@ func (g *PortalManifestGrant) ReadableCount() int64 {
 	return g.manifest.ReadableDocCount
 }
 
+// HasReadableDocuments reports whether the current evidence includes readable documents.
 func (g *PortalManifestGrant) HasReadableDocuments() bool { return g.ReadableCount() > 0 }
 
-func (r *PortalManifestReader) admission(ctx context.Context) (types.Principal, types.Caller, types.TenantAPIKeyScope, error) {
+func (r *PortalManifestReader) admission(
+	ctx context.Context,
+) (types.Principal, types.Caller, types.TenantAPIKeyScope, error) {
 	if ctx == nil {
 		return types.Principal{}, types.Caller{}, types.TenantAPIKeyScope{}, ErrForbidden
 	}
@@ -72,10 +77,18 @@ func (r *PortalManifestReader) admission(ctx context.Context) (types.Principal, 
 	p, present := ctx.Value(types.PrincipalContextKey).(types.Principal)
 	c := types.CallerFromContext(ctx)
 	s, scoped := types.TenantAPIKeyScopeFromContext(ctx)
-	if r == nil || !r.Enabled || !r.PublishedDefaults || r.MaxDocuments <= 0 || nilManifestDependency(r.Store) || nilManifestDependency(r.Employees) || nilManifestDependency(r.Base) ||
+	if r == nil ||
+		!r.Enabled ||
+		!r.PublishedDefaults ||
+		r.MaxDocuments <= 0 ||
+		nilManifestDependency(r.Store) ||
+		nilManifestDependency(r.Employees) ||
+		nilManifestDependency(r.Base) ||
 		!present || p.Type != types.PrincipalWebUser || p.ID == "" || c.UserID != p.ID ||
-		!scoped || s.KeyID == 0 || s.ScopeType != types.APIKeyScopeUserMCP || s.FullAccess || s.KnowledgeBaseRestricted ||
-		!s.HasCapability(types.APIKeyCapabilityRetrieve) || !s.HasCapability(types.APIKeyCapabilityEnterpriseRetrieve) {
+		!scoped || s.KeyID == 0 || s.ScopeType != types.APIKeyScopeUserMCP || s.FullAccess ||
+		s.KnowledgeBaseRestricted ||
+		!s.HasCapability(types.APIKeyCapabilityRetrieve) ||
+		!s.HasCapability(types.APIKeyCapabilityEnterpriseRetrieve) {
 		return p, c, s, ErrForbidden
 	}
 	// Bind grants to a physical capability instance, never a structural value
@@ -93,6 +106,7 @@ func (r *PortalManifestReader) admission(ctx context.Context) (types.Principal, 
 	return p, c, s, nil
 }
 
+// Authorize issues a request-bound grant after checking live publication and identity.
 func (r *PortalManifestReader) Authorize(ctx context.Context, tenant uint64, kb string) (*PortalManifestGrant, error) {
 	if ctx == nil {
 		return nil, ErrForbidden
@@ -102,7 +116,14 @@ func (r *PortalManifestReader) Authorize(ctx context.Context, tenant uint64, kb 
 	if err != nil {
 		return nil, err
 	}
-	req := types.PortalManifestRequest{UserID: p.ID, KeyID: s.KeyID, TenantID: tenant, CallerTenantID: c.TenantID, KBID: kb, MaxDocuments: r.MaxDocuments}
+	req := types.PortalManifestRequest{
+		UserID:         p.ID,
+		KeyID:          s.KeyID,
+		TenantID:       tenant,
+		CallerTenantID: c.TenantID,
+		KBID:           kb,
+		MaxDocuments:   r.MaxDocuments,
+	}
 	if !req.Valid() || strings.TrimSpace(kb) != kb {
 		return nil, ErrForbidden
 	}
@@ -127,7 +148,15 @@ func (r *PortalManifestReader) Authorize(ctx context.Context, tenant uint64, kb 
 	}
 	s.KnowledgeBaseIDs = append(types.StringArray{}, s.KnowledgeBaseIDs...)
 	s.Capabilities = append(types.StringArray{}, s.Capabilities...)
-	return &PortalManifestGrant{reader: r, request: req, manifest: *m, principal: p, caller: c, scope: s, store: r.Store}, nil
+	return &PortalManifestGrant{
+		reader:    r,
+		request:   req,
+		manifest:  *m,
+		principal: p,
+		caller:    c,
+		scope:     s,
+		store:     r.Store,
+	}, nil
 }
 
 func (g *PortalManifestGrant) freshIdentity(ctx context.Context) error {
@@ -138,12 +167,15 @@ func (g *PortalManifestGrant) freshIdentity(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if p != g.principal || c != g.caller || !reflect.DeepEqual(s, g.scope) || g.reader.MaxDocuments != g.request.MaxDocuments || reflect.ValueOf(g.reader.Store) != reflect.ValueOf(g.store) {
+	if p != g.principal || c != g.caller || !reflect.DeepEqual(s, g.scope) ||
+		g.reader.MaxDocuments != g.request.MaxDocuments ||
+		reflect.ValueOf(g.reader.Store) != reflect.ValueOf(g.store) {
 		return ErrForbidden
 	}
 	return g.reader.Base.CheckDocumentReadBase(ctx, g.request.TenantID, g.request.KBID, types.DocumentRead, true)
 }
 
+// Revalidate checks current identity and publication against the original fence.
 func (g *PortalManifestGrant) Revalidate(ctx context.Context) error {
 	if ctx == nil {
 		return ErrForbidden
@@ -173,14 +205,21 @@ func (g *PortalManifestGrant) MatchesDocument(ctx context.Context, id string) (b
 
 // CheckAssetReads returns a fence for ResourceGrant.Require only after checking
 // the exact persisted tuples. No download or mutation can use this path.
-func (g *PortalManifestGrant) CheckAssetReads(ctx context.Context, op types.ResourceOperation, refs []ResourceRef) (string, error) {
-	if ctx == nil || g == nil || (op != types.ResourceRead && op != types.ResourceRetrieve) || len(refs) == 0 || len(refs) > MaxResourceAuthorizationBatch {
+func (g *PortalManifestGrant) CheckAssetReads(
+	ctx context.Context,
+	op types.ResourceOperation,
+	refs []ResourceRef,
+) (string, error) {
+	if ctx == nil || g == nil || (op != types.ResourceRead && op != types.ResourceRetrieve) || len(refs) == 0 ||
+		len(refs) > MaxResourceAuthorizationBatch {
 		return "", ErrForbidden
 	}
 	ids := make([]string, 0, len(refs))
 	seen := make(map[string]bool, len(refs))
 	for _, ref := range refs {
-		if ref.TenantID != g.request.TenantID || ref.KBID != g.request.KBID || ref.Destination != (ResourceDestination{}) || seen[ref.KnowledgeID] {
+		if ref.TenantID != g.request.TenantID || ref.KBID != g.request.KBID ||
+			ref.Destination != (ResourceDestination{}) ||
+			seen[ref.KnowledgeID] {
 			return "", ErrForbidden
 		}
 		seen[ref.KnowledgeID] = true
@@ -191,13 +230,16 @@ func (g *PortalManifestGrant) CheckAssetReads(ctx context.Context, op types.Reso
 		return "", err
 	}
 	if op == types.ResourceRetrieve {
-		if err := g.reader.Base.CheckDocumentReadBase(ctx, g.request.TenantID, g.request.KBID, types.DocumentSearch, true); err != nil {
+		if err := g.reader.Base.CheckDocumentReadBase(
+			ctx, g.request.TenantID, g.request.KBID, types.DocumentSearch, true,
+		); err != nil {
 			return "", err
 		}
 	}
 	return g.manifest.Digest, nil
 }
 
+// MatchesDocuments requires a fresh match for every distinct requested document.
 func (g *PortalManifestGrant) MatchesDocuments(ctx context.Context, ids []string) error {
 	// Bound raw input too, so duplicates cannot evade the resource guard.
 	if ctx == nil || len(ids) == 0 || len(ids) > MaxDocumentAllowSet {
@@ -222,7 +264,8 @@ func (g *PortalManifestGrant) MatchesDocuments(ctx context.Context, ids []string
 	if err != nil {
 		return err
 	}
-	if checked == nil || !checked.Manifest.ValidFor(g.request) || *checked.Manifest != g.manifest || len(checked.MatchedIDs) != len(unique) {
+	if checked == nil || !checked.Manifest.ValidFor(g.request) || *checked.Manifest != g.manifest ||
+		len(checked.MatchedIDs) != len(unique) {
 		return ErrForbidden
 	}
 	for _, id := range checked.MatchedIDs {

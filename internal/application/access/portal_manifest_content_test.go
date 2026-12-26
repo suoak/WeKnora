@@ -16,7 +16,11 @@ type manifestContentFake struct {
 	err    error
 }
 
-func (s *manifestContentFake) ReadPortalManifestContent(ctx context.Context, _ types.PortalManifestRequest, q types.PortalManifestContentQuery) (*types.PortalManifestContentPageResult, error) {
+func (s *manifestContentFake) ReadPortalManifestContent(
+	ctx context.Context,
+	_ types.PortalManifestRequest,
+	q types.PortalManifestContentQuery,
+) (*types.PortalManifestContentPageResult, error) {
 	s.fresh(ctx)
 	if s.err != nil {
 		return nil, s.err
@@ -25,7 +29,29 @@ func (s *manifestContentFake) ReadPortalManifestContent(ctx context.Context, _ t
 		return nil, err
 	}
 	m := s.m
-	p := &types.PortalManifestContentPageResult{Manifest: &m, Document: &types.PortalManifestDocumentMetadata{ID: q.DocumentID, TenantID: 99, KnowledgeBaseID: "kb", Type: "file", ParseStatus: "completed", EnableStatus: "enabled"}, Total: 1, Chunks: []*types.Chunk{{ID: "chunk", KnowledgeID: q.DocumentID, KnowledgeBaseID: "kb", TenantID: 99, IsEnabled: true, ChunkType: types.ChunkTypeText, Content: "ordinary"}}}
+	p := &types.PortalManifestContentPageResult{
+		Manifest: &m,
+		Document: &types.PortalManifestDocumentMetadata{
+			ID:              q.DocumentID,
+			TenantID:        99,
+			KnowledgeBaseID: "kb",
+			Type:            "file",
+			ParseStatus:     "completed",
+			EnableStatus:    "enabled",
+		},
+		Total: 1,
+		Chunks: []*types.Chunk{
+			{
+				ID:              "chunk",
+				KnowledgeID:     q.DocumentID,
+				KnowledgeBaseID: "kb",
+				TenantID:        99,
+				IsEnabled:       true,
+				ChunkType:       types.ChunkTypeText,
+				Content:         "ordinary",
+			},
+		},
+	}
 	if q.Kind == types.PortalManifestContentMetadata {
 		p.Chunks = nil
 		p.Total = 0
@@ -40,8 +66,22 @@ func (s *manifestContentFake) ReadPortalManifestContent(ctx context.Context, _ t
 	}
 	return p, nil
 }
+
 func TestPortalManifestContentLiveBoundaryAndStrictTuples(t *testing.T) {
-	for _, scenario := range []string{"valid", "missing_epoch", "wrong_tenant", "wrong_kb", "wrong_doc", "disabled", "non_text", "duplicate", "count", "revoked_after_read", "error", "cancel"} {
+	for _, scenario := range []string{
+		"valid",
+		"missing_epoch",
+		"wrong_tenant",
+		"wrong_kb",
+		"wrong_doc",
+		"disabled",
+		"non_text",
+		"duplicate",
+		"count",
+		"revoked_after_read",
+		"error",
+		"cancel",
+	} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx, r, store := manifestFixture(t)
 			s := &manifestContentFake{manifestStoreFake: store}
@@ -63,7 +103,10 @@ func TestPortalManifestContentLiveBoundaryAndStrictTuples(t *testing.T) {
 			case "non_text":
 				s.mutate = func(p *types.PortalManifestContentPageResult) { p.Chunks[0].ChunkType = "image" }
 			case "duplicate":
-				s.mutate = func(p *types.PortalManifestContentPageResult) { p.Total = 2; p.Chunks = append(p.Chunks, p.Chunks[0]) }
+				s.mutate = func(p *types.PortalManifestContentPageResult) {
+					p.Total = 2
+					p.Chunks = append(p.Chunks, p.Chunks[0])
+				}
 			case "count":
 				s.mutate = func(p *types.PortalManifestContentPageResult) { p.Total = 2 }
 			case "revoked_after_read":
@@ -93,6 +136,7 @@ func TestPortalManifestContentLiveBoundaryAndStrictTuples(t *testing.T) {
 		})
 	}
 }
+
 func TestPortalManifestContentBoundedEntrypoints(t *testing.T) {
 	ctx, r, store := manifestFixture(t)
 	s := &manifestContentFake{manifestStoreFake: store}

@@ -20,7 +20,10 @@ type manifestMetadataStoreFake struct {
 	probes        int
 }
 
-func (s *manifestMetadataStoreFake) ProbePortalManifestSize(ctx context.Context, req types.PortalManifestRequest) (int64, error) {
+func (s *manifestMetadataStoreFake) ProbePortalManifestSize(
+	ctx context.Context,
+	req types.PortalManifestRequest,
+) (int64, error) {
 	s.fresh(ctx)
 	s.probes++
 	if req.KBID != s.m.KBID {
@@ -29,23 +32,52 @@ func (s *manifestMetadataStoreFake) ProbePortalManifestSize(ctx context.Context,
 	return s.probeSize, nil
 }
 
-func (s *manifestMetadataStoreFake) ReadPortalManifestMetadata(ctx context.Context, _ types.PortalManifestRequest, q types.PortalManifestMetadataQuery) (*types.PortalManifestMetadataPage, error) {
+func (s *manifestMetadataStoreFake) ReadPortalManifestMetadata(
+	ctx context.Context,
+	_ types.PortalManifestRequest,
+	_ types.PortalManifestMetadataQuery,
+) (*types.PortalManifestMetadataPage, error) {
 	s.fresh(ctx)
 	s.metadataCalls++
 	if s.metadataErr != nil {
 		return nil, s.metadataErr
 	}
 	m := s.m
-	page := &types.PortalManifestMetadataPage{Manifest: &m, Total: s.page.Total, Documents: append([]types.PortalManifestDocumentMetadata{}, s.page.Documents...)}
+	page := &types.PortalManifestMetadataPage{
+		Manifest:  &m,
+		Total:     s.page.Total,
+		Documents: append([]types.PortalManifestDocumentMetadata{}, s.page.Documents...),
+	}
 	if s.afterPage != nil {
 		s.afterPage()
 	}
 	return page, nil
 }
 
-func manifestMetadataFixture(t *testing.T) (context.Context, *PortalManifestGrant, *manifestMetadataStoreFake, *PortalManifestReader) {
+func manifestMetadataFixture(
+	t *testing.T,
+) (context.Context, *PortalManifestGrant, *manifestMetadataStoreFake, *PortalManifestReader) {
 	ctx, r, base := manifestFixture(t)
-	s := &manifestMetadataStoreFake{manifestStoreFake: base, page: &types.PortalManifestMetadataPage{Total: 1, Documents: []types.PortalManifestDocumentMetadata{{ID: "a", TenantID: 99, KnowledgeBaseID: "kb", Title: "ordinary", FileName: "ordinary.md", FileType: "md", Type: "file", ParseStatus: "completed", EnableStatus: "enabled", UpdatedAt: time.Now()}}}}
+	s := &manifestMetadataStoreFake{
+		manifestStoreFake: base,
+		page: &types.PortalManifestMetadataPage{
+			Total: 1,
+			Documents: []types.PortalManifestDocumentMetadata{
+				{
+					ID:              "a",
+					TenantID:        99,
+					KnowledgeBaseID: "kb",
+					Title:           "ordinary",
+					FileName:        "ordinary.md",
+					FileType:        "md",
+					Type:            "file",
+					ParseStatus:     "completed",
+					EnableStatus:    "enabled",
+					UpdatedAt:       time.Now(),
+				},
+			},
+		},
+	}
 	r.Store = s
 	g, err := r.Authorize(ctx, 99, "kb")
 	require.NoError(t, err)
@@ -172,7 +204,9 @@ func TestPortalManifestMetadataRejectsInvalidBoundsAndNil(t *testing.T) {
 	var absent *PortalManifestGrant
 	_, err := absent.ListDocumentsPage(ctx, "", 1, 20)
 	require.ErrorIs(t, err, ErrForbidden)
-	_, err = g.ListDocumentsPage(nil, "", 1, 20)
+	// Exercise the fail-closed boundary with an intentionally absent request context.
+	var missingContext context.Context
+	_, err = g.ListDocumentsPage(missingContext, "", 1, 20)
 	require.ErrorIs(t, err, ErrForbidden)
 	require.Zero(t, s.metadataCalls)
 }

@@ -531,7 +531,14 @@ func (s *PortalMCPKnowledge) searchPortalTarget(
 				// Completeness/canonical equality is enforced in SQL before candidates.
 				// Re-read canonical title/content after obtaining the live target lease.
 				if t.ManifestGrant() != nil {
-					hit, err := canonicalManifestHit(ctx, t, PortalMCPHit{TenantID: descriptor.TenantID, KBID: descriptor.ID, DocumentID: candidate.KnowledgeID, ChunkID: candidate.ChunkID, Text: candidate.Content, canonicalDigest: candidate.PortalCandidateDigest})
+					hit, err := canonicalManifestHit(ctx, t, PortalMCPHit{
+						TenantID:        descriptor.TenantID,
+						KBID:            descriptor.ID,
+						DocumentID:      candidate.KnowledgeID,
+						ChunkID:         candidate.ChunkID,
+						Text:            candidate.Content,
+						canonicalDigest: candidate.PortalCandidateDigest,
+					})
 					if err != nil {
 						return outcome, err
 					}

@@ -58,29 +58,59 @@ func TestPRBManifestCIContract(t *testing.T) {
 	require.NoError(t, err)
 	var required map[string][]string
 	require.NoError(t, json.Unmarshal(requiredRaw, &required))
-	packages := map[string]string{"config": "internal/config", "types": "internal/types", "guard": "internal/testutil/prbmanifest", "access": "internal/application/access", "repository": "internal/application/repository", "postgres": "internal/application/repository/retriever/postgres", "service": "internal/application/service", "router": "internal/router"}
+	packages := map[string]string{
+		"config":     "internal/config",
+		"types":      "internal/types",
+		"guard":      "internal/testutil/prbmanifest",
+		"access":     "internal/application/access",
+		"repository": "internal/application/repository",
+		"postgres":   "internal/application/repository/retriever/postgres",
+		"service":    "internal/application/service",
+		"router":     "internal/router",
+	}
 	// Read only the frozen qualification sources. Scanning every test in this
 	// large checkout made a static guard itself exceed the Windows test budget.
 	sources := map[string][]string{
-		"config": {"personal_mcp_manifest_test.go"}, "types": {"portal_manifest_test.go"}, "guard": {"dsn_test.go", "ci_contract_test.go"},
-		"access":     {"portal_manifest_test.go", "portal_manifest_timeout_test.go", "portal_manifest_content_test.go", "portal_manifest_retrieval_test.go"},
-		"repository": {"portal_kb_manifest_test.go", "portal_manifest_resource_postgres_test.go", "portal_manifest_differential_postgres_test.go"},
-		"postgres":   {"portal_manifest_parse_unix_test.go", "portal_manifest_test.go"},
-		"service":    {"portal_manifest_content_test.go"}, "router": {"portal_manifest_postgres_test.go"},
+		"config": {
+			"personal_mcp_manifest_test.go",
+		}, "types": {"portal_manifest_test.go"}, "guard": {"dsn_test.go", "ci_contract_test.go"},
+		"access": {
+			"portal_manifest_test.go",
+			"portal_manifest_timeout_test.go",
+			"portal_manifest_content_test.go",
+			"portal_manifest_retrieval_test.go",
+		},
+		"repository": {
+			"portal_kb_manifest_test.go",
+			"portal_manifest_resource_postgres_test.go",
+			"portal_manifest_differential_postgres_test.go",
+		},
+		"postgres": {"portal_manifest_parse_unix_test.go", "portal_manifest_test.go"},
+		"service":  {"portal_manifest_content_test.go"}, "router": {"portal_manifest_postgres_test.go"},
 	}
 	for suite, pkg := range map[string]string{"repository_extensions": "repository", "router_native": "router"} {
 		packages[suite], sources[suite] = packages[pkg], sources[pkg]
 	}
 	script, err := os.ReadFile(filepath.Join(root, "scripts/ci/prb_manifest_run.sh"))
 	require.NoError(t, err)
-	require.Contains(t, string(script), "539762700d42e3a2bb3128aabbb3dc4a35a3e87ff9402821fe9cd13fcbd73302  docker/Dockerfile.app.knowhub-release")
+	require.Contains(
+		t,
+		string(script),
+		"539762700d42e3a2bb3128aabbb3dc4a35a3e87ff9402821fe9cd13fcbd73302  docker/Dockerfile.app.knowhub-release",
+	)
 	require.Contains(t, string(script), "dst=/app/.github/workflows/prb-manifest-isolated.yml,readonly")
 	native, extensions, found := strings.Cut(string(script), "CREATE EXTENSION")
 	require.True(t, found)
 	require.NotContains(t, native, "SCHEMA paradedb")
-	for suite, phase := range map[string]string{"repository": native, "router_native": native, "repository_extensions": extensions, "router": extensions} {
+	for suite, phase := range map[string]string{
+		"repository":            native,
+		"router_native":         native,
+		"repository_extensions": extensions,
+		"router":                extensions,
+	} {
 		binary, _, _ := strings.Cut(suite, "_")
-		match := regexp.MustCompile(`(?m)^ *run_suite ` + suite + " " + binary + ` '([^']+)'\r?$`).FindStringSubmatch(phase)
+		match := regexp.MustCompile(`(?m)^ *run_suite ` + suite + " " + binary + ` '([^']+)'\r?$`).
+			FindStringSubmatch(phase)
 		require.Len(t, match, 2, suite)
 		for _, test := range required[suite] {
 			require.Regexp(t, match[1], strings.SplitN(test, "/", 2)[0], suite)

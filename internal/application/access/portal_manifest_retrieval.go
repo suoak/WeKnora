@@ -8,12 +8,14 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
+// PortalManifestRetriever applies live authorization before selecting the top results.
 // This explicit capability must put the complete ordinary/current policy
 // relation BEFORE its SQL TopK. A legacy Retrieve method is never a fallback.
 type PortalManifestRetriever interface {
 	RetrievePortalManifest(context.Context, *PortalManifestGrant, types.RetrieveParams) ([]*types.RetrieveResult, error)
 }
 
+// AuthorizesSQLPool checks that retrieval uses the pool that issued the grant.
 // A native driver must prove the same root pool as the store that issued the
 // grant. Engine labels, tenant IDs and equal digests do not bind a database.
 func (g *PortalManifestGrant) AuthorizesSQLPool(pool *sql.DB) bool {
@@ -24,6 +26,7 @@ func (g *PortalManifestGrant) AuthorizesSQLPool(pool *sql.DB) bool {
 	return ok && !nilManifestDependency(store) && store.PortalManifestSQLPool() == pool
 }
 
+// ResourceIdentity returns the tenant and knowledge base bound to the grant.
 func (g *PortalManifestGrant) ResourceIdentity() (uint64, string) {
 	if g == nil {
 		return 0, ""
@@ -31,8 +34,20 @@ func (g *PortalManifestGrant) ResourceIdentity() (uint64, string) {
 	return g.request.TenantID, g.request.KBID
 }
 
-func (g *PortalManifestGrant) PrepareRetrieval(ctx context.Context, engine types.RetrieverEngineType, p types.RetrieveParams) (types.RetrieveParams, error) {
-	if ctx == nil || g == nil || engine != types.PostgresRetrieverEngineType || p.TopK < 1 || p.TopK > 100 || len(p.Query) > 4096 || len(p.KnowledgeIDs) > MaxDocumentAllowSet || len(p.TagIDs) > 0 || p.AdditionalParams != nil || len(p.ExcludeGeneratedQuestionKBIDs) > 0 || math.IsNaN(p.Threshold) || math.IsInf(p.Threshold, 0) {
+// PrepareRetrieval checks the search parameters, grant and any explicit document selection.
+func (g *PortalManifestGrant) PrepareRetrieval(
+	ctx context.Context,
+	engine types.RetrieverEngineType,
+	p types.RetrieveParams,
+) (types.RetrieveParams, error) {
+	if ctx == nil || g == nil || engine != types.PostgresRetrieverEngineType || p.TopK < 1 || p.TopK > 100 ||
+		len(p.Query) > 4096 ||
+		len(p.KnowledgeIDs) > MaxDocumentAllowSet ||
+		len(p.TagIDs) > 0 ||
+		p.AdditionalParams != nil ||
+		len(p.ExcludeGeneratedQuestionKBIDs) > 0 ||
+		math.IsNaN(p.Threshold) ||
+		math.IsInf(p.Threshold, 0) {
 		return types.RetrieveParams{}, ErrDocumentFilterDenied
 	}
 	if len(p.ExcludeKnowledgeIDs) > 0 || len(p.ExcludeChunkIDs) > 0 || p.KnowledgeType != "" {
@@ -65,14 +80,21 @@ func (g *PortalManifestGrant) PrepareRetrieval(ctx context.Context, engine types
 			return types.RetrieveParams{}, err
 		}
 	}
-	if err := g.reader.Base.CheckDocumentReadBase(ctx, g.request.TenantID, g.request.KBID, types.DocumentSearch, true); err != nil {
+	if err := g.reader.Base.CheckDocumentReadBase(
+		ctx, g.request.TenantID, g.request.KBID, types.DocumentSearch, true,
+	); err != nil {
 		return types.RetrieveParams{}, err
 	}
 	p.KnowledgeBaseIDs = []string{g.request.KBID}
 	return p, nil
 }
 
-func (g *PortalManifestGrant) Retrieve(ctx context.Context, engine DocumentRetriever, p types.RetrieveParams) ([]*types.RetrieveResult, error) {
+// Retrieve runs a manifest-aware search and rechecks the returned document IDs.
+func (g *PortalManifestGrant) Retrieve(
+	ctx context.Context,
+	engine DocumentRetriever,
+	p types.RetrieveParams,
+) ([]*types.RetrieveResult, error) {
 	capability, ok := engine.(PortalManifestRetriever)
 	if !ok || nilManifestDependency(engine) {
 		return nil, ErrDocumentFilterDenied
@@ -93,12 +115,17 @@ func (g *PortalManifestGrant) Retrieve(ctx context.Context, engine DocumentRetri
 	ids := []string{}
 	count := 0
 	for _, group := range groups {
-		if group == nil || group.Error != nil || group.RetrieverEngineType != types.PostgresRetrieverEngineType || group.RetrieverType != p.RetrieverType {
+		if group == nil || group.Error != nil || group.RetrieverEngineType != types.PostgresRetrieverEngineType ||
+			group.RetrieverType != p.RetrieverType {
 			return nil, ErrDocumentFilterDenied
 		}
 		for _, row := range group.Results {
 			count++
-			if row == nil || row.KnowledgeBaseID != g.request.KBID || row.KnowledgeID == "" || row.ChunkID == "" || row.SourceID != row.ChunkID || row.SourceType != types.ChunkSourceType || count > p.TopK || len(explicit) > 0 && !explicit[row.KnowledgeID] {
+			if row == nil || row.KnowledgeBaseID != g.request.KBID || row.KnowledgeID == "" || row.ChunkID == "" ||
+				row.SourceID != row.ChunkID ||
+				row.SourceType != types.ChunkSourceType ||
+				count > p.TopK ||
+				len(explicit) > 0 && !explicit[row.KnowledgeID] {
 				return nil, ErrDocumentFilterDenied
 			}
 			if !seen[row.KnowledgeID] {

@@ -51,7 +51,11 @@ func (h *manifestMetadataHeap) Pop() any {
 // uses sanitized title+file_name and the existing exact/prefix/contains ranks.
 // This is deliberately O(N) IO/CPU (search O(N log K)), not a claim that the
 // R02 constant per-page scan budget has been met. Memory is bounded by K.
-func selectManifestMetadata(ctx context.Context, q types.PortalManifestMetadataQuery, next func() (manifestMetadataCandidate, bool, error)) ([]string, int64, error) {
+func selectManifestMetadata(
+	ctx context.Context,
+	q types.PortalManifestMetadataQuery,
+	next func() (manifestMetadataCandidate, bool, error),
+) ([]string, int64, error) {
 	if !q.Valid() {
 		return nil, 0, access.ErrForbidden
 	}
@@ -131,7 +135,12 @@ func selectManifestMetadata(ctx context.Context, q types.PortalManifestMetadataQ
 	return ids, total, nil
 }
 
-func (r *PortalPublishedManifestRepository) ReadPortalManifestMetadata(ctx context.Context, req types.PortalManifestRequest, q types.PortalManifestMetadataQuery) (*types.PortalManifestMetadataPage, error) {
+// ReadPortalManifestMetadata checks visibility and reads metadata in the same transaction.
+func (r *PortalPublishedManifestRepository) ReadPortalManifestMetadata(
+	ctx context.Context,
+	req types.PortalManifestRequest,
+	q types.PortalManifestMetadataQuery,
+) (*types.PortalManifestMetadataPage, error) {
 	if !q.Valid() {
 		return nil, access.ErrForbidden
 	}
@@ -149,8 +158,12 @@ func (r *PortalPublishedManifestRepository) ReadPortalManifestMetadata(ctx conte
 			return nil
 		} // No empty IN/scope fallback.
 		var projected []types.PortalManifestDocumentMetadata
-		if err := tx.Raw(`SELECT k.id,k.tenant_id,k.knowledge_base_id,k.title,k.file_name,k.file_type,k.type,k.parse_status,k.enable_status,k.created_at,k.updated_at,k.file_hash,k.custom_metadata
- FROM knowledges k WHERE k.tenant_id=? AND k.knowledge_base_id=? AND k.id IN ? AND k.deleted_at IS NULL AND `+manifestReadable, req.TenantID, req.KBID, selected).Scan(&projected).Error; err != nil {
+		if err := tx.Raw(`SELECT k.id,k.tenant_id,k.knowledge_base_id,k.title,k.file_name,k.file_type,k.type,
+   k.parse_status,k.enable_status,k.created_at,k.updated_at,k.file_hash,
+   k.custom_metadata
+ FROM knowledges k WHERE k.tenant_id=? AND k.knowledge_base_id=? AND k.id IN ? AND
+   k.deleted_at IS NULL AND `+manifestReadable,
+			req.TenantID, req.KBID, selected).Scan(&projected).Error; err != nil {
 			return err
 		}
 		byID := make(map[string]types.PortalManifestDocumentMetadata, len(projected))
@@ -179,37 +192,54 @@ func (r *PortalPublishedManifestRepository) ReadPortalManifestMetadata(ctx conte
 	return page, nil
 }
 
-func readManifestMetadataIDs(tx *gorm.DB, req types.PortalManifestRequest, q types.PortalManifestMetadataQuery, readable int64) ([]string, int64, error) {
+func readManifestMetadataIDs(
+	tx *gorm.DB,
+	req types.PortalManifestRequest,
+	q types.PortalManifestMetadataQuery,
+	readable int64,
+) ([]string, int64, error) {
 	if q.Kind == types.PortalManifestMetadataList && q.Keyword == "" {
 		ids := []string{}
-		err := tx.Raw("SELECT k.id FROM knowledges k WHERE k.knowledge_base_id=? AND k.tenant_id=? AND k.deleted_at IS NULL AND "+manifestReadable+" ORDER BY k.id OFFSET ? LIMIT ?", req.KBID, req.TenantID, q.Offset, q.Limit).Scan(&ids).Error
+		err := tx.Raw("SELECT k.id FROM knowledges k WHERE k.knowledge_base_id=? "+
+			"AND k.tenant_id=? AND k.deleted_at IS NULL AND "+manifestReadable+
+			" ORDER BY k.id OFFSET ? LIMIT ?",
+			req.KBID, req.TenantID, q.Offset, q.Limit).
+			Scan(&ids).
+			Error
 		return ids, readable, err
 	}
 	columns := "k.id,k.title"
 	if q.Kind == types.PortalManifestMetadataSearch {
 		columns += ",k.file_name,k.updated_at"
 	}
-	rows, err := tx.Raw("SELECT "+columns+" FROM knowledges k WHERE k.knowledge_base_id=? AND k.tenant_id=? AND k.deleted_at IS NULL AND "+manifestReadable+" ORDER BY k.id", req.KBID, req.TenantID).Rows()
+	rows, err := tx.Raw("SELECT "+columns+" FROM knowledges k WHERE k.knowledge_base_id=? "+
+		"AND k.tenant_id=? AND k.deleted_at IS NULL AND "+manifestReadable+
+		" ORDER BY k.id",
+		req.KBID, req.TenantID).
+		Rows()
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
-	ids, total, scanErr := selectManifestMetadata(tx.Statement.Context, q, func() (manifestMetadataCandidate, bool, error) {
-		if !rows.Next() {
-			return manifestMetadataCandidate{}, false, rows.Err()
-		}
-		var row manifestMetadataCandidate
-		var title, file sql.NullString
-		var updated sql.NullTime
-		var readErr error
-		if q.Kind == types.PortalManifestMetadataSearch {
-			readErr = rows.Scan(&row.id, &title, &file, &updated)
-		} else {
-			readErr = rows.Scan(&row.id, &title)
-		}
-		row.title, row.file, row.updated = title.String, file.String, updated.Time
-		return row, true, readErr
-	})
+	ids, total, scanErr := selectManifestMetadata(
+		tx.Statement.Context,
+		q,
+		func() (manifestMetadataCandidate, bool, error) {
+			if !rows.Next() {
+				return manifestMetadataCandidate{}, false, rows.Err()
+			}
+			var row manifestMetadataCandidate
+			var title, file sql.NullString
+			var updated sql.NullTime
+			var readErr error
+			if q.Kind == types.PortalManifestMetadataSearch {
+				readErr = rows.Scan(&row.id, &title, &file, &updated)
+			} else {
+				readErr = rows.Scan(&row.id, &title)
+			}
+			row.title, row.file, row.updated = title.String, file.String, updated.Time
+			return row, true, readErr
+		},
+	)
 	if err := errors.Join(scanErr, rows.Err(), rows.Close()); err != nil {
 		return nil, 0, err
 	}

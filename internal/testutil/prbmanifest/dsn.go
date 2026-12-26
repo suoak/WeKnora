@@ -9,6 +9,7 @@ import (
 	"strconv"
 )
 
+// PostgresDSNEnv names the isolated PostgreSQL test connection variable.
 const PostgresDSNEnv = "PRB_MANIFEST_TEST_POSTGRES_DSN"
 
 var testDatabase = regexp.MustCompile(`^[a-z][a-z0-9_]{0,54}_test$`)
@@ -18,7 +19,10 @@ var testDatabase = regexp.MustCompile(`^[a-z][a-z0-9_]{0,54}_test$`)
 func ValidateDSN(raw string) error {
 	deny := errors.New("PR-B requires an explicit loopback PostgreSQL URL for an isolated *_test database")
 	u, err := url.Parse(raw)
-	if err != nil || u == nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Opaque != "" || u.Fragment != "" || u.User == nil || u.User.Username() == "" {
+	if err != nil || u == nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Opaque != "" ||
+		u.Fragment != "" ||
+		u.User == nil ||
+		u.User.Username() == "" {
 		return deny
 	}
 	password, ok := u.User.Password()

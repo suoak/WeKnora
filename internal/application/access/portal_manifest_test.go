@@ -29,7 +29,11 @@ func (s *manifestStoreFake) fresh(ctx context.Context) {
 		s.barrier()
 	}
 }
-func (s *manifestStoreFake) LoadPortalPublishedManifest(ctx context.Context, _ types.PortalManifestRequest) (*types.PortalKBManifest, error) {
+
+func (s *manifestStoreFake) LoadPortalPublishedManifest(
+	ctx context.Context,
+	_ types.PortalManifestRequest,
+) (*types.PortalKBManifest, error) {
 	s.loads++
 	s.fresh(ctx)
 	if s.err != nil {
@@ -38,7 +42,12 @@ func (s *manifestStoreFake) LoadPortalPublishedManifest(ctx context.Context, _ t
 	m := s.m
 	return &m, nil
 }
-func (s *manifestStoreFake) CheckPortalManifestDocuments(ctx context.Context, _ types.PortalManifestRequest, ids []string) (*types.PortalManifestDocumentCheck, error) {
+
+func (s *manifestStoreFake) CheckPortalManifestDocuments(
+	ctx context.Context,
+	_ types.PortalManifestRequest,
+	ids []string,
+) (*types.PortalManifestDocumentCheck, error) {
 	s.checks++
 	s.fresh(ctx)
 	if s.err != nil {
@@ -72,8 +81,29 @@ func (b *manifestBaseFake) CheckDocumentReadBase(context.Context, uint64, string
 }
 
 func manifestFixture(t *testing.T) (context.Context, *PortalManifestReader, *manifestStoreFake) {
-	s := &manifestStoreFake{t: t, m: types.PortalKBManifest{Version: types.PortalPublishedManifestVersion, Kind: types.PortalEvidencePublishedManifest, UserID: "alice", KeyID: 1, TenantID: 99, CallerTenantID: 99, KBID: "kb", LiveDocCount: 9886, ReadableDocCount: 2049, Digest: strings.Repeat("a", 64)}}
-	r := &PortalManifestReader{Enabled: true, PublishedDefaults: true, MaxDocuments: 9886, Store: s, Employees: &manifestEmployeeFake{allowed: true}, Base: &manifestBaseFake{}}
+	s := &manifestStoreFake{
+		t: t,
+		m: types.PortalKBManifest{
+			Version:          types.PortalPublishedManifestVersion,
+			Kind:             types.PortalEvidencePublishedManifest,
+			UserID:           "alice",
+			KeyID:            1,
+			TenantID:         99,
+			CallerTenantID:   99,
+			KBID:             "kb",
+			LiveDocCount:     9886,
+			ReadableDocCount: 2049,
+			Digest:           strings.Repeat("a", 64),
+		},
+	}
+	r := &PortalManifestReader{
+		Enabled:           true,
+		PublishedDefaults: true,
+		MaxDocuments:      9886,
+		Store:             s,
+		Employees:         &manifestEmployeeFake{allowed: true},
+		Base:              &manifestBaseFake{},
+	}
 	return WithPortalSnapshotReads(portalMCPContext()), r, s
 }
 
@@ -86,13 +116,21 @@ func TestPortalManifestAdmissionGates(t *testing.T) {
 		{"legacy", func(r *PortalManifestReader, _ *manifestStoreFake) { r.PublishedDefaults = false }},
 		{"zero_limit", func(r *PortalManifestReader, _ *manifestStoreFake) { r.MaxDocuments = 0 }},
 		{"no_capability", func(r *PortalManifestReader, _ *manifestStoreFake) { r.Store = nil }},
-		{"typed_nil_capability", func(r *PortalManifestReader, _ *manifestStoreFake) { r.Store = (*manifestStoreFake)(nil) }},
+		{"typed_nil_capability", func(r *PortalManifestReader, _ *manifestStoreFake) {
+			r.Store = (*manifestStoreFake)(nil)
+		}},
 		{"no_employee", func(r *PortalManifestReader, _ *manifestStoreFake) { r.Employees = nil }},
-		{"typed_nil_employee", func(r *PortalManifestReader, _ *manifestStoreFake) { r.Employees = (*manifestEmployeeFake)(nil) }},
-		{"inactive_employee", func(r *PortalManifestReader, _ *manifestStoreFake) { r.Employees = &manifestEmployeeFake{} }},
+		{"typed_nil_employee", func(r *PortalManifestReader, _ *manifestStoreFake) {
+			r.Employees = (*manifestEmployeeFake)(nil)
+		}},
+		{"inactive_employee", func(r *PortalManifestReader, _ *manifestStoreFake) {
+			r.Employees = &manifestEmployeeFake{}
+		}},
 		{"no_base", func(r *PortalManifestReader, _ *manifestStoreFake) { r.Base = nil }},
 		{"typed_nil_base", func(r *PortalManifestReader, _ *manifestStoreFake) { r.Base = (*manifestBaseFake)(nil) }},
-		{"base_denied", func(r *PortalManifestReader, _ *manifestStoreFake) { r.Base = &manifestBaseFake{err: ErrForbidden} }},
+		{"base_denied", func(r *PortalManifestReader, _ *manifestStoreFake) {
+			r.Base = &manifestBaseFake{err: ErrForbidden}
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, r, s := manifestFixture(t)
@@ -104,7 +142,14 @@ func TestPortalManifestAdmissionGates(t *testing.T) {
 		})
 	}
 	ctx, r, s := manifestFixture(t)
-	ctx = types.WithTenantAPIKeyScope(ctx, types.TenantAPIKeyScope{KeyID: 1, ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"retrieve"}})
+	ctx = types.WithTenantAPIKeyScope(
+		ctx,
+		types.TenantAPIKeyScope{
+			KeyID:        1,
+			ScopeType:    types.APIKeyScopeUserMCP,
+			Capabilities: types.StringArray{"retrieve"},
+		},
+	)
 	_, err := r.Authorize(ctx, 99, "kb")
 	require.Error(t, err)
 	require.Zero(t, s.loads)
@@ -121,17 +166,33 @@ func TestPortalManifestAssetReads(t *testing.T) {
 		require.Equal(t, s.m.Digest, fence)
 	}
 	require.Equal(t, 2, s.checks)
-	for _, op := range []types.ResourceOperation{types.ResourceDownload, types.ResourceEdit, types.ResourceTrash, types.ResourceRestore, types.ResourceMove} {
+	for _, op := range []types.ResourceOperation{
+		types.ResourceDownload,
+		types.ResourceEdit,
+		types.ResourceTrash,
+		types.ResourceRestore,
+		types.ResourceMove,
+	} {
 		_, err := g.CheckAssetReads(ctx, op, []ResourceRef{ref})
 		require.ErrorIs(t, err, ErrForbidden)
 	}
-	for _, refs := range [][]ResourceRef{nil, {ref, ref}, {{TenantID: 98, KBID: "kb", KnowledgeID: "doc"}}, {{TenantID: 99, KBID: "foreign", KnowledgeID: "doc"}}, {{TenantID: 99, KBID: "kb"}}} {
+	for _, refs := range [][]ResourceRef{
+		nil,
+		{ref, ref},
+		{{TenantID: 98, KBID: "kb", KnowledgeID: "doc"}},
+		{{TenantID: 99, KBID: "foreign", KnowledgeID: "doc"}},
+		{{TenantID: 99, KBID: "kb"}},
+	} {
 		_, err := g.CheckAssetReads(ctx, types.ResourceRead, refs)
 		require.ErrorIs(t, err, ErrForbidden)
 	}
 	require.Equal(t, 2, s.checks)
 	s.matched = []string{"doc"}
-	_, err = g.CheckAssetReads(ctx, types.ResourceRead, []ResourceRef{ref, {TenantID: 99, KBID: "kb", KnowledgeID: "hidden"}})
+	_, err = g.CheckAssetReads(
+		ctx,
+		types.ResourceRead,
+		[]ResourceRef{ref, {TenantID: 99, KBID: "kb", KnowledgeID: "hidden"}},
+	)
 	require.ErrorIs(t, err, ErrForbidden)
 	s.m.Digest = strings.Repeat("b", 64)
 	fence, err := g.CheckAssetReads(ctx, types.ResourceRead, []ResourceRef{ref})
@@ -156,7 +217,12 @@ func TestPortalManifestFiniteIDsAndLiveMatches(t *testing.T) {
 	}
 	for _, matched := range [][]string{{"a"}, {"a", "unknown"}, {"a", "a"}, {}} {
 		s.matched = matched
-		require.ErrorIs(t, g.MatchesDocuments(ctx, []string{"a", "b"}), ErrForbidden, "mixed IDs or duplicate adapter matches cannot authorize a partial request")
+		require.ErrorIs(
+			t,
+			g.MatchesDocuments(ctx, []string{"a", "b"}),
+			ErrForbidden,
+			"mixed IDs or duplicate adapter matches cannot authorize a partial request",
+		)
 	}
 	s.matched = []string{}
 	scoped, receiptErr := types.CheckExactPublishedDocumentRead(ctx)
@@ -172,7 +238,19 @@ func TestPortalManifestFiniteIDsAndLiveMatches(t *testing.T) {
 }
 
 func TestPortalManifestFreshFenceAndIdentity(t *testing.T) {
-	for _, change := range []string{"digest", "policy_hold", "epoch_hold", "ownership_hold", "count", "off", "caller", "key", "store", "base", "employee"} {
+	for _, change := range []string{
+		"digest",
+		"policy_hold",
+		"epoch_hold",
+		"ownership_hold",
+		"count",
+		"off",
+		"caller",
+		"key",
+		"store",
+		"base",
+		"employee",
+	} {
 		t.Run(change, func(t *testing.T) {
 			ctx, r, s := manifestFixture(t)
 			g, err := r.Authorize(ctx, 99, "kb")
@@ -193,10 +271,17 @@ func TestPortalManifestFreshFenceAndIdentity(t *testing.T) {
 			case "caller":
 				ctx = types.WithCaller(ctx, types.Caller{UserID: "alice", TenantID: 100, Role: types.TenantRoleViewer})
 			case "key":
-				ctx = types.WithTenantAPIKeyScope(ctx, types.TenantAPIKeyScope{KeyID: 2, ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"retrieve", "enterprise_retrieve"}})
+				ctx = types.WithTenantAPIKeyScope(
+					ctx,
+					types.TenantAPIKeyScope{
+						KeyID:        2,
+						ScopeType:    types.APIKeyScopeUserMCP,
+						Capabilities: types.StringArray{"retrieve", "enterprise_retrieve"},
+					},
+				)
 			case "store":
-				copy := *s
-				r.Store = &copy
+				otherStore := *s
+				r.Store = &otherStore
 			case "base":
 				r.Base = &manifestBaseFake{err: ErrForbidden}
 			case "employee":

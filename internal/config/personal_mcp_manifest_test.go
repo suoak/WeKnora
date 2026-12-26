@@ -28,7 +28,7 @@ func TestPersonalMCPManifestSettings(t *testing.T) {
 		{"boolean_is_not_mode", &PersonalMCPConfig{ManifestMode: "true"}, false, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			on, max, err := tc.cfg.ManifestSettings()
+			on, maximum, err := tc.cfg.ManifestSettings()
 			if tc.invalid {
 				require.Error(t, err)
 				require.ErrorContains(t, ValidateApplicationConfig(&Config{PersonalMCP: tc.cfg}), "personal_mcp.")
@@ -36,7 +36,7 @@ func TestPersonalMCPManifestSettings(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, tc.on, on)
-			require.Equal(t, tc.maximum, max)
+			require.Equal(t, tc.maximum, maximum)
 		})
 	}
 }

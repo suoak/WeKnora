@@ -24,8 +24,18 @@ func metadataSliceNext(rows []manifestMetadataCandidate) func() (manifestMetadat
 }
 
 func TestPortalManifestMetadataListLiteralAndGoUnicodeSemantics(t *testing.T) {
-	rows := []manifestMetadataCandidate{{id: "a", title: "İSTANBUL %_!"}, {id: "b", title: "other", file: "İSTANBUL %_!"}, {id: "c", title: "istanbul %_!"}, {id: "d", title: "istanbul %x!"}}
-	query := types.PortalManifestMetadataQuery{Kind: types.PortalManifestMetadataList, Keyword: "ISTANBUL %_!", Offset: 1, Limit: 1}
+	rows := []manifestMetadataCandidate{
+		{id: "a", title: "İSTANBUL %_!"},
+		{id: "b", title: "other", file: "İSTANBUL %_!"},
+		{id: "c", title: "istanbul %_!"},
+		{id: "d", title: "istanbul %x!"},
+	}
+	query := types.PortalManifestMetadataQuery{
+		Kind:    types.PortalManifestMetadataList,
+		Keyword: "ISTANBUL %_!",
+		Offset:  1,
+		Limit:   1,
+	}
 	ids, total, err := selectManifestMetadata(context.Background(), query, metadataSliceNext(rows))
 	require.NoError(t, err)
 	require.EqualValues(t, 2, total)
@@ -64,7 +74,11 @@ func TestPortalManifestMetadataBoundedPageBeyond2048(t *testing.T) {
 		i++
 		return row, true, nil
 	}
-	ids, total, err := selectManifestMetadata(context.Background(), types.PortalManifestMetadataQuery{Kind: types.PortalManifestMetadataList, Offset: 2040, Limit: 20}, next)
+	ids, total, err := selectManifestMetadata(
+		context.Background(),
+		types.PortalManifestMetadataQuery{Kind: types.PortalManifestMetadataList, Offset: 2040, Limit: 20},
+		next,
+	)
 	require.NoError(t, err)
 	require.EqualValues(t, 2049, total)
 	require.Len(t, ids, 9)
@@ -76,7 +90,11 @@ func TestPortalManifestMetadataBoundedPageBeyond2048(t *testing.T) {
 func TestPortalManifestMetadataScanErrorsCancellationAndInvalidModes(t *testing.T) {
 	query := types.PortalManifestMetadataQuery{Kind: types.PortalManifestMetadataList, Limit: 20}
 	dbErr := errors.New("database scan failed")
-	ids, total, err := selectManifestMetadata(context.Background(), query, func() (manifestMetadataCandidate, bool, error) { return manifestMetadataCandidate{}, false, dbErr })
+	ids, total, err := selectManifestMetadata(
+		context.Background(),
+		query,
+		func() (manifestMetadataCandidate, bool, error) { return manifestMetadataCandidate{}, false, dbErr },
+	)
 	require.ErrorIs(t, err, dbErr)
 	require.Nil(t, ids)
 	require.Zero(t, total)
@@ -95,7 +113,11 @@ func TestPortalManifestMetadataScanErrorsCancellationAndInvalidModes(t *testing.
 
 func TestPortalManifestMetadataUnfilteredPageDoesNotSanitizeUnselectedTitles(t *testing.T) {
 	rows := []manifestMetadataCandidate{{id: "a", title: string([]byte{0xff})}, {id: "b", title: "safe"}}
-	ids, total, err := selectManifestMetadata(context.Background(), types.PortalManifestMetadataQuery{Kind: types.PortalManifestMetadataList, Offset: 1, Limit: 1}, metadataSliceNext(rows))
+	ids, total, err := selectManifestMetadata(
+		context.Background(),
+		types.PortalManifestMetadataQuery{Kind: types.PortalManifestMetadataList, Offset: 1, Limit: 1},
+		metadataSliceNext(rows),
+	)
 	require.NoError(t, err)
 	require.EqualValues(t, 2, total)
 	require.Equal(t, []string{"b"}, ids)

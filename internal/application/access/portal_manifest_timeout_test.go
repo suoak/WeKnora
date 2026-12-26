@@ -2,9 +2,10 @@ package access
 
 import (
 	"context"
+	"testing"
+
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
-	"testing"
 )
 
 type manifestTimeoutStore struct {
@@ -12,13 +13,20 @@ type manifestTimeoutStore struct {
 	at string
 }
 
-func (s *manifestTimeoutStore) ProbePortalManifestSize(ctx context.Context, r types.PortalManifestRequest) (int64, error) {
+func (s *manifestTimeoutStore) ProbePortalManifestSize(
+	ctx context.Context,
+	r types.PortalManifestRequest,
+) (int64, error) {
 	if r.KBID == "big-kb" && s.at == "probe" {
 		return 0, context.DeadlineExceeded
 	}
 	return s.manifestMetadataStoreFake.ProbePortalManifestSize(ctx, r)
 }
-func (s *manifestTimeoutStore) LoadPortalPublishedManifest(ctx context.Context, r types.PortalManifestRequest) (*types.PortalKBManifest, error) {
+
+func (s *manifestTimeoutStore) LoadPortalPublishedManifest(
+	ctx context.Context,
+	r types.PortalManifestRequest,
+) (*types.PortalKBManifest, error) {
 	if r.KBID == "big-kb" && s.at == "manifest" {
 		return nil, context.DeadlineExceeded
 	}
@@ -35,7 +43,12 @@ func TestPortalManifestCandidateTimeoutIsolation(t *testing.T) {
 			require.Len(t, targets, 1)
 			require.Equal(t, "own-kb", targets[0].Descriptor().ID)
 			_, err = f.resolver.Resolve(ctx, []string{"big-kb"})
-			require.ErrorIs(t, err, ErrForbidden, "an explicit timed-out target cannot disappear into unrestricted scope")
+			require.ErrorIs(
+				t,
+				err,
+				ErrForbidden,
+				"an explicit timed-out target cannot disappear into unrestricted scope",
+			)
 			cancelled, cancel := context.WithCancel(ctx)
 			cancel()
 			_, err = f.resolver.Resolve(cancelled, nil)
