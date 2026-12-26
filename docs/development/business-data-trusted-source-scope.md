@@ -7,7 +7,7 @@ source loading, catalog loading and new allow grants, including rows marked
 does not enable a source or create any permission.
 
 Trusted deployment code may supply `NewTrustedSourceScope` with independently
-reviewed evidence, source ID, endpoint, database, TLS mode, credential reference,
+reviewed evidence, source ID, endpoint, database, TLS mode, MySQL server UUID, credential reference,
 configuration/catalog/credential generations and complete logical-to-physical
 table and column mappings. The constructor copies its inputs. An evidence digest
 records provenance; it does not by itself establish approval. Never build a
@@ -16,7 +16,28 @@ production approval by reading the same mutable catalog it will constrain.
 Phase-one application assembly requires exactly nine approved tables and a
 matching metadata `SourceID`. Generic compiler/engine fixtures remain usable
 with smaller synthetic catalogs. No production identifiers or credentials are
-embedded in this contract, and no request/JSON input can install a scope.
+embedded in this contract, and no HTTP request can install a scope. Phase one
+does not approve relations or joins; any relation reference fails closed.
+
+The application also accepts a server-owned approval file through
+`personal_mcp.business_data.trusted_source_scope_file` plus the independently
+approved SHA256 of the exact file bytes in `trusted_source_scope_sha256`.
+Environment names are `PERSONAL_MCP_BUSINESS_DATA_TRUSTED_SOURCE_SCOPE_FILE`
+and `PERSONAL_MCP_BUSINESS_DATA_TRUSTED_SOURCE_SCOPE_SHA256`. Both default empty,
+preserving the unbound boundary and management GET/deny/revoke. A supplied bad,
+incomplete or ambiguous approval refuses assembly before keys/pools are opened.
+Keep the deployment config and file writable only by trusted operators; these
+settings are not management API input or a grant/enable operation.
+
+The file is strict UTF-8 JSON, at most 1 MiB, with exactly `version` (1),
+`binding`, `evidence_sha256` and `tables`. Binding uses snake_case fields:
+`source_id`, `host`, `port`, `database`, `tls_mode`, `server_uuid`,
+`config_version`, `catalog_version`, `credential_key_id`, `credential_version`.
+Each of the nine tables has `table_id`, `physical_name` and a `fields` object
+mapping every approved logical field to its physical column. Unknown/duplicate
+keys, missing UUID, stale generations and file-digest mismatch are rejected.
+The inner evidence digest records review provenance; the outer deployment
+digest pins the approved bytes. No actual approval is shipped in this change.
 
 The live catalog must have exactly the approved table and field sets, including
 physical names. Missing, additional, duplicated, empty and substituted mappings
@@ -37,8 +58,11 @@ independent grant behavior.
 
 The PR687 management HTTP adapter is a separate dependency, absent from the
 77e15 baseline. `tests/compat/pr687_business_data_hardening_test.go.txt` is a
-compatibility fixture for its real JWT/Gorm/guarded-PG route. CI installs that
-test only when the adapter fixture exists, and otherwise records NOT_TESTED.
-The dedicated hardening CI step rejects any skipped subtest or missing required
-test. No CI run, real approval import, production connection or deployment is
-performed by adding these checks.
+compatibility fixture for its real JWT/Gorm/guarded-PG route and file-based
+runtime approval. If the adapter is absent, Linux CI applies only its fixed
+reviewed c83a2024 adapter/privacy code to the disposable checkout before testing;
+the source branch does not acquire the adapter or UI. The gate requires the
+HTTP PostgreSQL race tests to run and pass. All normal/race/hardening required
+lists demand both RUN and PASS, rejecting every skipped subtest and empty
+selection. No CI run, real approval import, production connection or deployment
+is performed by adding these checks.

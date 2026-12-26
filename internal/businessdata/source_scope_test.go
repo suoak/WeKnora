@@ -61,8 +61,8 @@ func TestTrustedSourceScopeHistoryReadCannotAuthorizeData(t *testing.T) {
 	ctx := context.WithValue(context.Background(), sourceBoundaryKey{}, &sourceBoundary{})
 	for i := 0; i < 2; i++ {
 		mock.ExpectQuery("SELECT source_id, enabled, tombstone_at").WillReturnRows(sqlmock.NewRows([]string{
-			"id", "enabled", "tombstone", "host", "port", "database", "tls", "config", "catalog", "key", "key_version",
-		}).AddRow("synthetic", true, nil, "127.0.0.1", 3306, "synthetic", "false", 1, 1, "key", 1))
+			"id", "enabled", "tombstone", "host", "port", "database", "tls", "config", "catalog", "key", "key_version", "uuid",
+		}).AddRow("synthetic", true, nil, "127.0.0.1", 3306, "synthetic", "false", 1, 1, "key", 1, "synthetic-server"))
 		if i == 0 {
 			if _, err := readManagementSourceRowTx(ctx, tx, "synthetic", true); err != nil {
 				t.Fatal(err)
@@ -184,7 +184,7 @@ func syntheticSourceScope(t *testing.T) (*TrustedSourceScope, pgSourceRow, Catal
 	row := pgSourceRow{
 		SourceID: "source-synthetic-1", Host: "127.0.0.1", Port: 3306,
 		Database: "synthetic_test", TLSMode: "false", ConfigVersion: 1, CatalogVersion: 1,
-		CredentialKeyID: "synthetic-key", CredentialVersion: 1,
+		CredentialKeyID: "synthetic-key", CredentialVersion: 1, ServerUUID: "synthetic-server",
 	}
 	mapping := SourceTableMapping{
 		TableID: "logical_table", PhysicalName: "physical_table",
@@ -193,7 +193,7 @@ func syntheticSourceScope(t *testing.T) (*TrustedSourceScope, pgSourceRow, Catal
 	scope, err := NewTrustedSourceScope(SourceScopeBinding{
 		SourceID: row.SourceID, Host: row.Host,
 		Port: row.Port, Database: row.Database, TLSMode: row.TLSMode, ConfigVersion: 1, CatalogVersion: 1,
-		CredentialKeyID: row.CredentialKeyID, CredentialVersion: 1,
+		CredentialKeyID: row.CredentialKeyID, CredentialVersion: 1, ServerUUID: row.ServerUUID,
 	},
 		strings.Repeat("1", 64), []SourceTableMapping{mapping})
 	if err != nil {
@@ -226,6 +226,7 @@ func TestTrustedSourceScopeRequiresExactPhysicalAndSourceBinding(t *testing.T) {
 		func(r *pgSourceRow) { r.CatalogVersion++ },
 		func(r *pgSourceRow) { r.CredentialKeyID = "other_key" },
 		func(r *pgSourceRow) { r.CredentialVersion++ },
+		func(r *pgSourceRow) { r.ServerUUID = "other-synthetic-server" },
 	} {
 		bad := row
 		mutate(&bad)
@@ -332,10 +333,10 @@ func TestTrustedSourceScopePoolPropagationAndLiveSourceRead(t *testing.T) {
 			mock.ExpectQuery("SELECT source_id, enabled, tombstone_at").WillReturnRows(sqlmock.NewRows(
 				[]string{
 					"id", "enabled", "tombstone", "host", "port", "database", "tls",
-					"config", "catalog", "key", "key_version",
+					"config", "catalog", "key", "key_version", "uuid",
 				}).
 				AddRow(row.SourceID, true, nil, row.Host, row.Port, row.Database,
-					row.TLSMode, 1, 1, row.CredentialKeyID, 1))
+					row.TLSMode, 1, 1, row.CredentialKeyID, 1, row.ServerUUID))
 			if bound {
 				mock.ExpectCommit()
 			} else {
@@ -428,9 +429,9 @@ func TestTrustedSourceScopeUnboundAdminAllowRefusedBeforeWrite(t *testing.T) {
 	mock.ExpectQuery("SELECT source_id, enabled, tombstone_at").WillReturnRows(sqlmock.NewRows(
 		[]string{
 			"id", "enabled", "tombstone", "host", "port", "database", "tls",
-			"config", "catalog", "key", "key_version",
+			"config", "catalog", "key", "key_version", "uuid",
 		}).
-		AddRow(change.Grant.Scope.SourceID, true, nil, "127.0.0.1", 3306, "synthetic_test", "false", 1, 1, "key", 1))
+		AddRow(change.Grant.Scope.SourceID, true, nil, "127.0.0.1", 3306, "synthetic_test", "false", 1, 1, "key", 1, "synthetic-server"))
 	mock.ExpectRollback()
 	result, err := NewPGAdminAccess(pools).Put(context.Background(),
 		AccessAdminPrincipal{UserID: "synthetic-actor", Kind: "jwt"}, change)

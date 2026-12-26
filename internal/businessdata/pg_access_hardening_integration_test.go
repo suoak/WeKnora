@@ -35,7 +35,7 @@ func bindSyntheticPGScope(t *testing.T, f *pgFixture) {
 	scope, err := NewTrustedSourceScope(SourceScopeBinding{
 		SourceID: row.SourceID, Host: row.Host, Port: row.Port, Database: row.Database, TLSMode: row.TLSMode,
 		ConfigVersion: row.ConfigVersion, CatalogVersion: row.CatalogVersion,
-		CredentialKeyID: row.CredentialKeyID, CredentialVersion: row.CredentialVersion,
+		CredentialKeyID: row.CredentialKeyID, CredentialVersion: row.CredentialVersion, ServerUUID: row.ServerUUID,
 	}, strings.Repeat("1", 64), mappings)
 	if err != nil {
 		t.Fatal(err)
@@ -47,6 +47,7 @@ func TestPGTrustedSourceScopeAdmissionAndOutputRecheck(t *testing.T) {
 	for _, drift := range []struct{ name, sql string }{
 		{"endpoint", `UPDATE business_data_sources SET database_name='other_valid_database'`},
 		{"credential", `UPDATE business_data_sources SET credential_version=credential_version+1`},
+		{"server_uuid", `UPDATE business_data_sources SET server_uuid='other-synthetic-server'`},
 		{"table", `UPDATE business_data_tables SET physical_name='other_valid_table'`},
 		{"column", `UPDATE business_data_fields SET physical_name='other_valid_column'`},
 		{"missing", `UPDATE business_data_tables SET semantics_state='unverified'`},
@@ -283,7 +284,7 @@ func TestPGTrustedSourceScopeUnboundAndPhysicalDrift(t *testing.T) {
 		SourceID: row.SourceID, Host: row.Host, Port: row.Port,
 		Database: row.Database, TLSMode: row.TLSMode, ConfigVersion: row.ConfigVersion,
 		CatalogVersion: row.CatalogVersion, CredentialKeyID: row.CredentialKeyID,
-		CredentialVersion: row.CredentialVersion,
+		CredentialVersion: row.CredentialVersion, ServerUUID: row.ServerUUID,
 	}, strings.Repeat("1", 64), mappings)
 	if err != nil {
 		t.Fatal(err)

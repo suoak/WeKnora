@@ -10,16 +10,24 @@ import (
 // SourceScopeBinding pins server-owned source identity and generations, not
 // just a syntactically valid logical source name. It contains no secret value.
 type SourceScopeBinding struct {
-	SourceID, Host, Database, TLSMode, CredentialKeyID string
-	Port                                               int
-	ConfigVersion, CatalogVersion, CredentialVersion   int64
+	SourceID          string `json:"source_id"`
+	Host              string `json:"host"`
+	Database          string `json:"database"`
+	TLSMode           string `json:"tls_mode"`
+	CredentialKeyID   string `json:"credential_key_id"`
+	ServerUUID        string `json:"server_uuid"`
+	Port              int    `json:"port"`
+	ConfigVersion     int64  `json:"config_version"`
+	CatalogVersion    int64  `json:"catalog_version"`
+	CredentialVersion int64  `json:"credential_version"`
 }
 
 // SourceTableMapping is an explicitly approved logical-to-physical mapping.
 // No production table names belong in the general catalog/compiler.
 type SourceTableMapping struct {
-	TableID, PhysicalName string
-	Fields                map[string]string
+	TableID      string            `json:"table_id"`
+	PhysicalName string            `json:"physical_name"`
+	Fields       map[string]string `json:"fields"`
 }
 
 // TrustedSourceScope is immutable after construction. Only trusted deployment
@@ -44,6 +52,7 @@ func NewTrustedSourceScope(binding SourceScopeBinding, evidenceSHA256 string,
 		binding.Port < 1 || binding.Port > 65535 || binding.ConfigVersion < 1 || binding.CatalogVersion < 1 ||
 		binding.CredentialVersion < 1 || binding.CredentialKeyID == "" ||
 		len(binding.CredentialKeyID) > 128 || containsControl(binding.CredentialKeyID) ||
+		binding.ServerUUID == "" || len(binding.ServerUUID) > 128 || containsControl(binding.ServerUUID) ||
 		binding.TLSMode == "" || containsControl(binding.TLSMode) || len(tables) == 0 || len(tables) > 64 {
 		return nil, codeError(CodeSourceUnavailable)
 	}
@@ -94,7 +103,7 @@ func (s *TrustedSourceScope) validateSource(row pgSourceRow) error {
 	}
 	b := s.binding
 	if row.Host != b.Host || row.Port != b.Port || row.Database != b.Database || row.TLSMode != b.TLSMode ||
-		row.CredentialKeyID != b.CredentialKeyID || row.CredentialVersion != b.CredentialVersion {
+		row.CredentialKeyID != b.CredentialKeyID || row.CredentialVersion != b.CredentialVersion || row.ServerUUID != b.ServerUUID {
 		return codeError(CodeSourceUnavailable)
 	}
 	return nil

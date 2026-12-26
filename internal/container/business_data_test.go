@@ -3,6 +3,8 @@ package container
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -127,6 +129,7 @@ func TestBusinessDataEnabledWiringAndFailureRedaction(t *testing.T) {
 		Enabled: true, BusinessData: &config.BusinessDataConfig{
 			Enabled: true, PGDSN: "postgres://user:secret-canary@localhost/test",
 			InstanceID: "instance", SourceID: "source",
+			TrustedSourceScopeFile: filepath.Join(t.TempDir(), "approval.json"), TrustedSourceScopeSHA256: strings.Repeat("1", 64),
 			OutboxIntervalSeconds: 3600, CleanupIntervalSeconds: 3600,
 			OutboxBatchSize: 100, CleanupBatchSize: 100, RetainDays: 90,
 		},
@@ -137,6 +140,8 @@ func TestBusinessDataEnabledWiringAndFailureRedaction(t *testing.T) {
 	cleaner := NewResourceCleaner()
 	r, err := buildBusinessDataRuntime(cfg, keys, users, businessUsageSink{usage}, cleaner, key,
 		func(_ context.Context, c businessdata.RuntimeAssemblyConfig) (*businessdata.RuntimeAssembly, error) {
+			require.Equal(t, cfg.PersonalMCP.BusinessData.TrustedSourceScopeFile, c.SourceScopeFile)
+			require.Equal(t, cfg.PersonalMCP.BusinessData.TrustedSourceScopeSHA256, c.SourceScopeSHA256)
 			require.Zero(t, keyCalls)
 			require.Len(t, c.SystemKeyFunc(), 32)
 			require.NotNil(t, c.Identity)

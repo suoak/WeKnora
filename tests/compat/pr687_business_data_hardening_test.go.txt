@@ -4,6 +4,9 @@ package router
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -49,17 +52,22 @@ VALUES ('access-http',?,?,1,true,'["id"]')`, name, name).Error)
 VALUES ('access-http',?,'id',1,'id','bigint',false,'string')`, name).Error)
 			maps = append(maps, businessdata.SourceTableMapping{TableID: name, PhysicalName: name, Fields: map[string]string{"id": "id"}})
 		}
-		var scope *businessdata.TrustedSourceScope
+		var scopeFile, scopeDigest string
 		if approved {
-			scope, err = businessdata.NewTrustedSourceScope(businessdata.SourceScopeBinding{
+			binding := businessdata.SourceScopeBinding{
 				SourceID: "access-http", Host: "127.0.0.1", Port: 3306, Database: "synthetic", TLSMode: "false",
-				ConfigVersion: 1, CatalogVersion: 1, CredentialKeyID: "synthetic-approval", CredentialVersion: 1,
-			}, strings.Repeat("1", 64), maps)
+				ConfigVersion: 1, CatalogVersion: 1, CredentialKeyID: "synthetic-approval", CredentialVersion: 1, ServerUUID: "synthetic-uuid",
+			}
+			raw, err := json.Marshal(map[string]any{"version": 1, "binding": binding, "evidence_sha256": strings.Repeat("1", 64), "tables": maps})
 			require.NoError(t, err)
+			scopeFile = filepath.Join(t.TempDir(), "synthetic-approval.json")
+			require.NoError(t, os.WriteFile(scopeFile, raw, 0600))
+			sum := sha256.Sum256(raw)
+			scopeDigest = hex.EncodeToString(sum[:])
 		}
 		runtime, err := businessdata.BuildRuntimeAssembly(context.Background(), businessdata.RuntimeAssemblyConfig{
 			Assembly: businessdata.AssemblyConfig{PersonalMCPEnabled: true, BusinessFamilyConfigured: true, IdentityAvailable: true},
-			PGDSN:    dsn.String(), InstanceID: "synthetic-hardening-http", SourceID: "access-http", SourceScope: scope,
+			PGDSN:    dsn.String(), InstanceID: "synthetic-hardening-http", SourceID: "access-http", SourceScopeFile: scopeFile, SourceScopeSHA256: scopeDigest,
 			SystemKey: []byte("0123456789abcdef0123456789abcdef"),
 		})
 		require.NoError(t, err)
@@ -134,4 +142,20 @@ func TestPGAdminAccessHTTPHardening(t *testing.T) {
 			require.Equal(t, 200, f.request(http.MethodPut, accessHTTPRoot, token, change).Code)
 		})
 	}
+}
+
+func TestPGAdminAccessHTTPApprovalUUIDDrift(t *testing.T) {
+	f := hardeningAccessHTTP(t, true)
+	token := f.token(accessHTTPAdmin)
+	change := accessPGChange()
+	require.Equal(t, 200, f.request(http.MethodPut, accessHTTPRoot, token, change).Code)
+	require.NoError(t, f.db.Exec("UPDATE business_data_sources SET server_uuid='other-synthetic-server'").Error)
+	change.OperationID, change.ExpectedVersion = uuid.NewString(), 1
+	require.Equal(t, 403, f.request(http.MethodPut, accessHTTPRoot, token, change).Code)
+	require.Equal(t, 200, f.request(http.MethodGet, accessHTTPRoot+accessHTTPQuery, token, nil).Code)
+	change.Grant.Denied, change.Grant.Actions, change.Grant.Fields = true, businessdata.AccessGrantActions{}, nil
+	require.Equal(t, 200, f.request(http.MethodPut, accessHTTPRoot, token, change).Code)
+	var audits int64
+	require.NoError(t, f.db.Table("business_data_admin_audits").Count(&audits).Error)
+	require.Equal(t, int64(2), audits)
 }

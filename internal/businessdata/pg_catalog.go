@@ -40,6 +40,7 @@ type pgSourceRow struct {
 	CatalogVersion    int64
 	CredentialKeyID   string
 	CredentialVersion int64
+	ServerUUID        string
 }
 
 func (p *PGSourceConfigs) now() time.Time {
@@ -100,7 +101,7 @@ func readManagementSourceRowTx(
 	ctx context.Context, tx *sql.Tx, sourceID string, lock bool,
 ) (pgSourceRow, error) {
 	query := `SELECT source_id, enabled, tombstone_at, host, port, database_name, tls_mode,
-       config_version, catalog_version, credential_key_id, credential_version
+       config_version, catalog_version, credential_key_id, credential_version, server_uuid
 FROM business_data_sources WHERE source_id = $1`
 	if lock {
 		query += ` FOR SHARE`
@@ -109,7 +110,7 @@ FROM business_data_sources WHERE source_id = $1`
 	err := tx.QueryRowContext(ctx, query, sourceID).Scan(
 		&row.SourceID, &row.Enabled, &row.Tombstone, &row.Host, &row.Port,
 		&row.Database, &row.TLSMode, &row.ConfigVersion, &row.CatalogVersion,
-		&row.CredentialKeyID, &row.CredentialVersion)
+		&row.CredentialKeyID, &row.CredentialVersion, &row.ServerUUID)
 	if err != nil {
 		return pgSourceRow{}, err
 	}

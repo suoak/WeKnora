@@ -152,6 +152,16 @@ func (r *AESGCMCredentialResolver) ResolveCredential(
 	var row credentialSourceRow
 	err := r.configs.Control.pools.withBusinessTx(ctx, deadline, "",
 		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
+			if boundary := boundaryFromContext(txCtx); boundary != nil {
+				if boundary.scope == nil {
+					return credentialUnavailable()
+				}
+				// Lock the same live row before reading ciphertext. This exported
+				// resolver cannot rely on PGSecretProvider having checked it.
+				if _, err := readSourceRowTx(txCtx, tx, sourceID, true); err != nil {
+					return credentialUnavailable()
+				}
+			}
 			var rerr error
 			row, rerr = readCredentialSourceRowTx(txCtx, tx, sourceID)
 			return rerr

@@ -138,6 +138,7 @@ func buildBusinessDataRuntime(
 			AllowedOrigins: append([]string(nil), c.AllowedOrigins...), AllowIsolated: c.AllowIsolated,
 		},
 		PGDSN: c.PGDSN, InstanceID: c.InstanceID, SourceID: c.SourceID,
+		SourceScopeFile: c.TrustedSourceScopeFile, SourceScopeSHA256: c.TrustedSourceScopeSHA256,
 		SystemKeyFunc: key, Identity: r.Identity,
 	})
 	if err != nil || assembly == nil || !assembly.Enabled() {

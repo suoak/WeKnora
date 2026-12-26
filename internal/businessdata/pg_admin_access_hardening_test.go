@@ -87,10 +87,10 @@ func TestAdminAccessGrantInactiveSubjectAndAtomicRevoke(t *testing.T) {
 					mock.ExpectQuery("SELECT source_id, enabled, tombstone_at").WillReturnRows(sqlmock.NewRows(
 						[]string{
 							"id", "enabled", "tombstone", "host", "port", "database", "tls",
-							"config", "catalog", "key", "key_version",
+							"config", "catalog", "key", "key_version", "uuid",
 						}).
 						AddRow(change.Grant.Scope.SourceID, true, nil, "127.0.0.1", 3306,
-							"synthetic_test", "false", 1, 1, "key", 1))
+							"synthetic_test", "false", 1, 1, "key", 1, "synthetic-server"))
 					mock.ExpectQuery("SELECT semantics_state FROM business_data_tables").
 						WillReturnRows(sqlmock.NewRows([]string{"state"}).AddRow("verified"))
 					mock.ExpectQuery("SELECT grant_id::text,version,actions::text,row_policy_id::text").

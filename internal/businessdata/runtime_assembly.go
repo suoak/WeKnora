@@ -25,6 +25,10 @@ type RuntimeAssemblyConfig struct {
 	// Nil keeps every runtime source/catalog unavailable, including PG rows
 	// marked verified. No production scope is inferred from identifier syntax.
 	SourceScope *TrustedSourceScope
+	// Optional trusted deployment file plus independently approved file digest.
+	// Empty keeps the runtime unbound; malformed or ambiguous input is refused.
+	SourceScopeFile   string
+	SourceScopeSHA256 string
 	// SystemKey overrides the AES-256 key for trusted tests. When nil and the
 	// assembly is enabled, SystemKeyFunc is consulted once. A non-nil invalid
 	// key fails closed with SOURCE_UNAVAILABLE without consulting the func.
@@ -97,6 +101,16 @@ func BuildRuntimeAssembly(ctx context.Context, cfg RuntimeAssemblyConfig) (*Runt
 	}
 	if cfg.SourceID != "" && (len(cfg.SourceID) > 128 || containsControl(cfg.SourceID)) {
 		return nil, codeError(CodeInvalidArguments)
+	}
+	if cfg.SourceScopeFile != "" || cfg.SourceScopeSHA256 != "" {
+		if cfg.SourceScope != nil {
+			return nil, codeError(CodeSourceUnavailable)
+		}
+		scope, err := LoadTrustedSourceScopeFile(cfg.SourceScopeFile, cfg.SourceScopeSHA256)
+		if err != nil {
+			return nil, err
+		}
+		cfg.SourceScope = scope
 	}
 	// Phase one approves exactly nine mappings. Generic compiler/engine tests
 	// may use smaller manifests; only the application deployment has this cap.
