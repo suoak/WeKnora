@@ -29,15 +29,26 @@ jobs:
       RUSTUP_HOME: /root/.rustup
       GOCACHE: /root/.cache/go-build
     steps:
+      - name: Guard approved material source and repository
+        env:
+          REQUESTED_SOURCE: ${{ inputs.source_sha }}
+        run: |
+          set -eu
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY_ID" = 1341379570
+          test "$GITHUB_REPOSITORY" = suoak/WeKnora
+          test "$REQUESTED_SOURCE" = e3a37912456918abdfba31df63aec906f2db537b
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
           fetch-depth: 0
       - name: Verify source and bookworm toolchain
         run: |
           set -eu
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           test "$(git rev-parse HEAD)" = '${{ inputs.source_sha || github.sha }}'
+          test "$(git rev-parse HEAD^{tree})" = 9aceabf60e17eb2d7ca95617f140f19b57c1484f
           go version | grep -F 'go1.26.7 '
           test -z "$(git status --porcelain)"
           mkdir -p /tmp/knowhub-release-material
@@ -93,40 +104,76 @@ jobs:
           test -z "$(git status --porcelain)"
           make build-prod GO_BUILD_TAGS=anydoc BINARY_NAME=/tmp/knowhub-release-material/WeKnora
           go test -tags anydoc -count=1 ./internal/infrastructure/docparser/...
+          make build-prod GO_BUILD_TAGS=anydoc MAIN_PATH=./cmd/wiki-source-diagnose BINARY_NAME=/tmp/knowhub-release-material/wiki-source-diagnose
           test -z "$(git status --porcelain)"
           go version -m /tmp/knowhub-release-material/WeKnora > /tmp/knowhub-release-material/go-build-info.txt
           grep -F 'vcs.modified=false' /tmp/knowhub-release-material/go-build-info.txt
           rustc --version > /tmp/knowhub-release-material/rust-version.txt
           ldd /tmp/knowhub-release-material/WeKnora > /tmp/knowhub-release-material/ldd.txt
+          go version -m /tmp/knowhub-release-material/wiki-source-diagnose > /tmp/knowhub-release-material/operator-go-build-info.txt
+          for info in go-build-info.txt operator-go-build-info.txt; do
+            grep -F "vcs.revision=$COMMIT_ID" "/tmp/knowhub-release-material/$info"
+            grep -F 'vcs.modified=false' "/tmp/knowhub-release-material/$info"
+            grep -F 'CGO_ENABLED=1' "/tmp/knowhub-release-material/$info"
+            grep -F 'GOOS=linux' "/tmp/knowhub-release-material/$info"
+            grep -F 'GOARCH=amd64' "/tmp/knowhub-release-material/$info"
+            grep -F -- '-tags=anydoc' "/tmp/knowhub-release-material/$info"
+          done
+          for binary in WeKnora wiki-source-diagnose; do
+            file "/tmp/knowhub-release-material/$binary" > "/tmp/knowhub-release-material/$binary.file.txt"
+            readelf -h "/tmp/knowhub-release-material/$binary" > "/tmp/knowhub-release-material/$binary.elf-header.txt"
+            readelf -d "/tmp/knowhub-release-material/$binary" > "/tmp/knowhub-release-material/$binary.elf-dynamic.txt"
+            grep -E 'Class:[[:space:]]+ELF64' "/tmp/knowhub-release-material/$binary.elf-header.txt"
+            grep -E 'Machine:.*X86-64' "/tmp/knowhub-release-material/$binary.elf-header.txt"
+          done
+          if grep -Fq '(NEEDED)' /tmp/knowhub-release-material/wiki-source-diagnose.elf-dynamic.txt; then
+            ldd /tmp/knowhub-release-material/wiki-source-diagnose > /tmp/knowhub-release-material/operator-ldd.txt
+            ! grep -F 'not found' /tmp/knowhub-release-material/operator-ldd.txt
+          else
+            printf 'Static ELF: no DT_NEEDED; ldd not applicable\n' > /tmp/knowhub-release-material/operator-ldd.txt
+          fi
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          record = {
+              'repository_id': os.environ['GITHUB_REPOSITORY_ID'],
+              'control_event_sha': os.environ['GITHUB_SHA'],
+              'workflow_sha': os.environ['GITHUB_WORKFLOW_SHA'],
+              'workflow_ref': os.environ['GITHUB_WORKFLOW_REF'],
+              'source_sha': os.environ['COMMIT_ID'],
+              'source_tree': subprocess.check_output(['git', 'rev-parse', 'HEAD^{tree}'], text=True).strip(),
+              'build_time': os.environ['BUILD_TIME'], 'go_version': os.environ['GO_VERSION'],
+              'go_build_tags': 'anydoc', 'cgo_enabled': '1',
+              'app_main': './cmd/server', 'operator_main': './cmd/wiki-source-diagnose',
+              'ldflags_contract': 'unchanged Makefile build-prod; actual flags in both go-build-info files',
+              'candidate_entrypoints_executed': False,
+          }
+          Path('/tmp/knowhub-release-material/material-provenance.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
+          PY
           (cd /tmp/knowhub-release-material && sha256sum * > SHA256SUMS)
-      - name: Compile matching isolated-regression executables
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/knowhub-regression-material
-          go test -tags sqlite_fts5 -c -o /tmp/knowhub-regression-material/service.test ./internal/application/service
-          go test -tags sqlite_fts5 -c -o /tmp/knowhub-regression-material/metric.test ./internal/application/service/metric
-          cp /tmp/knowhub-release-material/source-sha.txt /tmp/knowhub-regression-material/
-          test -z "$(git status --porcelain)"
-          (cd /tmp/knowhub-regression-material && sha256sum service.test metric.test source-sha.txt > SHA256SUMS)
       - uses: actions/upload-artifact@v6
         with:
           name: upstream-v091-app-material-${{ inputs.source_sha || github.sha }}
           path: /tmp/knowhub-release-material/
-          retention-days: 14
-      - uses: actions/upload-artifact@v6
-        with:
-          name: upstream-v091-linux-tests-${{ inputs.source_sha || github.sha }}
-          path: /tmp/knowhub-regression-material/
           retention-days: 14
 
   frontend:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Guard approved material source and repository
+        env:
+          REQUESTED_SOURCE: ${{ inputs.source_sha }}
+        run: |
+          set -eu
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY_ID" = 1341379570
+          test "$GITHUB_REPOSITORY" = suoak/WeKnora
+          test "$REQUESTED_SOURCE" = e3a37912456918abdfba31df63aec906f2db537b
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
