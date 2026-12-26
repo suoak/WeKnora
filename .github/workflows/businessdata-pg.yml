@@ -210,6 +210,7 @@ jobs:
             TestTrustedSourceScopeMissingBindingRejectsBeforeCatalogSQL \
             TestTrustedSourceScopeUnboundCompiledOutputRefusedBeforeSQL \
             TestTrustedSourceScopeUnboundAdmissionRollsBackBeforeLease \
+            TestTrustedSourceScopeUnapprovedQueryReferencesRefusedBeforeSQL \
             TestTrustedSourceScopeHistoryReadCannotAuthorizeData \
             TestPGAdminAccessInactiveAllowRefusalAndAuditedRevoke \
             TestPGAdminAccessExplicitProjectAndSubjectMatrix \
@@ -274,6 +275,7 @@ jobs:
             TestTrustedSourceScopeMissingBindingRejectsBeforeCatalogSQL \
             TestTrustedSourceScopeUnboundCompiledOutputRefusedBeforeSQL \
             TestTrustedSourceScopeUnboundAdmissionRollsBackBeforeLease \
+            TestTrustedSourceScopeUnapprovedQueryReferencesRefusedBeforeSQL \
             TestTrustedSourceScopeHistoryReadCannotAuthorizeData \
             TestPGAdminAccessInactiveAllowRefusalAndAuditedRevoke \
             TestPGAdminAccessExplicitProjectAndSubjectMatrix \
@@ -311,7 +313,7 @@ jobs:
         run: |
           set -euo pipefail
           go test -race -json -count=1 -timeout=4m ./internal/businessdata -run 'TestTrustedSourceScope|TestRuntimeTrustedSourceScope|TestAdminAccessGrant|TestPGAdminAccessInactiveAllowRefusalAndAuditedRevoke|TestPGAdminAccessExplicitProjectAndSubjectMatrix|TestPGTrustedSourceScope' > phase1-hardening.jsonl
-          python3 -c 'import json; e=[json.loads(l) for l in open("phase1-hardening.jsonl") if l.startswith("{")]; p={x.get("Test") for x in e if x.get("Action")=="pass"}; required={"TestAdminAccessGrantAggregateRequiresExplicitProject", "TestAdminAccessGrantInactiveSubjectAndAtomicRevoke", "TestRuntimeTrustedSourceScopeRequiresNineTables", "TestTrustedSourceScopeNineTableExactSet", "TestTrustedSourceScopeEmptyLiveCatalogRejected", "TestTrustedSourceScopeHistoryReadCannotAuthorizeData", "TestTrustedSourceScopeUnboundAdmissionRollsBackBeforeLease", "TestPGAdminAccessInactiveAllowRefusalAndAuditedRevoke", "TestPGAdminAccessExplicitProjectAndSubjectMatrix", "TestPGTrustedSourceScopeUnboundAndPhysicalDrift", "TestPGTrustedSourceScopeAdmissionAndOutputRecheck", "TestPGTrustedSourceScopeMetadataOutputRecheck"}; assert required <= p, required-p; assert not any(x.get("Action") in ("skip","fail","build-fail") for x in e)'
+          python3 -c 'import json; e=[json.loads(l) for l in open("phase1-hardening.jsonl") if l.startswith("{")]; p={x.get("Test") for x in e if x.get("Action")=="pass"}; required={"TestAdminAccessGrantAggregateRequiresExplicitProject", "TestAdminAccessGrantInactiveSubjectAndAtomicRevoke", "TestRuntimeTrustedSourceScopeRequiresNineTables", "TestTrustedSourceScopeNineTableExactSet", "TestTrustedSourceScopeEmptyLiveCatalogRejected", "TestTrustedSourceScopeHistoryReadCannotAuthorizeData", "TestTrustedSourceScopeUnboundAdmissionRollsBackBeforeLease", "TestTrustedSourceScopeUnapprovedQueryReferencesRefusedBeforeSQL", "TestPGAdminAccessInactiveAllowRefusalAndAuditedRevoke", "TestPGAdminAccessExplicitProjectAndSubjectMatrix", "TestPGTrustedSourceScopeUnboundAndPhysicalDrift", "TestPGTrustedSourceScopeAdmissionAndOutputRecheck", "TestPGTrustedSourceScopeMetadataOutputRecheck"}; assert required <= p, required-p; assert not any(x.get("Action") in ("skip","fail","build-fail") for x in e)'
 
       - name: Test fixture refusal guards with no skips
         shell: bash
