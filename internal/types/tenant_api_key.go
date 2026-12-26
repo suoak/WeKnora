@@ -368,7 +368,7 @@ func WithPersonalMCPBuiltinCapabilities(in StringArray) StringArray {
 
 func (k *TenantAPIKey) BeforeSave(tx *gorm.DB) error {
 	if k.IdentityOnly {
-		if tx.Dialector.Name() != "postgres" {
+		if tx.Name() != "postgres" {
 			return ErrPersonalIdentityUnsupported
 		}
 		if err := k.ValidatePersonalIdentityKey(); err != nil {
