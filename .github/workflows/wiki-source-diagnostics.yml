@@ -1,6 +1,18 @@
 name: Wiki source diagnostic gates
 
 on:
+  workflow_dispatch:
+    inputs:
+      control_sha:
+        description: Exact reviewed workflow control commit SHA (40 lowercase hex)
+        required: true
+        type: string
+      source_sha:
+        description: Fixed approved merge source; other values are rejected
+        required: true
+        type: choice
+        default: '2177881b4e45baa7a81b56563fe616d85508cb24'
+        options: ['2177881b4e45baa7a81b56563fe616d85508cb24']
   pull_request:
     branches: [main]
     paths:
@@ -18,11 +30,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: wiki-source-diagnostics-${{ github.event.pull_request.number }}
+  group: wiki-source-diagnostics-${{ github.event_name == 'pull_request' && github.event.pull_request.number || format('dispatch-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:
   diagnostic-gates:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     services:
@@ -68,4 +81,86 @@ jobs:
         with:
           name: wiki-source-diagnostics-${{ github.event.pull_request.head.sha }}
           path: ${{ runner.temp }}/wiki-source-diagnostics/
+          if-no-files-found: error
+
+  merge-dispatch:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-wiki-ci-only
+          POSTGRES_DB: wiki_source_diagnostics_test
+        ports: ['5432/tcp']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d wiki_source_diagnostics_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: '1'
+      GOMAXPROCS: '2'
+      WIKI_DIAG_CONTROL_SHA: ${{ inputs.control_sha }}
+      WIKI_DIAG_TARGET_SHA: ${{ inputs.source_sha }}
+    steps:
+      - name: Validate immutable repository and control/source pins before checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REPOSITORY_ID" = 1341379570 ]
+          [ "$GITHUB_REPOSITORY" = suoak/WeKnora ]
+          [[ "$WIKI_DIAG_CONTROL_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [ "$WIKI_DIAG_CONTROL_SHA" = "$GITHUB_WORKFLOW_SHA" ]
+          [ "$WIKI_DIAG_CONTROL_SHA" = "$GITHUB_SHA" ]
+          [ "$WIKI_DIAG_TARGET_SHA" = 2177881b4e45baa7a81b56563fe616d85508cb24 ]
+      - uses: actions/checkout@v6
+        with:
+          repository: suoak/WeKnora
+          ref: ${{ github.workflow_sha }}
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: suoak/WeKnora
+          ref: '2177881b4e45baa7a81b56563fe616d85508cb24'
+          path: target
+          persist-credentials: false
+      - name: Check provenance guard positive and negative cases
+        run: python3 -I -B control/scripts/ci/wiki_source_diagnostics/test_dispatch_guard.py
+      - name: Validate checkouts and preserve pinned command program provenance
+        run: python3 -I control/scripts/ci/wiki_source_diagnostics/dispatch_guard.py prepare
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.8'
+          cache: true
+          cache-dependency-path: target/go.sum
+      - name: Prepare existing SQLite and native build dependencies
+        run: |
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y build-essential libsqlite3-dev
+      - name: Execute unchanged approved runner against exact merge source
+        working-directory: target
+        env:
+          WIKI_DIAG_EXPECTED_SHA: '2177881b4e45baa7a81b56563fe616d85508cb24'
+          WIKI_DIAG_EVIDENCE_DIR: ${{ runner.temp }}/wiki-source-diagnostics-merge
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-wiki-ci-only
+          PGDATABASE: wiki_source_diagnostics_test
+        shell: bash
+        run: |
+          set +e
+          bash scripts/ci/wiki_source_diagnostics/run.sh
+          result=$?
+          set -e
+          WIKI_DIAG_RUNNER_EXIT="$result" python3 -I ../control/scripts/ci/wiki_source_diagnostics/dispatch_guard.py finish
+          exit "$result"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wiki-source-diagnostics-merge-2177881b4e45baa7a81b56563fe616d85508cb24-control-${{ github.workflow_sha }}
+          path: ${{ runner.temp }}/wiki-source-diagnostics-merge/
           if-no-files-found: error
