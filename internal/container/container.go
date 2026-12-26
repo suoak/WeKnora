@@ -280,7 +280,6 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewDatasetService))
 	must(container.Provide(service.NewEvaluationService))
 	must(container.Provide(service.NewUserService))
-	must(container.Invoke(func(_ *BusinessDataRuntime) {}))
 	// Cross-workspace Web QA resolves read-only workspace access from live
 	// user, membership and tenant facts. The services already registered above
 	// satisfy the narrow lookup interfaces directly.
@@ -629,6 +628,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewPortalHandler))
 	must(container.Provide(handler.NewNotificationHandler))
 	must(container.Provide(handler.NewAuditLogHandler))
+	// Eager runtime resolution belongs after all transitive service providers.
+	must(container.Invoke(func(_ *BusinessDataRuntime) {}))
 	must(container.Invoke(service.InitializeUsageAnalytics))
 	must(
 		container.Invoke(

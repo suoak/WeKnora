@@ -11,6 +11,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/dig"
 )
 
 func TestBusinessDataDisabledDoesNotBuildOrReadKey(t *testing.T) {
@@ -141,4 +142,43 @@ func TestBusinessDataUsageUsesCommittedAttribution(t *testing.T) {
 	require.Equal(t, uint64(9), scope.KeyID)
 	require.Equal(t, "go_personal", u.report.EntryPoint)
 	require.Equal(t, p.EventKey, u.report.EventKey)
+}
+
+func TestBusinessDataContainerResolution(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		business  *config.BusinessDataConfig
+		wantError bool
+	}{
+		{name: "off"},
+		{name: "on_missing_configuration", business: &config.BusinessDataConfig{Enabled: true}, wantError: true},
+		{name: "on_missing_system_key", business: &config.BusinessDataConfig{
+			Enabled: true, PGDSN: "postgres://localhost/disposable", InstanceID: "instance", SourceID: "source",
+			OutboxIntervalSeconds: 10, OutboxBatchSize: 100, CleanupIntervalSeconds: 3600,
+			CleanupBatchSize: 100, RetainDays: 90,
+		}, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("DB_DRIVER", "postgres")
+			t.Setenv("SYSTEM_AES_KEY", "")
+			c := dig.New()
+			require.NoError(t, c.Provide(func() *config.Config {
+				return &config.Config{PersonalMCP: &config.PersonalMCPConfig{Enabled: true, BusinessData: tc.business}}
+			}))
+			require.NoError(t, c.Provide(func() interfaces.TenantAPIKeyService { return &businessTestKeys{} }))
+			require.NoError(t, c.Provide(func() interfaces.UserService { return &businessTestUsers{} }))
+			require.NoError(t, c.Provide(func() interfaces.UsageAnalyticsService { return &businessTestUsage{} }))
+			require.NoError(t, c.Provide(NewResourceCleaner))
+			require.NoError(t, c.Provide(provideBusinessDataRuntime))
+			resolved := false
+			err := c.Invoke(func(r *BusinessDataRuntime) { resolved = true; require.False(t, r.Enabled()) })
+			if tc.wantError {
+				require.Error(t, err)
+				require.False(t, resolved)
+			} else {
+				require.NoError(t, err)
+				require.True(t, resolved)
+			}
+		})
+	}
 }
