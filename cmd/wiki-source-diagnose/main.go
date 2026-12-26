@@ -18,7 +18,9 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
-type diagnosticReader func(context.Context, string, repository.WikiSourceDiagnosticScope, time.Duration) (repository.WikiSourceDiagnosticReport, error)
+type diagnosticReader func(
+	context.Context, string, repository.WikiSourceDiagnosticScope, time.Duration,
+) (repository.WikiSourceDiagnosticReport, error)
 
 func run(args []string, stdout io.Writer) error {
 	return runWithReader(args, stdout, readDiagnosticDatabase)

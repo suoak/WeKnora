@@ -31,8 +31,8 @@ func (p *phaseModelProbe) Chat(
 
 func (p *phaseModelProbe) ChatStream(
 	_ context.Context,
-	m []chat.Message,
-	o *chat.ChatOptions,
+	_ []chat.Message,
+	_ *chat.ChatOptions,
 ) (<-chan types.StreamResponse, error) {
 	p.calls++
 	return p.stream, nil
