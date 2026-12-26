@@ -11,6 +11,11 @@ import (
 func (r *knowledgeRepository) ReadWikiGenerationKnowledge(
 	ctx context.Context, id string,
 ) (*types.Knowledge, bool, error) {
+	if ctx.Value(wikiSourceGuardTransactionKey{}) != nil {
+		if err := wikiSourceGuardInitializationError(r.db); err != nil {
+			return nil, true, err
+		}
+	}
 	selection, selected := ctx.Value(wikiDocumentSelectionKey{}).(*WikiDocumentSelection)
 	proof, proved := ctx.Value(wikiGenerationProofKey{}).(*wikiGenerationProof)
 	if !selected || !proved {

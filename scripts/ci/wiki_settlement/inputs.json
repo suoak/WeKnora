@@ -1,0 +1,7 @@
+{
+  "prior-candidate.patch": "12d752cefe001e9f67891854d4e4f5f09337adb41cdf3a0d47f49467e32cb39b",
+  "prior-pool-counterexample.go.txt": "48e41189e46c0996416f5b4b3e61c13b18842bc0c567d62a9f89dbc9b54268e6",
+  "baseline-native-service.go.txt": "124d136d0a554f805cda5c3606030af3a89ec5ecee20928755f11148c1398583",
+  "p1-red.go.txt": "42ff4e70ae173d04b4700fff5292781b5caee0aeaf4676303d67511057b75e37",
+  "transaction-regression.patch": "7bb68a002261f38bc04a26263f154360540ee2245458e537328a44e3577b9798"
+}

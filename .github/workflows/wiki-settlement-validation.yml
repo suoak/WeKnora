@@ -1,0 +1,81 @@
+name: Wiki settlement validation
+on:
+  push:
+    branches: ['ci/wiki-settlement-validation-20261227-01']
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: >-
+      github.repository_id == '1341379570' &&
+      github.repository == 'suoak/WeKnora' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/wiki-settlement-validation-20261227-01' &&
+      github.run_attempt == '1' &&
+      github.workflow_ref == 'suoak/WeKnora/.github/workflows/wiki-settlement-validation.yml@refs/heads/ci/wiki-settlement-validation-20261227-01' &&
+      github.workflow_sha == github.sha &&
+      github.event.created == true &&
+      github.event.deleted == false &&
+      github.event.forced == false &&
+      github.event.before == '0000000000000000000000000000000000000000'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: paradedb/paradedb:v0.22.2-pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-settlement-ci-only
+          POSTGRES_DB: wiki_settlement_ci
+        ports: ['127.0.0.1:5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d wiki_settlement_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:7
+        ports: ['127.0.0.1:6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.8'
+          cache: true
+      - name: Prepare public toolchain prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! sudo apt-get update > "$RUNNER_TEMP/native-prerequisites.log" 2>&1; then
+            echo 'native_prerequisites_failed'; exit 1
+          fi
+          if ! sudo apt-get install -y --no-install-recommends build-essential libsqlite3-dev postgresql-client redis-tools >> "$RUNNER_TEMP/native-prerequisites.log" 2>&1; then
+            echo 'native_prerequisites_failed'; exit 1
+          fi
+          command -v psql > /dev/null
+          command -v redis-cli > /dev/null
+          command -v go > /dev/null
+      - name: Verify closed entry gate and negative cases
+        shell: bash
+        run: |
+          if ! python3 -B scripts/ci/wiki_settlement/test_public_gate.py > "$RUNNER_TEMP/entry-negative-tests.log" 2>&1; then
+            echo 'entry_negative_tests_failed'; exit 1
+          fi
+          echo 'entry_negative_tests_passed'
+      - name: Run synthetic verification with sanitized results only
+        shell: bash
+        run: |
+          if ! python3 -B scripts/ci/wiki_settlement/public_validate.py > "$RUNNER_TEMP/validation-driver.log" 2>&1; then
+            echo 'validation_failed'; exit 1
+          fi
+          echo 'validation_completed'
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: wiki-validation-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wiki-validation-public/summary.json
+          if-no-files-found: error

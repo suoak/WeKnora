@@ -1,0 +1,162 @@
+{
+  "repository": {
+    "package": "./internal/application/repository",
+    "roots": [
+      "TestFailedWikiSettlementBudgetAndSourceGuardRollback",
+      "TestFailedWikiSettlementClaimsAndIdentity",
+      "TestFailedWikiSettlementCountsAndSidecars",
+      "TestFailedWikiSettlementMixedAdaptersAndStoredRefresh",
+      "TestFailedWikiSettlementPostgresBudgetAndSourceGuardRollback",
+      "TestFailedWikiSettlementPostgresClaimPrecision",
+      "TestFailedWikiSettlementPostgresClaimsAndIdentity",
+      "TestFailedWikiSettlementPostgresConcurrentReplay",
+      "TestFailedWikiSettlementPostgresCountsAndSidecars",
+      "TestFailedWikiSettlementPostgresReparseWins",
+      "TestFailedWikiSettlementPostgresRollback",
+      "TestFailedWikiSettlementPostgresTypedNilAndSameDB",
+      "TestFailedWikiSettlementRollbackSQLite",
+      "TestFailedWikiSettlementTypedNilAndSameDB",
+      "TestFailedWikiSourceGuardCommitReplayAndScope",
+      "TestFailedWikiSourceGuardP1BoundChildrenAndSavepoint",
+      "TestFailedWikiSourceGuardP1InitializationBoundary",
+      "TestFailedWikiSourceGuardP1LazyConstructorsConcurrent",
+      "TestFailedWikiSourceGuardP1NestedTransactions",
+      "TestFailedWikiSourceGuardP1PostgresNestedTransactions",
+      "TestFailedWikiSourceGuardP1UnknownPoolNotOverwritten",
+      "TestFailedWikiSourceGuardPoolTransaction",
+      "TestFailedWikiSourceGuardPostgresPoolTransaction",
+      "TestFailedWikiSourceGuardRejectsWritesAndOtherDB",
+      "TestWikiConflictRetry_AtomicSettlementAndStaleOwnerFencing",
+      "TestWikiConflictRetry_EarlyRetryBackoffCapAndCleanup",
+      "TestWikiConflictRetry_StaleAndDoubleOwnerCAS",
+      "TestWikiSettlementAttemptFence",
+      "TestWikiSettlementDeadLetterRollback",
+      "TestWikiSettlementPostgresReparseWins",
+      "TestWikiSettlementRejectsNonTransactionalDeadLetter",
+      "TestWikiSettlementStaleClaimAndVersionFence"
+    ],
+    "required_subtests": [
+      "TestFailedWikiSettlementPostgresClaimsAndIdentity/empty_key",
+      "TestFailedWikiSettlementPostgresClaimsAndIdentity/kb",
+      "TestFailedWikiSettlementPostgresClaimsAndIdentity/missing_row",
+      "TestFailedWikiSettlementPostgresClaimsAndIdentity/missing_stamp",
+      "TestFailedWikiSettlementPostgresClaimsAndIdentity/no_owner",
+      "TestFailedWikiSettlementPostgresClaimsAndIdentity/stale",
+      "TestFailedWikiSettlementPostgresClaimsAndIdentity/tenant",
+      "TestFailedWikiSettlementPostgresClaimsAndIdentity/unowned_active",
+      "TestFailedWikiSettlementPostgresClaimsAndIdentity/wrong_attempt",
+      "TestFailedWikiSettlementPostgresClaimsAndIdentity/wrong_key",
+      "TestFailedWikiSettlementPostgresClaimsAndIdentity/wrong_op",
+      "TestFailedWikiSettlementPostgresClaimsAndIdentity/wrong_payload",
+      "TestFailedWikiSettlementPostgresCountsAndSidecars/attempt_zero",
+      "TestFailedWikiSettlementPostgresCountsAndSidecars/old_attempt",
+      "TestFailedWikiSettlementPostgresCountsAndSidecars/one",
+      "TestFailedWikiSettlementPostgresCountsAndSidecars/refresh",
+      "TestFailedWikiSettlementPostgresCountsAndSidecars/retract",
+      "TestFailedWikiSettlementPostgresCountsAndSidecars/two",
+      "TestFailedWikiSettlementPostgresRollback/decrement",
+      "TestFailedWikiSettlementPostgresRollback/lock",
+      "TestFailedWikiSettlementPostgresRollback/op_delete",
+      "TestFailedWikiSettlementPostgresRollback/promote",
+      "TestFailedWikiSettlementPostgresRollback/sidecar_delete",
+      "TestFailedWikiSettlementPostgresTypedNilAndSameDB/0",
+      "TestFailedWikiSettlementPostgresTypedNilAndSameDB/1",
+      "TestFailedWikiSettlementPostgresTypedNilAndSameDB/2",
+      "TestFailedWikiSettlementPostgresTypedNilAndSameDB/3",
+      "TestFailedWikiSettlementPostgresTypedNilAndSameDB/4",
+      "TestFailedWikiSourceGuardP1LazyConstructorsConcurrent/startup_initialized",
+      "TestFailedWikiSourceGuardP1LazyConstructorsConcurrent/uninitialized",
+      "TestFailedWikiSourceGuardPoolTransaction/concurrent_exhausted",
+      "TestFailedWikiSourceGuardPoolTransaction/single",
+      "TestFailedWikiSourceGuardPostgresPoolTransaction/concurrent_exhausted",
+      "TestFailedWikiSourceGuardPostgresPoolTransaction/single",
+      "TestWikiSettlementPostgresReparseWins/archive_false",
+      "TestWikiSettlementPostgresReparseWins/archive_true"
+    ],
+    "allowed_skips": [],
+    "excluded_unrepresentable_subtests": [
+      "TestFailedWikiSettlementPostgresClaimsAndIdentity/bad_json"
+    ]
+  },
+  "service": {
+    "package": "./internal/application/service",
+    "roots": [
+      "TestAppendUnique",
+      "TestAwaitWikiPromptWarmupBlocksFollowersUntilLeaderCompletes",
+      "TestFailedWikiNativeServiceAbortRestart",
+      "TestFailedWikiNativeServiceLegacyEmptyPayloadAndNilServices",
+      "TestFailedWikiNativeServiceRefreshRetractAndRecovery",
+      "TestFailedWikiNativeServiceSelectedSourceGuard",
+      "TestGenerateWikiPageModifyUsesCacheableMessageLayout",
+      "TestGenerateWithTemplateCoalescesIdenticalConcurrentRequests",
+      "TestGenerateWithTemplateMasksImageURLsBeforeLLM",
+      "TestGenerateWithTemplateSetsMaxTokens",
+      "TestHasSufficientTextContent",
+      "TestMVPWikiRetryExhaustionRemainsVisibleAfterServiceRestartPostgres",
+      "TestMaskImageURLs",
+      "TestReconstructContent",
+      "TestReconstructContentEmpty",
+      "TestRequeueFailedOpsReturnsReleaseError",
+      "TestSlugify",
+      "TestStripImageMarkup",
+      "TestTrimPendingListReturnsDeleteError",
+      "TestTruncateString",
+      "TestUnmaskImageURLsDropsUnknownPlaceholders",
+      "TestWikiFailureArchiveRetention",
+      "TestWikiFailureMissingArchiveRetainsTerminalWork",
+      "TestWikiFailurePersonalFirstAddRetentionRemains",
+      "TestWikiFailureSourceGuardPrecedesArchive",
+      "TestWikiFailureWithinBudgetRetainsExistingRetry",
+      "TestWikiInflightSlotReleasedWhenTaskContextCanceled",
+      "TestWikiIngestAbortOwnershipPostgres",
+      "TestWikiIngestAbortProgressPostgres",
+      "TestWikiIngestCleanupContextDetachedFromCancelledParent",
+      "TestWikiIngestConflictRetry_DoesNotBurnFailBudgetAndArchivesOnExhaustion",
+      "TestWikiIngestEarlyConflictBackoff_SkipsModelCalls",
+      "TestWikiIngestSpanClassification_InputSnapshotChangedVsRealError",
+      "TestWithWikiModelUsageUsesStablePrivateAttribution"
+    ],
+    "required_subtests": [
+      "TestFailedWikiNativeServiceAbortRestart/sqlite",
+      "TestFailedWikiNativeServiceAbortRestart/postgres",
+      "TestFailedWikiNativeServiceSelectedSourceGuard/sqlite/allow",
+      "TestFailedWikiNativeServiceSelectedSourceGuard/sqlite/revoked",
+      "TestFailedWikiNativeServiceSelectedSourceGuard/postgres/allow",
+      "TestFailedWikiNativeServiceSelectedSourceGuard/postgres/revoked"
+    ],
+    "allowed_skips": [],
+    "excluded_unrepresentable_subtests": []
+  },
+  "prior_pool": {
+    "package": "./internal/application/repository",
+    "roots": [
+      "TestFailedWikiSourceGuardPoolCounterexample"
+    ],
+    "required_subtests": [
+      "TestFailedWikiSourceGuardPoolCounterexample/single",
+      "TestFailedWikiSourceGuardPoolCounterexample/concurrent_exhausted"
+    ],
+    "allowed_skips": [],
+    "excluded_unrepresentable_subtests": []
+  },
+  "startup": {
+    "package": "./internal/container",
+    "roots": [
+      "TestStartupWikiFinalizeRecoversOnlyContentionAndPreservesArchives",
+      "TestStartupWikiFinalizeRealRedis"
+    ],
+    "required_subtests": [],
+    "allowed_skips": [],
+    "excluded_unrepresentable_subtests": []
+  },
+  "deletion": {
+    "package": "./cmd/knowledge-delete-recover",
+    "roots": [
+      "TestRecoveryLazyConstructorConcurrent",
+      "TestRecoveryPreviewRollbackAndApplyCAS"
+    ],
+    "required_subtests": [],
+    "allowed_skips": [],
+    "excluded_unrepresentable_subtests": []
+  }
+}
