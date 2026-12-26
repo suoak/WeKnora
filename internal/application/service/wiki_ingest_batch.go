@@ -319,7 +319,10 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	stage := "prepare"
 	stageStarted := taskStartedAt
 	stageTimes := make(map[string]time.Duration, 7)
+	phaseDone := wikiBeginPhase(ctx, "prepare", "")
 	advanceStage := func(next string) {
+		phaseDone(retErr)
+		phaseDone = wikiBeginPhase(ctx, next, "")
 		now := time.Now()
 		stageTimes[stage] += now.Sub(stageStarted)
 		stage, stageStarted = next, now
@@ -541,6 +544,7 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		}
 		return fmt.Errorf("wiki ingest: get chat model: %w", err)
 	}
+	chatModel = wikiPhaseModel(ctx, chatModel)
 
 	// Resolve per-KB tunables once. WikiConfig.IngestBatchSize /
 	// IngestMapParallel / IngestReduceParallel let operators on
@@ -815,7 +819,9 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 			activeInputs = append(activeInputs, op.KnowledgeID)
 		}
 	}
+	proofDone := wikiBeginPhase(ctx, "source_proof", "")
 	proofCtx, proofErr := s.personalWikiProofContext(ctx, payload.KnowledgeBaseID, activeInputs...)
+	proofDone(proofErr)
 	if !wikiSelectionMayContinue(proofErr) {
 		return proofErr
 	}
@@ -1178,7 +1184,9 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 			)
 			// Serialize same-slug read-modify-write across concurrent batches
 			// (standard mode). runs fn directly in Lite mode.
+			slugWaitDone := wikiBeginPhase(reduceCtx, "slug_lock_wait", slug)
 			acquired, lockErr := s.withSlugLock(reduceCtx, payload.KnowledgeBaseID, slug, func() error {
+				slugWaitDone(nil)
 				if err := physicalcall.SourceRecoveryDispatchError(reduceCtx); err != nil {
 					return err
 				}
@@ -1204,6 +1212,11 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 				// a lock-acquisition failure and still retains its pending work.
 				return nil
 			})
+			if !acquired && lockErr == nil {
+				slugWaitDone(wikiDiagnosticBusy)
+			} else {
+				slugWaitDone(lockErr)
+			}
 			if lockErr != nil {
 				collectUnapplied(updates, nil)
 				if err := physicalcall.SourceRecoveryDispatchError(reduceCtx); err != nil {
@@ -1723,6 +1736,9 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 // once per 5-doc batch.
 func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Task) (retErr error) {
 	startedAt := time.Now()
+	finalizeDone := wikiBeginPhase(ctx, "finalize_prepare", "")
+	advanceFinalize := func(phase string) { finalizeDone(retErr); finalizeDone = wikiBeginPhase(ctx, phase, "") }
+	defer func() { finalizeDone(retErr) }()
 	var payload WikiIngestPayload
 	if err := json.Unmarshal(t.Payload(), &payload); err != nil {
 		return fmt.Errorf("wiki finalize: unmarshal payload: %w", err)
@@ -1829,6 +1845,7 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 	if bounded {
 		finalizeScope, finalizeScopeID = apprepo.WikiBoundedSourceFinalizeScope, payload.RecoveryPlanID
 	}
+	advanceFinalize("finalize_rows")
 	rows, err := s.pendingRepo.PeekBatch(
 		ctx,
 		wikiFinalizeTaskType,
@@ -1843,6 +1860,7 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 		return nil
 	}
 
+	advanceFinalize("finalize_block")
 	if err := s.wikiBlocked(ctx, payload.KnowledgeBaseID); err != nil {
 		return err
 	}
@@ -1921,6 +1939,7 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 		if bounded {
 			return apprepo.ErrWikiMCPInputsChanged
 		}
+		advanceFinalize("finalize_settle")
 		drainCtx, drainCancel := wikiIngestCleanupContext(ctx)
 		err := s.trimPendingList(drainCtx, ids)
 		drainCancel()
@@ -1975,6 +1994,7 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 		)
 	}
 
+	advanceFinalize("finalize_source_proof")
 	proofCtx, proofErr := s.personalWikiFinalizeProofContext(ctx, payload.KnowledgeBaseID, affectedSlugs)
 	if proofErr != nil {
 		if proofCtx == nil {
@@ -2003,12 +2023,13 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 	changeDesc.WriteString(verifiedDescription)
 	freshRefs = verifiedRefs
 
+	advanceFinalize("finalize_index")
 	indexRebuilt := false
 	if changeDesc.Len() > 0 && synthesisModelID != "" {
 		chatModel, mErr := s.modelService.GetChatModel(ctx, synthesisModelID)
 		if mErr != nil {
 			return fmt.Errorf("wiki finalize: synthesis model unavailable: %w", mErr)
-		} else if err := s.rebuildIndexPage(ctx, chatModel, payload, changeDesc.String(), lang,
+		} else if err := s.rebuildIndexPage(ctx, wikiPhaseModel(ctx, chatModel), payload, changeDesc.String(), lang,
 			batchCtx.ContentInstructions); err != nil {
 			return fmt.Errorf("wiki finalize: rebuild index: %w", err)
 		} else {
@@ -2016,6 +2037,7 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 		}
 	}
 
+	advanceFinalize("finalize_backlink_preflight")
 	if len(affectedSlugs) > 0 {
 		ctx = apprepo.WithWikiBacklinkRetirements(ctx, payload.KnowledgeBaseID)
 		// Classify missing sources/targets before cleanup can remove an edge
@@ -2025,8 +2047,11 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 				return fmt.Errorf("wiki finalize: preflight backlinks: %w", err)
 			}
 		}
+		advanceFinalize("finalize_clean_links")
 		s.cleanDeadLinks(ctx, payload.KnowledgeBaseID, affectedSlugs, batchCtx)
+		advanceFinalize("finalize_cross_links")
 		s.injectCrossLinks(ctx, payload.KnowledgeBaseID, affectedSlugs, freshRefs, batchCtx)
+		advanceFinalize("finalize_backlink_commit")
 		if pages, ok := s.wikiService.(*wikiPageService); ok {
 			if err := pages.reconcileAffectedBacklinks(ctx, payload.KnowledgeBaseID, affectedSlugs); err != nil {
 				return fmt.Errorf("wiki finalize: reconcile backlinks: %w", err)
@@ -2042,6 +2067,7 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 	// creates folders before reduce writes pages, so an apparently-empty folder
 	// can still be owned by an in-flight batch. The durable prune rows stay in
 	// the finalize lane and are retried after the ingest lane drains.
+	advanceFinalize("finalize_prune")
 	pruneDeferred := false
 	deletedFolders := 0
 	if len(folderPruneIDs) > 0 {
@@ -2078,6 +2104,7 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 			}
 		}
 	}
+	advanceFinalize("finalize_settle")
 	drainCtx, drainCancel := wikiIngestCleanupContext(ctx)
 	if bounded {
 		pages, ok := s.wikiService.(*wikiPageService)
@@ -3107,6 +3134,9 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 	ctx context.Context, chatModel chat.Chat, kbID, slug string, updates []SlugUpdate,
 	tenantID uint64, batchCtx *WikiBatchContext, pageResult **types.WikiPage,
 ) (changed bool, affectedType string, additionFailed bool, err error) {
+	ctx = withWikiDiagnosticPage(ctx, slug)
+	pageDone := wikiBeginPhase(ctx, "page_reduce", slug)
+	defer func() { pageDone(err) }()
 	inputs := make([]*apprepo.WikiInputTrace, 0, len(updates))
 	for _, update := range updates {
 		inputs = append(inputs, update.InputTrace)
@@ -3127,7 +3157,9 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 			contributors = append(contributors, update.KnowledgeID)
 		}
 	}
+	readDone := wikiBeginPhase(ctx, "generation_read", slug)
 	page, err := s.wikiService.GetPageBySlug(ctx, kbID, slug)
+	readDone(err)
 	if err != nil && !errors.Is(err, apprepo.ErrWikiPageNotFound) {
 		return false, "", false, err
 	}
@@ -3172,7 +3204,9 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 		err = nil
 	}
 	*pageResult = page
+	dependencyDone := wikiBeginPhase(ctx, "source_proof", slug)
 	updates, firstAddSources, dependencyErr := s.firstAddDependencies(ctx, page, updates)
+	dependencyDone(dependencyErr)
 	if dependencyErr != nil {
 		return false, "", false, dependencyErr
 	}
@@ -3235,7 +3269,9 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 			if len(retracts) > 0 {
 				writeCtx = types.WithWikiShrinkAllowed(ctx)
 			}
+			commitDone := wikiBeginPhase(ctx, "commit_proof_cas", slug)
 			_, err = s.wikiService.UpdatePage(writeCtx, page)
+			commitDone(err)
 			if err != nil && errors.Is(err, ErrWikiWriteDroppedTableRows) {
 				if wikiPageRecoveryEnabled() {
 					if invErr := s.invalidateWikiSessionCheckpointRefusal(
@@ -3247,7 +3283,9 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 				}
 			}
 		} else {
+			commitDone := wikiBeginPhase(ctx, "commit_proof_cas", slug)
 			_, err = s.wikiService.CreatePage(ctx, page)
+			commitDone(err)
 		}
 		return changed, affectedType, false, err
 	}
@@ -3321,7 +3359,9 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 			if err = markWikiRetractionArchive(page); err != nil {
 				return false, "", false, err
 			}
+			commitDone := wikiBeginPhase(ctx, "commit_proof_cas", slug)
 			_, err = s.wikiService.UpdatePage(ctx, page)
+			commitDone(err)
 			return err == nil, "retract", false, err
 		}
 		page.SourceRefs = newRefs
@@ -3492,12 +3532,14 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 				PriorRefusedCheckpointKey: corr.priorRefusedKey,
 			})
 		}
+		generationDone := wikiBeginPhase(ctx, "page_generation", slug)
 		updatedContent, err = s.generateWithTemplate(
 			usageCtx,
 			chatModel,
 			agent.WikiPageModifyUserPrompt,
 			templateData,
 		)
+		generationDone(err)
 		if wikiCheckpointAlreadyPersisted(err) {
 			// An earlier bounded delivery may have committed this draft before
 			// reaching publish. Carry it into the ordinary publication phase.
@@ -3588,7 +3630,9 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 			if len(retracts) > 0 {
 				writeCtx = types.WithWikiShrinkAllowed(ctx)
 			}
+			commitDone := wikiBeginPhase(ctx, "commit_proof_cas", slug)
 			_, err = s.wikiService.UpdatePage(writeCtx, page)
+			commitDone(err)
 			if err != nil && errors.Is(err, ErrWikiWriteDroppedTableRows) {
 				if wikiPageRecoveryEnabled() {
 					if invErr := s.invalidateWikiSessionCheckpointRefusal(
@@ -3603,7 +3647,9 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 				}
 			}
 		} else {
+			commitDone := wikiBeginPhase(ctx, "commit_proof_cas", slug)
 			_, err = s.wikiService.CreatePage(ctx, page)
+			commitDone(err)
 		}
 		return true, affectedType, additionFailed, err
 	}
@@ -3641,3 +3687,24 @@ func mergeChunkRefs(current types.StringArray, additions []SlugUpdate) types.Str
 	}
 	return out
 }
+
+// wikiPhaseChat decorates only the existing synchronous call. It never copies
+// messages/options, changes timeouts, replays a call or consumes a stream.
+type wikiPhaseChat struct{ delegate chat.Chat }
+
+func wikiPhaseModel(ctx context.Context, model chat.Chat) chat.Chat {
+	if model == nil || ctx.Value(wikiPhaseKey{}) == nil {
+		return model
+	}
+	return &wikiPhaseChat{delegate: model}
+}
+func (c *wikiPhaseChat) Chat(ctx context.Context, messages []chat.Message, opts *chat.ChatOptions) (response *types.ChatResponse, err error) {
+	done := wikiBeginPhase(ctx, "model_request", "")
+	defer func() { done(err) }()
+	return c.delegate.Chat(ctx, messages, opts)
+}
+func (c *wikiPhaseChat) ChatStream(ctx context.Context, messages []chat.Message, opts *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+	return c.delegate.ChatStream(ctx, messages, opts)
+}
+func (c *wikiPhaseChat) GetModelName() string { return c.delegate.GetModelName() }
+func (c *wikiPhaseChat) GetModelID() string   { return c.delegate.GetModelID() }
