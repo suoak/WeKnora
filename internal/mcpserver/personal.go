@@ -36,10 +36,30 @@ type PersonalServer struct {
 	writeSlots         chan struct{}
 	externalHandler    http.Handler
 	technicalAPIRoutes bool
+	sharedRoutes       bool
+	business           personalBusinessFamily
+	businessOrigins    []string
+	sharedProtocol     http.Handler
 }
 
 func NewDisabledPersonalServer() *PersonalServer { return NewPersonalServer(false, nil) }
-func (s *PersonalServer) Enabled() bool          { return s != nil && s.enabled && s.knowledge != nil }
+
+// Enabled reports whether at least one Personal tool family is configured.
+func (s *PersonalServer) Enabled() bool {
+	return s != nil && (s.KnowledgeEnabled() || (s.business != nil && s.business.Enabled()))
+}
+
+// KnowledgeEnabled reports configuration of the original knowledge family.
+func (s *PersonalServer) KnowledgeEnabled() bool { return s != nil && s.enabled && s.knowledge != nil }
+
+// RoutesActive follows the total-switch/identity contract, independently of
+// whether either tool family is available for this request.
+func (s *PersonalServer) RoutesActive() bool {
+	return s != nil && (s.sharedRoutes || s.KnowledgeEnabled())
+}
+
+// SharedRoutesEnabled reports whether the identity-first dispatcher is wired.
+func (s *PersonalServer) SharedRoutesEnabled() bool { return s != nil && s.sharedRoutes }
 
 func NewPersonalServer(enabled bool, knowledge *service.PortalMCPKnowledge) *PersonalServer {
 	limits, _ := (config.PersonalMCPConcurrencyConfig{}).Resolve()
@@ -146,7 +166,15 @@ func (s *PersonalServer) Handler() http.Handler {
 			toolName == "wiki_search" || toolName == "wiki_read_page" || toolName == "wiki_index" {
 			r = r.WithContext(access.WithPortalSnapshotReads(r.Context()))
 		}
-		release, err := pool.acquire(r.Context(), principal.ID)
+		// The shared facade holds the protocol permit through both family
+		// discoveries. Avoid acquiring the same user slot recursively.
+		preAdmitted, _ := r.Context().Value(personalSharedProtocolAdmission{}).(bool)
+		preAdmitted = preAdmitted && protocolOnly && r.Method == http.MethodPost
+		release := func() {}
+		var err error
+		if !preAdmitted {
+			release, err = pool.acquire(r.Context(), principal.ID)
+		}
 		outcome := "admitted"
 		if err != nil {
 			outcome = "concurrency_limited"
@@ -154,7 +182,9 @@ func (s *PersonalServer) Handler() http.Handler {
 				outcome = "canceled"
 			}
 		}
-		perftrace.Admission(r.Context(), class, outcome, time.Since(waitStarted), pool.snapshot(principal.ID))
+		if !preAdmitted {
+			perftrace.Admission(r.Context(), class, outcome, time.Since(waitStarted), pool.snapshot(principal.ID))
+		}
 		if err != nil {
 			if errors.Is(err, errPersonalCapacity) {
 				if v, ok := r.Context().Value(invocationKey{}).(*invocation); ok {
@@ -175,7 +205,9 @@ func (s *PersonalServer) Handler() http.Handler {
 		}
 		defer func() {
 			release()
-			perftrace.AdmissionReleased(r.Context(), pool.snapshot(principal.ID))
+			if !preAdmitted {
+				perftrace.AdmissionReleased(r.Context(), pool.snapshot(principal.ID))
+			}
 		}()
 		if personalNeedsSearchWork(toolName, targets) {
 			workRelease, admitted := s.acquireSearchWork(w, r, principal.ID)

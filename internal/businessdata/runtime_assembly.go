@@ -143,6 +143,7 @@ func BuildRuntimeAssembly(ctx context.Context, cfg RuntimeAssemblyConfig) (*Runt
 	svc := NewService(cfg.Assembly, ServiceDependencies{
 		Control: control, Executor: executor, Identity: cfg.Identity,
 		Metadata: metadata, SourceID: cfg.SourceID,
+		Authority: &PGPersonalAuthority{Configs: configs},
 	})
 	return &RuntimeAssembly{
 		Service: svc, Pools: pools, Control: control, Configs: configs,
