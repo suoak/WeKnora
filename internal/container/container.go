@@ -270,6 +270,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Decorate(service.ConfigureKnowledgeBaseDocumentReads))
 	must(container.Provide(middleware.NewDocumentCoreReadBoundary))
 	must(container.Provide(mcpserver.NewConfiguredPersonalServer))
+	must(container.Provide(provideBusinessDataRuntime))
 	must(container.Provide(service.NewPersonalContent))
 	must(container.Decorate(mcpserver.ConfigurePersonalContentServer))
 	must(container.Decorate(handler.ConfigureTenantPersonalContent))
@@ -627,6 +628,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewPortalHandler))
 	must(container.Provide(handler.NewNotificationHandler))
 	must(container.Provide(handler.NewAuditLogHandler))
+	// Eager runtime resolution belongs after all transitive service providers.
+	must(container.Invoke(func(_ *BusinessDataRuntime) {}))
 	must(container.Invoke(service.InitializeUsageAnalytics))
 	must(
 		container.Invoke(

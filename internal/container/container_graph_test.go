@@ -36,6 +36,7 @@ func TestBuildContainerDependencyGraph(t *testing.T) {
 				*config.Config,
 				*gin.Engine,
 				interfaces.ResourceCleaner,
+				*BusinessDataRuntime,
 				interfaces.SystemSettingService,
 				interfaces.FileService,
 				interfaces.ResourceCatalog,

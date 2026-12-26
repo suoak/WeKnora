@@ -10,6 +10,12 @@ on:
   pull_request:
     paths:
       - internal/businessdata/**
+      - internal/config/business_data*
+      - internal/config/config.go
+      - internal/container/business_data*
+      - internal/container/container.go
+      - internal/container/container_graph_test.go
+      - config/config.yaml
       - .github/workflows/businessdata-pg.yml
   workflow_dispatch:
 
@@ -25,6 +31,72 @@ env:
   BUSINESSDATA_TEST_PG_DSN: postgres://postgres:synthetic-pg-password@127.0.0.1:5432/synthetic_business_data?sslmode=disable
 
 jobs:
+  businessdata-application:
+    name: businessdata application assembly Linux race
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # This job never runs disposable PG fixtures and needs no database.
+      BUSINESSDATA_TEST_PG_DSN: ""
+      LOG_FORMAT: ""
+      FEISHU_SYNC_SAFETY_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: Install native SQLite headers
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsqlite3-dev
+      - name: Vet and race-test application wiring
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p application-evidence
+          git rev-parse HEAD > application-evidence/source-commit.txt
+          go vet ./internal/config ./internal/container
+          go test -json -race -count=1 -timeout=10m ./internal/config | tee application-evidence/config.jsonl
+          go test -json -race -count=1 -timeout=10m ./internal/container -run 'TestBusinessData|TestBuildContainerDependencyGraph' | tee application-evidence/container.jsonl
+      - name: Require assembly execution with no skips
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -c '
+          import json
+          from pathlib import Path
+          required = {
+              "config": {
+                  "TestBusinessDataDefaultsAndEnvironment",
+                  "TestBusinessDataLoadConfigDeploymentEnvironment",
+              },
+              "container": {
+                  "TestBuildContainerDependencyGraph",
+                  "TestBusinessDataContainerResolution",
+                  "TestBusinessDataDisabledDoesNotBuildOrReadKey",
+                  "TestBusinessDataCloseBoundsUncooperativeMaintenance",
+                  "TestBusinessDataCloseCancelsAndJoinsMaintenance",
+                  "TestBusinessDataMaintenancePanicIsContained",
+                  "TestBusinessDataEnabledWiringAndFailureRedaction",
+                  "TestBusinessDataUsageUsesCommittedAttribution",
+                  "TestBusinessDataProviderRejectsUnsupportedAndMissingUsage",
+              },
+          }
+          for name, tests in required.items():
+              rows = [json.loads(line) for line in
+                      Path("application-evidence", name + ".jsonl").read_text().splitlines()
+                      if line.startswith("{")]
+              assert not any(row.get("Action") in ("skip", "fail", "build-fail")
+                             for row in rows), name
+              passed = {row.get("Test") for row in rows if row.get("Action") == "pass"}
+              assert tests <= passed, (name, tests - passed)
+          '
+      - name: Preserve application wiring evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: businessdata-application-${{ github.sha }}
+          path: application-evidence/
+
   businessdata-pg:
     name: businessdata synthetic PostgreSQL 17 two-process slice
     runs-on: ubuntu-latest
@@ -72,6 +144,7 @@ jobs:
             TestPG5OutboxConflictAndCleanupBoundary TestPG6IdempotentOutboxAndAuthenticatedDenial \
             TestPG7ConfirmEvidenceKeepsQuotaUntilFinalize TestPG7ConfirmObservedAtWindow TestPG9AuditUnavailableNeverPersists \
             TestPG6PoolSaturationAcquireBound TestPG6CleanupRetentionBoundary \
+            TestPG6CleanupUsesAuthoritativeRetention \
             TestPG6LocalSlotsAndMaintenanceAcquireBound \
             TestPG8ExecutorEndToEndSuccess TestPG8ExecutorDisabledPolicyDeniesWithoutSQL \
             TestPG8ExecutorIsolatedPolicyGate TestPG8ExecutorRevokedGrantDenied \
@@ -106,6 +179,7 @@ jobs:
           set -euo pipefail
           go test -race -count=1 -v -timeout=8m ./internal/businessdata/ -run 'TestPGContract|TestPG[1-9]|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath|TestPGSource|TestPGMetadata' 2>&1 | tee pg-race-test.log
           for name in TestPGSourceProviderAndSecretResolver TestPGSourceCatalogLoadsAuthorizedMetadata \
+            TestPG6CleanupUsesAuthoritativeRetention \
             TestPGMetadataExecutorListTablesAudited TestPGMetadataExecutorGetSchemaFiltersUnauthorized \
             TestPGMetadataExecutorUnauthorizedDeniedAndAudited TestPGMetadataExecutorDisabledPolicyAndIsolated \
             TestPGMetadataExecutorQuotaAndFinalizeRevocation TestPGMetadataFinalizeRevocationDeniesAfterAdmission \
