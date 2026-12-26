@@ -48,6 +48,14 @@ type prbHTTPReply struct {
 }
 
 func TestPRBManifestPostgresAuthenticatedHTTPAndRace(t *testing.T) {
+	runManifestHTTP(t, true)
+}
+
+func TestPRBManifestPostgresNativeHTTPAndRace(t *testing.T) {
+	runManifestHTTP(t, false)
+}
+
+func runManifestHTTP(t *testing.T, indexed bool) {
 	f := fixture.Open(t)
 	f.SeedKB(t, "bulk", 2049)
 	f.SeedKB(t, "small", 2048)
@@ -56,7 +64,9 @@ func TestPRBManifestPostgresAuthenticatedHTTPAndRace(t *testing.T) {
 	f.Exec(t, "INSERT INTO chunks(id,tenant_id,knowledge_base_id,knowledge_id,content) VALUES('hidden-chunk',99,'hidden',?,'FORBIDDEN_HTTP_CANARY')", fixture.Doc("hidden", 1))
 	doc := fixture.Doc("bulk", 1)
 	f.Exec(t, `INSERT INTO chunks(id,tenant_id,knowledge_base_id,knowledge_id,content,chunk_index) SELECT 'http-c-'||n,99,'bulk',?,'ordinary HTTP_BODY_'||n,n FROM generate_series(1,3)n`, doc)
-	f.Index(t)
+	if indexed {
+		f.Index(t)
+	}
 	store, err := repository.NewPortalPublishedManifestRepository(f.DB)
 	require.NoError(t, err)
 	content := &prbHTTPContentStore{PortalPublishedManifestRepository: store, f: f}
@@ -127,10 +137,12 @@ func TestPRBManifestPostgresAuthenticatedHTTPAndRace(t *testing.T) {
 	require.Len(t, second.Documents, 100)
 	require.Less(t, first.Documents[99].DocumentID, second.Documents[0].DocumentID)
 	check("search_documents", map[string]any{"knowledge_base_ids": []string{"bulk", "small"}, "query": "ordinary", "limit": 5}, false)
-	for _, tool := range []string{"search_knowledge", "grep_chunks"} {
-		reply := check(tool, map[string]any{"knowledge_base_ids": []string{"bulk"}, "query": "ordinary", "mode": "keyword", "limit": 5}, false)
-		require.Contains(t, reply.Result.Content[0].Text, "HTTP_BODY_")
-		require.NotContains(t, reply.Result.Content[0].Text, "FORBIDDEN_HTTP_CANARY")
+	if indexed {
+		for _, tool := range []string{"search_knowledge", "grep_chunks"} {
+			reply := check(tool, map[string]any{"knowledge_base_ids": []string{"bulk"}, "query": "ordinary", "mode": "keyword", "limit": 5}, false)
+			require.Contains(t, reply.Result.Content[0].Text, "HTTP_BODY_")
+			require.NotContains(t, reply.Result.Content[0].Text, "FORBIDDEN_HTTP_CANARY")
+		}
 	}
 	read := check("read_document", map[string]any{"knowledge_id": doc, "offset": 0, "limit": 2}, false)
 	require.Contains(t, read.Result.Content[0].Text, "HTTP_BODY_1")
@@ -171,6 +183,9 @@ func TestPRBManifestPostgresAuthenticatedHTTPAndRace(t *testing.T) {
 	reply := check("read_document", map[string]any{"knowledge_id": doc}, true)
 	for _, part := range reply.Result.Content {
 		require.NotContains(t, part.Text, "HTTP_BODY_")
+	}
+	if !indexed {
+		return
 	}
 	// Revocation during the first trusted consumer must stop final serialization.
 	f.Exec(t, "DELETE FROM knowledge_access_policies")

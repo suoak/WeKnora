@@ -124,9 +124,9 @@ func (f *PostgresFixture) Index(t *testing.T) {
 	if f.DB.Raw("SELECT count(*) FROM pg_extension WHERE extname IN ('vector','pg_search')").Scan(&extensions).Error != nil || extensions != 2 {
 		t.Fatal("isolated PG17 requires vector and pg_search extensions")
 	}
-	f.Exec(t, `CREATE TABLE embeddings(id bigserial PRIMARY KEY,source_id text,source_type int,chunk_id text,knowledge_id text,knowledge_base_id text,tag_id text DEFAULT '',content text,dimension int DEFAULT 3,embedding halfvec,is_enabled boolean DEFAULT true,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now())`)
+	f.Exec(t, `CREATE TABLE embeddings(id serial PRIMARY KEY,source_id varchar(64) NOT NULL,source_type int NOT NULL,chunk_id varchar(64),knowledge_id varchar(64),knowledge_base_id varchar(64),tag_id text DEFAULT '',content text,dimension int NOT NULL DEFAULT 3,embedding halfvec,is_enabled boolean DEFAULT true,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),UNIQUE(source_id,source_type))`)
 	f.Exec(t, `INSERT INTO embeddings(source_id,source_type,chunk_id,knowledge_id,knowledge_base_id,content,embedding) SELECT id,0,id,knowledge_id,knowledge_base_id,content,'[1,0,0]'::halfvec FROM chunks`)
-	f.Exec(t, `CREATE INDEX fixture_bm25 ON embeddings USING bm25(id,content,knowledge_base_id) WITH(key_field='id')`)
+	f.Exec(t, `CREATE INDEX fixture_bm25 ON embeddings USING bm25(id,knowledge_base_id,content,knowledge_id,chunk_id) WITH(key_field='id',text_fields='{"content":{"tokenizer":{"type":"chinese_lindera"}}}')`)
 }
 func (f *PostgresFixture) Context() context.Context {
 	ctx := types.WithPrincipal(context.Background(), types.Principal{Type: types.PrincipalWebUser, ID: "alice"})

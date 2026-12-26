@@ -36,11 +36,11 @@ docker run --pull=never -d --name "$pg_name" --env-file "$work/pg.env" --shm-siz
   --cpus=2 --memory=2g -p 127.0.0.1::5432 "$PRB_PG_IMAGE" > /dev/null
 ready=false
 for ((attempt=0; attempt<30; attempt++)); do
-  if docker exec "$pg_name" pg_isready -U prb_bootstrap -d "$db_name" >/dev/null 2>&1; then ready=true; break; fi
+  if docker exec "$pg_name" pg_isready -h 127.0.0.1 -U prb_bootstrap -d "$db_name" >/dev/null 2>&1; then ready=true; break; fi
   sleep 1
 done
 test "$ready" = true
-printf "CREATE EXTENSION IF NOT EXISTS vector;\nCREATE EXTENSION IF NOT EXISTS pg_search;\nCREATE ROLE prb_fixture LOGIN PASSWORD '%s' NOSUPERUSER NOCREATEDB NOCREATEROLE;\nGRANT CONNECT, CREATE ON DATABASE %s TO prb_fixture;\nGRANT USAGE ON SCHEMA public,paradedb TO prb_fixture;\n" "$fixture_password" "$db_name" > "$work/bootstrap.sql"
+printf "CREATE ROLE prb_fixture LOGIN PASSWORD '%s' NOSUPERUSER NOCREATEDB NOCREATEROLE;\nGRANT CONNECT, CREATE ON DATABASE %s TO prb_fixture;\nGRANT USAGE ON SCHEMA public TO prb_fixture;\n" "$fixture_password" "$db_name" > "$work/bootstrap.sql"
 docker exec -i "$pg_name" psql -v ON_ERROR_STOP=1 -U prb_bootstrap -d "$db_name" < "$work/bootstrap.sql" > /dev/null
 port="$(docker port "$pg_name" 5432/tcp)"
 [[ "$port" =~ ^127\.0\.0\.1:([0-9]+)$ ]]
@@ -72,11 +72,38 @@ docker build --platform linux/amd64 --target prb-manifest-validation -f "$work/D
 docker run --rm "$test_image" cat /prb-tests/SHA256SUMS > prb-evidence/test-binaries.sha256
 docker image inspect --format '{{.Id}}' "$test_image" > prb-evidence/test-image.txt
 failed=0
-for suite in access repository postgres service router config types guard; do
-  pattern='TestPortalManifest|TestPRBManifest|TestPersonalMCPManifest'
-  if ! docker run --rm --network host --cpus=2 --memory=2g --env-file "$work/test.env" "$test_image" \
-    go tool test2json -t -p "$suite" "/prb-tests/$suite" -test.v -test.count=1 -test.timeout=10m -test.run "$pattern" > "$work/$suite.jsonl" 2> "$work/$suite.stderr"; then failed=1; fi
+run_suite() {
+  local suite=$1 binary=$2 pattern=$3
+  local -a mounts=()
+  # .dockerignore excludes .github. The contract test reads this exact file.
+  if [[ "$binary" == guard ]]; then
+    mounts+=(--mount "type=bind,src=$PWD/.github/workflows/prb-manifest-isolated.yml,dst=/app/.github/workflows/prb-manifest-isolated.yml,readonly")
+  fi
+  if ! docker run --rm --network host --cpus=2 --memory=2g "${mounts[@]}" --env-file "$work/test.env" "$test_image" \
+    go tool test2json -t -p "$suite" "/prb-tests/$binary" -test.v -test.count=1 -test.timeout=10m -test.run "$pattern" > "$work/$suite.jsonl" 2> "$work/$suite.stderr"; then failed=1; fi
+}
+# Native PG17 and offline checks must produce evidence even without extensions.
+run_suite repository repository '^TestPortalManifest|^TestPRBManifestPostgres(ResourceContract|BoundaryDifferential|PagingAndMatches|IntegrityAndOrdinaryNegatives|FreshFinalCommitBarrier)$'
+run_suite router_native router '^TestPRBManifestPostgresNativeHTTPAndRace$'
+for suite in access postgres service config types guard; do
+  run_suite "$suite" "$suite" 'TestPortalManifest|TestPRBManifest|TestPersonalMCPManifest'
 done
+# A failed bootstrap leaves both mandatory extension streams missing. Always
+# collect the native evidence below, but never report a native-only success.
+if docker exec -i "$pg_name" psql -X -v ON_ERROR_STOP=1 -U prb_bootstrap -d "$db_name" > "$work/extensions.log" 2>&1 <<'SQL'
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE EXTENSION IF NOT EXISTS pg_search;
+GRANT USAGE ON SCHEMA paradedb TO prb_fixture;
+SQL
+then
+  echo READY > prb-evidence/extension-bootstrap.txt
+  run_suite repository_extensions repository '^TestPRBManifestPostgresOrdinaryPreTopK$'
+  run_suite router router '^TestPRBManifestPostgresAuthenticatedHTTPAndRace$'
+else
+  echo FAILED > prb-evidence/extension-bootstrap.txt
+  echo 'Required PG17 vector and pg_search bootstrap failed. Full qualification failed.' >&2
+  failed=1
+fi
 # Drop ALL arbitrary test Output before publishing; only source/test/action/time
 # fields are allowed. Even failing connection errors cannot expose a DSN.
 python3 scripts/ci/prb_manifest_evidence.py "$SOURCE_SHA" "$work" prb-evidence || failed=1

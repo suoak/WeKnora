@@ -43,12 +43,13 @@ func TestPRBManifestPostgresOrdinaryPreTopK(t *testing.T) {
 	f.SeedKB(t, "kb", 2049)
 	doc := fixture.Doc("kb", 1)
 	f.Exec(t, "INSERT INTO chunks(id,tenant_id,knowledge_base_id,knowledge_id,content) VALUES('valid-chunk',99,'kb',?,'ordinary permitted')", doc)
+	f.Exec(t, `INSERT INTO chunks(id,tenant_id,knowledge_base_id,knowledge_id,content,chunk_index)
+ SELECT 'stale-'||n,99,'kb',?,'current canonical body',n FROM generate_series(1,300)n`, doc)
 	f.Index(t)
 	// More stale nearest neighbours than the old candidate pool; all have
 	// plausible IDs but a noncanonical body. They must not consume final TopK.
-	f.Exec(t, `UPDATE embeddings SET embedding='[0.9,0.1,0]'::halfvec`)
-	f.Exec(t, `INSERT INTO embeddings(source_id,source_type,chunk_id,knowledge_id,knowledge_base_id,content,embedding)
- SELECT 'valid-chunk',0,'valid-chunk',?,'kb','ordinary FORBIDDEN_CANARY','[1,0,0]'::halfvec FROM generate_series(1,300)`, doc)
+	f.Exec(t, `UPDATE embeddings SET embedding='[0.9,0.1,0]'::halfvec WHERE source_id='valid-chunk'`)
+	f.Exec(t, `UPDATE embeddings SET content='ordinary FORBIDDEN_CANARY' WHERE source_id LIKE 'stale-%'`)
 	grant := manifestGrant(t, f, manifestRepo(t, f))
 	engine := pgdriver.NewPostgresRetrieveEngineRepository(f.DB).(access.DocumentRetriever)
 	for _, kind := range []types.RetrieverType{types.KeywordsRetrieverType, types.VectorRetrieverType} {

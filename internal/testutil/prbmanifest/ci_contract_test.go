@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -65,6 +66,22 @@ func TestPRBManifestCIContract(t *testing.T) {
 		"repository": {"portal_manifest_resource_postgres_test.go", "portal_manifest_differential_postgres_test.go"},
 		"postgres":   {"portal_manifest_parse_unix_test.go", "portal_manifest_test.go"},
 		"service":    {"portal_manifest_content_test.go"}, "router": {"portal_manifest_postgres_test.go"},
+	}
+	for suite, pkg := range map[string]string{"repository_extensions": "repository", "router_native": "router"} {
+		packages[suite], sources[suite] = packages[pkg], sources[pkg]
+	}
+	script, err := os.ReadFile(filepath.Join(root, "scripts/ci/prb_manifest_run.sh"))
+	require.NoError(t, err)
+	native, extensions, found := strings.Cut(string(script), "CREATE EXTENSION")
+	require.True(t, found)
+	require.NotContains(t, native, "SCHEMA paradedb")
+	for suite, phase := range map[string]string{"repository": native, "router_native": native, "repository_extensions": extensions, "router": extensions} {
+		binary, _, _ := strings.Cut(suite, "_")
+		match := regexp.MustCompile(`(?m)^ *run_suite ` + suite + " " + binary + ` '([^']+)'\r?$`).FindStringSubmatch(phase)
+		require.Len(t, match, 2, suite)
+		for _, test := range required[suite] {
+			require.Regexp(t, match[1], strings.SplitN(test, "/", 2)[0], suite)
+		}
 	}
 	require.Len(t, required, len(packages))
 	for suite, relative := range packages {
