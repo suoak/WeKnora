@@ -31,6 +31,10 @@ type userMCPTenantScopeRequest struct {
 	KnowledgeBases []userMCPKBRequest      `json:"knowledge_bases"`
 }
 type userMCPKeyRequest struct {
+	FullAccess       *bool    `json:"full_access"`
+	TenantID         *uint64  `json:"tenant_id"`
+	KnowledgeBaseIDs []string `json:"knowledge_base_ids"`
+	IdentityOnly     *bool    `json:"identity_only"`
 	// Ordinary creation keeps historical builtin defaults; preserve_capabilities
 	// persists an exact set (used by reconnect). Updates never add capabilities.
 	PersonalScopeMode    string                      `json:"personal_scope_mode"`
@@ -44,23 +48,30 @@ type userMCPKeyRequest struct {
 }
 
 type userMCPKeyPatchRequest struct {
-	Name         *string                      `json:"name"`
-	ClientType   *types.MCPClientType         `json:"client_type"`
-	Capabilities *[]string                    `json:"capabilities"`
-	ExpiresAt    *int64                       `json:"expires_at_unix"`
-	NeverExpires *bool                        `json:"never_expires"`
-	TenantScopes *[]userMCPTenantScopeRequest `json:"tenant_scopes"`
+	PersonalScopeMode *string                      `json:"personal_scope_mode"`
+	FullAccess        *bool                        `json:"full_access"`
+	TenantID          *uint64                      `json:"tenant_id"`
+	KnowledgeBaseIDs  []string                     `json:"knowledge_base_ids"`
+	IdentityOnly      *bool                        `json:"identity_only"`
+	Name              *string                      `json:"name"`
+	ClientType        *types.MCPClientType         `json:"client_type"`
+	Capabilities      *[]string                    `json:"capabilities"`
+	ExpiresAt         *int64                       `json:"expires_at_unix"`
+	NeverExpires      *bool                        `json:"never_expires"`
+	TenantScopes      *[]userMCPTenantScopeRequest `json:"tenant_scopes"`
 }
 
 type userMCPRotateRequest struct {
+	IdentityOnly *bool  `json:"identity_only"`
 	ExpiresAt    *int64 `json:"expires_at_unix"`
 	NeverExpires *bool  `json:"never_expires"`
 }
 
 type userMCPAPIResponse[T any] struct {
-	Success      bool   `json:"success"`
-	Data         T      `json:"data"`
-	MCPPublicURL string `json:"mcp_public_url"`
+	IdentityOnlySupported bool   `json:"identity_only_supported"`
+	Success               bool   `json:"success"`
+	Data                  T      `json:"data"`
+	MCPPublicURL          string `json:"mcp_public_url"`
 }
 
 type userMCPCreateAPIResponse struct {
@@ -71,6 +82,18 @@ type userMCPCreateAPIResponse struct {
 func (h *TenantHandler) userMCPKeyService() (interfaces.UserMCPAPIKeyService, bool) {
 	s, ok := h.apiKeyService.(interfaces.UserMCPAPIKeyService)
 	return s, ok
+}
+
+func personalIdentityKeyHTTPError(c *gin.Context, err error) bool {
+	if stderrors.Is(err, types.ErrPersonalIdentityUnsupported) {
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"code": "BUSINESS_DATA_UNSUPPORTED"})
+		return true
+	}
+	if stderrors.Is(err, types.ErrPersonalIdentityUnavailable) {
+		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"code": "INTERNAL_SERVER_ERROR"})
+		return true
+	}
+	return false
 }
 
 func (h *TenantHandler) validateUserMCPScopes(c *gin.Context, userID string, input []userMCPTenantScopeRequest) ([]types.APIKeyTenantScope, error) {
@@ -197,7 +220,11 @@ func (h *TenantHandler) mcpPublicURL() string {
 }
 
 func (h *TenantHandler) userMCPCollectionResponse(data []gin.H) userMCPAPIResponse[[]gin.H] {
-	return userMCPAPIResponse[[]gin.H]{Success: true, Data: data, MCPPublicURL: h.mcpPublicURL()}
+	support, ok := h.apiKeyService.(interface{ SupportsPersonalIdentityKeys() bool })
+	return userMCPAPIResponse[[]gin.H]{
+		Success: true, Data: data, MCPPublicURL: h.mcpPublicURL(),
+		IdentityOnlySupported: ok && support.SupportsPersonalIdentityKeys(),
+	}
 }
 
 func (h *TenantHandler) userMCPCreateResponse(k *types.TenantAPIKey, token string) userMCPCreateAPIResponse {
@@ -209,6 +236,10 @@ func (h *TenantHandler) userMCPCreateResponse(k *types.TenantAPIKey, token strin
 }
 
 func userMCPResponse(k *types.TenantAPIKey) gin.H {
+	capabilities, scopes := k.Capabilities, k.TenantScopes
+	if k.IdentityOnly {
+		capabilities, scopes = types.StringArray{}, []types.APIKeyTenantScope{}
+	}
 	status := "active"
 	if k.RevokedAt != nil {
 		status = "revoked"
@@ -216,12 +247,13 @@ func userMCPResponse(k *types.TenantAPIKey) gin.H {
 		status = "expired"
 	}
 	return gin.H{
-		"id": k.ID, "scope_type": k.ScopeType, "name": k.Name,
+		"identity_only": k.IdentityOnly,
+		"id":            k.ID, "scope_type": k.ScopeType, "name": k.Name,
 		"client_type": types.NormalizeMCPClientType(k.ClientType), "status": status,
-		"token_hint": k.TokenHint, "capabilities": k.Capabilities,
+		"token_hint": k.TokenHint, "capabilities": capabilities,
 		"secret_available":    k.APIKeyEncrypted && k.APIKey != "" && status == "active",
 		"personal_scope_mode": k.PersonalScopeMode,
-		"tenant_scopes":       k.TenantScopes, "last_used_at": k.LastUsedAt,
+		"tenant_scopes":       scopes, "last_used_at": k.LastUsedAt,
 		"expires_at": k.ExpiresAt, "revoked_at": k.RevokedAt,
 		"created_at": k.CreatedAt, "updated_at": k.UpdatedAt,
 	}
@@ -297,6 +329,9 @@ func (h *TenantHandler) ListUserMCPAPIKeys(c *gin.Context) {
 	}
 	rows, e := svc.ListUserMCPAPIKeys(c.Request.Context(), uid)
 	if e != nil {
+		if personalIdentityKeyHTTPError(c, e) {
+			return
+		}
 		c.Error(errors.NewInternalServerError(e.Error()))
 		return
 	}
@@ -320,6 +355,9 @@ func (h *TenantHandler) GetUserMCPAPIKey(c *gin.Context) {
 	}
 	row, e := svc.GetUserMCPAPIKey(c.Request.Context(), c.GetString(types.UserIDContextKey.String()), id)
 	if e != nil {
+		if personalIdentityKeyHTTPError(c, e) {
+			return
+		}
 		c.Error(errors.NewNotFoundError("MCP API key not found"))
 		return
 	}
@@ -356,6 +394,9 @@ func (h *TenantHandler) RevealUserMCPAPIKey(c *gin.Context) {
 		return
 	}
 	key, err := svc.GetUserMCPAPIKey(c.Request.Context(), uid, id)
+	if personalIdentityKeyHTTPError(c, err) {
+		return
+	}
 	if err != nil || key == nil || !key.IsUserMCP() || key.OwnerUserID == nil || *key.OwnerUserID != uid {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
@@ -373,7 +414,16 @@ func (h *TenantHandler) RevealUserMCPAPIKey(c *gin.Context) {
 		c.AbortWithStatus(http.StatusConflict)
 		return
 	}
-	h.auditUserMCPKey(c, types.AuditActionUserMCPKeyRevealed, uid, key, key.TenantScopes)
+	if len(key.TenantScopes) == 0 {
+		auditor, ok := svc.(interfaces.UserMCPAPIKeyAccessAuditor)
+		if !ok || auditor.CommitUserMCPKeyAccess(c.Request.Context(), uid, id,
+			key.KeyHash, types.AuditActionUserMCPKeyRevealed) != nil {
+			c.AbortWithStatus(http.StatusServiceUnavailable)
+			return
+		}
+	} else {
+		h.auditUserMCPKey(c, types.AuditActionUserMCPKeyRevealed, uid, key, key.TenantScopes)
+	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"token": key.APIKey}})
 }
 
@@ -388,7 +438,25 @@ func (h *TenantHandler) CreateUserMCPAPIKey(c *gin.Context) {
 		c.Error(e)
 		return
 	}
-	scopes, e := h.validateUserMCPScopes(c, uid, req.TenantScopes)
+	identityOnly := req.IdentityOnly != nil && *req.IdentityOnly
+	if !identityOnly && c.GetUint64(types.TenantIDContextKey.String()) == 0 &&
+		types.CallerFromContext(c.Request.Context()).TenantID == 0 {
+		c.AbortWithStatusJSON(http.StatusConflict, gin.H{"code": "TENANT_REQUIRED"})
+		return
+	}
+	var scopes []types.APIKeyTenantScope
+	var e error
+	if identityOnly {
+		if len(req.Capabilities) != 0 || len(req.TenantScopes) != 0 ||
+			(req.FullAccess != nil && *req.FullAccess) || req.TenantID != nil || len(req.KnowledgeBaseIDs) != 0 ||
+			(req.PersonalScopeMode != "" && req.PersonalScopeMode != "fixed") {
+			_ = c.Error(errors.NewValidationError("identity-only MCP key cannot carry knowledge authorization"))
+			return
+		}
+		scopes = []types.APIKeyTenantScope{}
+	} else {
+		scopes, e = h.validateUserMCPScopes(c, uid, req.TenantScopes)
+	}
 	if e != nil {
 		c.Error(e)
 		return
@@ -399,12 +467,16 @@ func (h *TenantHandler) CreateUserMCPAPIKey(c *gin.Context) {
 		return
 	}
 	result, e := h.apiKeyService.CreateAPIKey(c.Request.Context(), interfaces.TenantAPIKeyCreateRequest{
+		IdentityOnly:      identityOnly,
 		PersonalScopeMode: req.PersonalScopeMode, ScopeType: types.APIKeyScopeUserMCP,
 		OwnerUserID: uid, Name: req.Name, ClientType: req.ClientType,
 		Capabilities: req.Capabilities, PreserveCapabilities: req.PreserveCapabilities,
 		ExpiresAt: exp, TenantScopes: scopes,
 	})
 	if e != nil {
+		if personalIdentityKeyHTTPError(c, e) {
+			return
+		}
 		c.Error(errors.NewValidationError(e.Error()))
 		return
 	}
@@ -433,8 +505,22 @@ func (h *TenantHandler) UpdateUserMCPAPIKey(c *gin.Context) {
 		c.Error(errors.NewInternalServerError("MCP API key service unavailable"))
 		return
 	}
-	oldRows, _ := svc.ListUserMCPAPIKeys(c.Request.Context(), uid)
+	oldRows, e := svc.ListUserMCPAPIKeys(c.Request.Context(), uid)
+	if e != nil {
+		if !personalIdentityKeyHTTPError(c, e) {
+			_ = c.Error(errors.NewInternalServerError("MCP API key service unavailable"))
+		}
+		return
+	}
 	oldKey := findUserMCPKey(oldRows, id)
+	if oldKey == nil {
+		_ = c.Error(errors.NewNotFoundError("MCP API key not found"))
+		return
+	}
+	if req.IdentityOnly != nil && *req.IdentityOnly != oldKey.IdentityOnly {
+		_ = c.Error(errors.NewValidationError("credential issuance category is immutable"))
+		return
+	}
 	clientType := req.ClientType
 	capabilities := req.Capabilities
 	if oldKey != nil {
@@ -450,7 +536,17 @@ func (h *TenantHandler) UpdateUserMCPAPIKey(c *gin.Context) {
 		return
 	}
 
-	scopes, e := h.validateUserMCPScopes(c, uid, req.TenantScopes)
+	var scopes []types.APIKeyTenantScope
+	if oldKey.IdentityOnly {
+		if len(capabilities) != 0 || len(req.TenantScopes) != 0 ||
+			(req.FullAccess != nil && *req.FullAccess) || req.TenantID != nil || len(req.KnowledgeBaseIDs) != 0 {
+			_ = c.Error(errors.NewValidationError("identity-only MCP key cannot carry knowledge authorization"))
+			return
+		}
+		scopes = []types.APIKeyTenantScope{}
+	} else {
+		scopes, e = h.validateUserMCPScopes(c, uid, req.TenantScopes)
+	}
 	if e != nil {
 		c.Error(e)
 		return
@@ -461,10 +557,15 @@ func (h *TenantHandler) UpdateUserMCPAPIKey(c *gin.Context) {
 		return
 	}
 	row, e := svc.ReplaceUserMCPAPIKey(c.Request.Context(), uid, &types.TenantAPIKey{
+		IdentityOnly: oldKey.IdentityOnly,
+		KeyHash:      oldKey.KeyHash, UpdatedAt: oldKey.UpdatedAt,
 		ID: id, Name: strings.TrimSpace(req.Name), ClientType: clientType,
 		Capabilities: capabilities, ExpiresAt: exp, TenantScopes: scopes,
 	})
 	if e != nil {
+		if personalIdentityKeyHTTPError(c, e) {
+			return
+		}
 		if oldKey == nil || stderrors.Is(e, apprepo.ErrTenantAPIKeyNotFound) {
 			_ = c.Error(errors.NewNotFoundError("MCP API key not found"))
 		} else {
@@ -512,14 +613,28 @@ func (h *TenantHandler) PatchUserMCPAPIKey(c *gin.Context) {
 		return
 	}
 	oldKey, e := svc.GetUserMCPAPIKey(c.Request.Context(), uid, id)
+	if personalIdentityKeyHTTPError(c, e) {
+		return
+	}
 	if e != nil || oldKey == nil || oldKey.RevokedAt != nil {
 		c.Error(errors.NewNotFoundError("MCP API key not found"))
 		return
 	}
+	if req.IdentityOnly != nil && *req.IdentityOnly != oldKey.IdentityOnly {
+		_ = c.Error(errors.NewValidationError("credential issuance category is immutable"))
+		return
+	}
 	updated := &types.TenantAPIKey{
+		IdentityOnly: oldKey.IdentityOnly,
+		KeyHash:      oldKey.KeyHash, UpdatedAt: oldKey.UpdatedAt,
 		ID: id, Name: oldKey.Name, ClientType: oldKey.ClientType,
 		Capabilities: append(types.StringArray(nil), oldKey.Capabilities...),
 		ExpiresAt:    oldKey.ExpiresAt, TenantScopes: oldKey.TenantScopes,
+	}
+	if req.PersonalScopeMode != nil || (oldKey.IdentityOnly &&
+		((req.FullAccess != nil && *req.FullAccess) || req.TenantID != nil || len(req.KnowledgeBaseIDs) != 0)) {
+		_ = c.Error(errors.NewValidationError("credential issuance category or authorization is immutable"))
+		return
 	}
 	if req.Name != nil {
 		updated.Name = strings.TrimSpace(*req.Name)
@@ -535,7 +650,15 @@ func (h *TenantHandler) PatchUserMCPAPIKey(c *gin.Context) {
 		updated.Capabilities = append(types.StringArray(nil), (*req.Capabilities)...)
 	}
 	if req.TenantScopes != nil {
-		updated.TenantScopes, e = h.validateUserMCPScopes(c, uid, *req.TenantScopes)
+		if oldKey.IdentityOnly {
+			if len(*req.TenantScopes) != 0 {
+				_ = c.Error(errors.NewValidationError("identity-only MCP key cannot carry knowledge authorization"))
+				return
+			}
+			updated.TenantScopes = []types.APIKeyTenantScope{}
+		} else {
+			updated.TenantScopes, e = h.validateUserMCPScopes(c, uid, *req.TenantScopes)
+		}
 		if e != nil {
 			c.Error(e)
 			return
@@ -550,6 +673,9 @@ func (h *TenantHandler) PatchUserMCPAPIKey(c *gin.Context) {
 	}
 	row, e := svc.ReplaceUserMCPAPIKey(c.Request.Context(), uid, updated)
 	if e != nil {
+		if personalIdentityKeyHTTPError(c, e) {
+			return
+		}
 		c.Error(errors.NewValidationError(e.Error()))
 		return
 	}
@@ -579,6 +705,9 @@ func (h *TenantHandler) RevokeUserMCPAPIKey(c *gin.Context) {
 	rows, _ := svc.ListUserMCPAPIKeys(c.Request.Context(), uid)
 	key := findUserMCPKey(rows, id)
 	if e = svc.RevokeUserMCPAPIKey(c.Request.Context(), uid, id); e != nil {
+		if personalIdentityKeyHTTPError(c, e) {
+			return
+		}
 		c.Error(errors.NewNotFoundError("MCP API key not found"))
 		return
 	}
@@ -611,10 +740,14 @@ func (h *TenantHandler) RotateUserMCPAPIKey(c *gin.Context) {
 		return
 	}
 	result, e := svc.RotateUserMCPAPIKey(c.Request.Context(), uid, id, interfaces.UserMCPAPIKeyRotateRequest{
+		IdentityOnly:    req.IdentityOnly,
 		ExpirySpecified: expirySpecified,
 		ExpiresAt:       exp,
 	})
 	if e != nil {
+		if personalIdentityKeyHTTPError(c, e) {
+			return
+		}
 		if stderrors.Is(e, apprepo.ErrTenantAPIKeyNotFound) {
 			c.Error(errors.NewNotFoundError("MCP API key not found or changed concurrently"))
 		} else {

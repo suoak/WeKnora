@@ -224,15 +224,14 @@ func TestUserMCPTenantlessPreferredMembershipCreatesAndOwnsKey(t *testing.T) {
 	require.NotNil(t, revokedAt)
 }
 
-func TestUserMCPTenantlessWithoutMembershipReturnsTenantRequired(t *testing.T) {
+func TestUserMCPTenantlessManagementWithoutMembership(t *testing.T) {
 	h := newUserMCPHTTPFixture(t)
 	h.insertTenantlessUser(`{}`, true)
 	token := h.token(tenantlessUserID)
 
 	for _, path := range []string{"/api/v1/mcp-api-keys", "/api/v1/mcp-api-keys/scope-options"} {
 		w := h.request(http.MethodGet, path, token, nil)
-		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
-		require.Contains(t, w.Body.String(), `"TENANT_REQUIRED"`)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	}
 	w := h.request(http.MethodPost, "/api/v1/mcp-api-keys", token, h.createBody(1))
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
@@ -240,6 +239,22 @@ func TestUserMCPTenantlessWithoutMembershipReturnsTenantRequired(t *testing.T) {
 	var count int64
 	require.NoError(t, h.db.Model(&types.TenantAPIKey{}).Where("owner_user_id=?", tenantlessUserID).Count(&count).Error)
 	require.Zero(t, count, "no key is created without an active membership")
+}
+
+func TestPersonalIdentityKeyLiteHTTPRejectsIssuance(t *testing.T) {
+	h := newUserMCPHTTPFixture(t)
+	h.insertTenantlessUser(`{}`, true)
+	token := h.token(tenantlessUserID)
+	w := h.request(http.MethodPost, "/api/v1/mcp-api-keys", token, map[string]any{
+		"identity_only": true, "name": "business identity", "client_type": "generic",
+		"capabilities": []string{}, "tenant_scopes": []any{}, "never_expires": true,
+	})
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.Contains(t, w.Body.String(), "BUSINESS_DATA_UNSUPPORTED")
+	require.False(t, h.db.Migrator().HasColumn(&types.TenantAPIKey{}, "identity_only"))
+	var count int64
+	require.NoError(t, h.db.Model(&types.TenantAPIKey{}).Where("owner_user_id=?", tenantlessUserID).Count(&count).Error)
+	require.Zero(t, count)
 }
 
 func TestUserMCPExistingHomeActiveMembershipStillCreates(t *testing.T) {
@@ -303,8 +318,7 @@ func TestUserMCPTenantlessOnlyDeletedTenantMembershipReturnsTenantRequired(t *te
 	token := h.token(tenantlessUserID)
 
 	w := h.request(http.MethodGet, "/api/v1/mcp-api-keys/scope-options", token, nil)
-	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
-	require.Contains(t, w.Body.String(), `"TENANT_REQUIRED"`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	w = h.request(http.MethodPost, "/api/v1/mcp-api-keys", token, h.createBody(1))
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 }
