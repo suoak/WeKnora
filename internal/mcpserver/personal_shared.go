@@ -148,6 +148,10 @@ func (s *PersonalServer) sharedBusinessCall(w http.ResponseWriter, r *http.Reque
 	body []byte, provider businessdata.PersonalIdentityProvider, bearer string,
 ) {
 	if s.business == nil || !s.business.Enabled() {
+		if p.invalid || p.callInvalid || p.family == personalNeutralFamily {
+			sharedRPCError(w, p.id, "INVALID_ARGUMENTS")
+			return
+		}
 		sharedRPCError(w, p.id, "BUSINESS_DATA_DISABLED")
 		return
 	}
@@ -216,6 +220,11 @@ func (s *PersonalServer) sharedBusinessCall(w http.ResponseWriter, r *http.Reque
 	if result == nil || len(result.RPCBytes) == 0 || len(result.RPCBytes) > businessdata.MaxRPCBytes ||
 		!json.Valid(result.RPCBytes) {
 		sharedRPCError(w, p.id, "OUTPUT_ENCODING_ERROR")
+		if result != nil && result.QueryID != "" {
+			if s.business.RecordDelivery(r.Context(), result.QueryID, false) != nil {
+				logger.Warnf(context.Background(), "business MCP delivery audit unavailable")
+			}
+		}
 		return
 	}
 	// Frozen, fully budgeted bytes are written once, without SDK re-wrapping.
@@ -234,7 +243,7 @@ func (s *PersonalServer) sharedTools(w http.ResponseWriter, r *http.Request, p p
 		return
 	}
 	tools := []json.RawMessage{}
-	if s.KnowledgeEnabled() && knowledge != nil {
+	if s.KnowledgeEnabled() && knowledge != nil && s.knowledgeOriginAllowed(r) {
 		capture := &personalDiscoveryCapture{header: make(http.Header)}
 		copyRequest := r.Clone(r.Context())
 		copyRequest.Header.Set("Accept", "application/json")

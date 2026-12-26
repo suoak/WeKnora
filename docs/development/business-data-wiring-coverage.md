@@ -48,7 +48,10 @@ and MCP usage `51875929581` succeeded. PG17 run `51875929571` succeeded, includi
 ordinary/race required-test checks and the application assembly Linux vet/race job with no-skip checks.
 These results supersede the local native compilation limitation for this W3b head only.
 They do not execute the local W3c additions or constitute real business acceptance.
-App `51875929526` and Portal `51875929569` were still running at last observation.
+Home subsequently verified all checks terminal and found the Go Lint run summary misleading:
+job `160384892897` failed three comment/staticcheck findings despite a success run summary.
+The exact W3b-only correction is `0731dc3ddefb617b49897efa538f0c3e52341f24`, parent ca9f6aff;
+its new-head CI is pending. App and Portal succeeded. PR678 is not yet declared green.
 
 ## Confirmed remaining dictionary persistence gap
 

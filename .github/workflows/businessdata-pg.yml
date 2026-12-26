@@ -18,6 +18,8 @@ on:
       - config/config.yaml
       - internal/mcpserver/personal*
       - internal/router/routes_personal_mcp.go
+      - internal/router/router.go
+      - internal/router/personal_next_postgres_test.go
       - internal/router/personal_shared_identity_test.go
       - internal/application/service/personal_request_identity*
       - .github/workflows/businessdata-pg.yml
@@ -87,6 +89,8 @@ jobs:
               },
               "personal": {
                   "TestPersonalSharedFamilyDiscoveryCombinations",
+                  "TestPersonalSharedDiscoveryOriginFamilyIsolation",
+                  "TestPersonalSharedEncodingFailureRecordsDelivery",
                   "TestPersonalSharedBusinessFrozenRPCAndDenials",
                   "TestPersonalSharedPreflightHasNoIdentityOrWildcard",
                   "TestPersonalSharedPureIdentityCannotUseKnowledge",

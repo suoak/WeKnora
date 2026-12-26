@@ -124,9 +124,12 @@ func scanPersonalParams(d *json.Decoder, body []byte, p *personalPacket, nodes *
 		p.paramKeys = append(p.paramKeys, name)
 		switch name {
 		case "name":
-			if d.Decode(&p.tool) != nil || len(p.tool) > 128 {
+			value, err := d.Token()
+			tool, ok := value.(string)
+			if err != nil || !ok || len(tool) > 128 {
 				return errors.New("invalid routing envelope")
 			}
+			p.tool = tool
 		case "arguments":
 			p.arguments, err = personalRawValue(d, body, nodes)
 			if err != nil {

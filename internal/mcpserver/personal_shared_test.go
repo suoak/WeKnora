@@ -38,8 +38,10 @@ func (p *sharedIdentityStub) ResolvePersonalIdentity(
 }
 
 type sharedBusinessStub struct {
-	mu     sync.Mutex
-	inputs []businessdata.ServiceCallInput
+	mu         sync.Mutex
+	inputs     []businessdata.ServiceCallInput
+	corrupt    bool
+	deliveries []bool
 }
 
 func (*sharedBusinessStub) Enabled() bool { return true }
@@ -57,6 +59,7 @@ func (b *sharedBusinessStub) Call(_ context.Context, _ businessdata.PersonalIden
 ) (*businessdata.ServiceCallResult, error) {
 	b.mu.Lock()
 	b.inputs = append(b.inputs, in)
+	corrupt := b.corrupt
 	b.mu.Unlock()
 	const queryID = "11111111-2222-3333-4444-555555555555"
 	if in.EntryPoint == businessdata.EntryPointIsolated || in.OpaqueBearer != "business" {
@@ -70,9 +73,115 @@ func (b *sharedBusinessStub) Call(_ context.Context, _ businessdata.PersonalIden
 			QueryID: queryID, Status: "succeeded", SchemaVersion: 1,
 			Tables: []businessdata.TableActionPayload{},
 		})
+	if corrupt {
+		raw = []byte("invalid packet")
+	}
 	return &businessdata.ServiceCallResult{QueryID: queryID, Status: "succeeded", RPCBytes: raw}, err
 }
-func (*sharedBusinessStub) RecordDelivery(context.Context, string, bool) error { return nil }
+
+func (b *sharedBusinessStub) RecordDelivery(_ context.Context, _ string, accepted bool) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.deliveries = append(b.deliveries, accepted)
+	return nil
+}
+
+type originBusinessStub struct{ *sharedBusinessStub }
+
+func (*originBusinessStub) VisibleTools(_ context.Context, _ businessdata.PersonalIdentityProvider,
+	bearer string, _ businessdata.EntryPoint, origins []string,
+) ([]businessdata.ToolName, error) {
+	if bearer != "business" || !businessdata.BusinessOriginAllowed(origins,
+		[]string{"https://business.example", "https://both.example"}) {
+		return nil, nil
+	}
+	return businessdata.BusinessToolNames(), nil
+}
+
+func TestPersonalSharedDiscoveryOriginFamilyIsolation(t *testing.T) {
+	const canary = "private-knowledge-schema-title-content"
+	for _, family := range []struct {
+		name                string
+		knowledge, business bool
+	}{
+		{"knowledge_only", true, false},
+		{"business_only", false, true},
+		{"both", true, true},
+		{"off", false, false},
+	} {
+		for _, origin := range []struct {
+			name, host          string
+			values              []string
+			knowledge, business bool
+		}{
+			{"native", "service.example", nil, true, true},
+			{"both", "both.example", []string{"https://both.example"}, true, true},
+			{"knowledge_only", "service.example", []string{"https://service.example"}, true, false},
+			{"business_only", "service.example", []string{"https://business.example"}, false, true},
+			{"neither", "service.example", []string{"https://other.example"}, false, false},
+			{"invalid", "service.example", []string{"null"}, false, false},
+			{"duplicate", "service.example", []string{"https://both.example", "https://both.example"}, false, false},
+		} {
+			t.Run(family.name+"/"+origin.name, func(t *testing.T) {
+				s := ConfigurePersonalFamilies(NewPersonalServer(family.knowledge, &service.PortalMCPKnowledge{}),
+					&config.Config{PersonalMCP: &config.PersonalMCPConfig{Enabled: true}}, nil, true)
+				if family.business {
+					s.business = &originBusinessStub{&sharedBusinessStub{}}
+				}
+				s.businessOrigins = []string{"https://business.example", "https://both.example"}
+				knowledge := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Header.Get("Authorization") != "Bearer knowledge" {
+						w.WriteHeader(http.StatusForbidden)
+						return
+					}
+					_, _ = io.WriteString(w, `{"result":{"tools":[{"name":"read_document","title":"`+
+						canary+`","inputSchema":{"type":"object"}}],"content":"`+canary+`"}}`)
+				})
+				for _, path := range []string{personalPath, isolatedPersonalPath} {
+					for _, bearer := range []string{"knowledge", "business"} {
+						for _, call := range []bool{false, true} {
+							body := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+							if call {
+								body = `{"jsonrpc":"2.0","id":1,"method":"tools/call",` +
+									`"params":{"name":"read_document","arguments":{}}}`
+							}
+							r := httptest.NewRequest(http.MethodPost, "https://"+origin.host+path, strings.NewReader(body))
+							r.Header.Set("Authorization", "Bearer "+bearer)
+							r.Header.Set("Content-Type", "application/json")
+							for _, value := range origin.values {
+								r.Header.Add("Origin", value)
+							}
+							w := httptest.NewRecorder()
+							s.ServeShared(w, r, &sharedIdentityStub{}, knowledge)
+							validOrigin := origin.name != "invalid" && origin.name != "duplicate"
+							knowAllowed := origin.knowledge || (path == personalPath && validOrigin)
+							wantKnowledge := family.knowledge && bearer == "knowledge" && knowAllowed
+							require.Equal(t, wantKnowledge, strings.Contains(w.Body.String(), canary),
+								"path=%s bearer=%s call=%v", path, bearer, call)
+							if !call {
+								wantBusiness := family.business && bearer == "business" && origin.business
+								require.Equal(t, wantBusiness, strings.Contains(w.Body.String(), "query_business_data"))
+							}
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestPersonalSharedEncodingFailureRecordsDelivery(t *testing.T) {
+	server, _, business, _ := sharedHTTPFixture(t, false, true)
+	business.mu.Lock()
+	business.corrupt = true
+	business.mu.Unlock()
+	_, raw, _ := sharedPost(t, server.URL+personalPath, "business",
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_data_tables","arguments":{}}}`)
+	require.Contains(t, string(raw), "OUTPUT_ENCODING_ERROR")
+	business.mu.Lock()
+	defer business.mu.Unlock()
+	require.Equal(t, []bool{false}, business.deliveries)
+}
 
 func sharedHTTPFixture(
 	t *testing.T, knowledgeEnabled, businessEnabled bool,
@@ -160,6 +269,13 @@ func TestPersonalSharedFamilyDiscoveryCombinations(t *testing.T) {
 			}
 			status, _, _ := sharedPost(t, server.URL+personalPath, "", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 			require.Equal(t, http.StatusUnauthorized, status)
+			for _, body := range []string{
+				`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":null}}`,
+				`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"unknown"}}`,
+			} {
+				_, raw, _ := sharedPost(t, server.URL+personalPath, "business", body)
+				require.Contains(t, string(raw), "INVALID_ARGUMENTS")
+			}
 		})
 	}
 }

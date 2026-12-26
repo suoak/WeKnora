@@ -41,6 +41,10 @@ func TestPersonalRoutingKeepsLargeContentAndBusinessSeparate(t *testing.T) {
 		},
 		{`{"jsonrpc":"2.0","method":"tools/call","method":"ping","id":7}`, personalNeutralFamily, true},
 		{`[]`, personalNeutralFamily, true},
+		{
+			`{"jsonrpc":"2.0","method":"tools/call","params":{"name":null},"id":7}`,
+			personalNeutralFamily, true,
+		},
 	} {
 		p := classifyPersonalPacket([]byte(tc.body))
 		if p.family != tc.family || p.invalid != tc.invalid {

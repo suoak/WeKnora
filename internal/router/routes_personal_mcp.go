@@ -36,7 +36,7 @@ func RegisterPersonalMCPRoutes(r *gin.Engine, srv *mcpserver.PersonalServer, ten
 					authenticate(knowledgeContext)
 				}, func(knowledgeContext *gin.Context) {
 					handler := srv.Handler()
-					if knowledgeContext.Request.URL.Path == "/internal/mcp/isolated/personal" {
+					if knowledgeContext.Request.URL.EscapedPath() == "/internal/mcp/isolated/personal" {
 						handler = srv.IsolatedHandler()
 					}
 					handler.ServeHTTP(knowledgeContext.Writer, knowledgeContext.Request)
