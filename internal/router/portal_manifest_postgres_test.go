@@ -5,6 +5,8 @@ package router
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -22,7 +24,9 @@ import (
 	"github.com/Tencent/WeKnora/internal/mcpserver"
 	fixture "github.com/Tencent/WeKnora/internal/testutil/prbmanifest"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 )
 
@@ -139,6 +143,7 @@ func runManifestHTTP(t *testing.T, indexed bool) {
 		require.NotEmpty(t, reply.Result.Content)
 		return reply
 	}
+	checkManifestCredentialBoundary(t, f, keyRepo, client, server.URL, doc)
 	catalog := check("list_knowledge_bases", map[string]any{}, false)
 	require.Contains(t, catalog.Result.Content[0].Text, `"bulk"`)
 	require.Contains(t, catalog.Result.Content[0].Text, `"small"`)
@@ -257,4 +262,82 @@ func runManifestHTTP(t *testing.T, indexed bool) {
 	for _, part := range reply.Result.Content {
 		require.NotContains(t, part.Text, "HTTP_BODY_")
 	}
+}
+
+// Exercise the same published document with two valid credentials owned by
+// Alice. Keep the original key untouched for the remaining race and fence tests.
+func checkManifestCredentialBoundary(t *testing.T, f *fixture.PostgresFixture, repo interfaces.TenantAPIKeyRepository, client *http.Client, url, doc string) {
+	t.Helper()
+	hash := func(token string) string {
+		sum := sha256.Sum256([]byte(token))
+		return hex.EncodeToString(sum[:])
+	}
+	identity, ordinary, next := f.Token+"_identity", f.Token+"_ordinary", f.Token+"_rotated"
+	f.Exec(t, `INSERT INTO tenant_api_keys(id,owner_user_id,key_hash,identity_only,personal_scope_mode,capabilities)
+ VALUES(2,'alice',?,true,'fixed','[]')`, hash(identity))
+	f.Exec(t, `INSERT INTO tenant_api_keys(id,owner_user_id,key_hash) VALUES(3,'alice',?)`, hash(ordinary))
+	f.Exec(t, "INSERT INTO api_key_tenant_scopes(api_key_id,tenant_id) VALUES(3,1)")
+	ctx := t.Context()
+	keys := service.NewTenantAPIKeyService(repo)
+	k, err := keys.AuthenticateAPIKey(ctx, identity)
+	require.NoError(t, err)
+	require.NoError(t, k.ValidatePersonalIdentityKey())
+	for _, q := range []string{
+		`UPDATE tenant_api_keys SET capabilities='["retrieve"]' WHERE id=2`,
+		`UPDATE tenant_api_keys SET tenant_id=1 WHERE id=2`,
+		`UPDATE tenant_api_keys SET personal_scope_mode='dynamic_all' WHERE id=2`,
+	} {
+		var pgErr *pgconn.PgError
+		require.ErrorAs(t, f.DB.WithContext(ctx).Exec(q).Error, &pgErr)
+		require.Equal(t, "23514", pgErr.Code)
+		require.Equal(t, "chk_tenant_api_keys_identity_only", pgErr.ConstraintName)
+	}
+	raw, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "read_document", "arguments": map[string]any{"knowledge_id": doc, "offset": 0, "limit": 1}}})
+	require.NoError(t, err)
+	read := func(token, tenant string, want int) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url+"/api/v1/mcp/personal", bytes.NewReader(raw))
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+token)
+		if tenant != "" {
+			req.Header.Set("X-Tenant-ID", tenant)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
+		resp, err := client.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		require.NoError(t, err)
+		require.Equal(t, want, resp.StatusCode)
+		if want != http.StatusOK {
+			require.False(t, bytes.Contains(data, []byte("HTTP_BODY_")))
+			return
+		}
+		var reply prbHTTPReply
+		require.NoError(t, json.Unmarshal(data, &reply))
+		require.Empty(t, reply.Error)
+		require.False(t, reply.Result.IsError)
+		require.NotEmpty(t, reply.Result.Content)
+		require.Contains(t, reply.Result.Content[0].Text, "HTTP_BODY_1")
+	}
+	for _, tenant := range []string{"", "1", "99"} {
+		read(identity, tenant, http.StatusUnauthorized)
+	}
+	read(ordinary, "1", http.StatusOK)
+	read(ordinary, "", http.StatusOK)
+	// The publication belongs to 99, but Alice cannot assume its caller identity.
+	read(ordinary, "99", http.StatusForbidden)
+	f.Exec(t, "UPDATE tenant_members SET deleted_at=now() WHERE user_id='alice' AND tenant_id=1")
+	read(ordinary, "", http.StatusForbidden)
+	read(ordinary, "1", http.StatusForbidden)
+	f.Exec(t, "UPDATE tenant_members SET deleted_at=NULL WHERE user_id='alice' AND tenant_id=1")
+	mutations := repo.(interfaces.UserMCPAPIKeyRepository)
+	rotated, err := mutations.RotateUserMCPAPIKey(ctx, "alice", 3, hash(ordinary), hash(next), "synthetic", nil)
+	require.NoError(t, err)
+	require.False(t, rotated.IdentityOnly)
+	read(ordinary, "1", http.StatusUnauthorized)
+	read(next, "1", http.StatusOK)
+	require.NoError(t, mutations.RevokeUserMCPAPIKey(ctx, "alice", 3))
+	read(next, "1", http.StatusUnauthorized)
 }

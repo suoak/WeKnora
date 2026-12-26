@@ -1,8 +1,27 @@
 -- Synthetic fixture DDL only. Never used by application startup or migrations.
 CREATE TABLE tenants(id bigint PRIMARY KEY,name text,status text DEFAULT 'active',business text DEFAULT 'synthetic',created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),deleted_at timestamptz);
 CREATE TABLE users(id text PRIMARY KEY,username text,email text,password_hash text DEFAULT 'synthetic',tenant_id bigint,is_active boolean DEFAULT true,is_system_admin boolean DEFAULT false,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),deleted_at timestamptz);
-CREATE TABLE tenant_members(id bigserial PRIMARY KEY,user_id text,tenant_id bigint,role text DEFAULT 'viewer',status text DEFAULT 'active',created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),deleted_at timestamptz);
-CREATE TABLE tenant_api_keys(id bigint PRIMARY KEY,tenant_id bigint,owner_user_id text,scope_type text DEFAULT 'user_mcp',personal_scope_mode text DEFAULT 'dynamic_all',name text DEFAULT 'synthetic',key_hash text,knowledge_base_ids jsonb DEFAULT '[]',api_key text DEFAULT '',capabilities jsonb DEFAULT '["retrieve","enterprise_retrieve"]',full_access boolean DEFAULT false,revoked_at timestamptz,expires_at timestamptz,last_used_at timestamptz,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
+CREATE TABLE tenant_members(id bigserial PRIMARY KEY,user_id text,tenant_id bigint,role text DEFAULT 'viewer',joined_at timestamptz DEFAULT now(),status text DEFAULT 'active',created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),deleted_at timestamptz);
+CREATE TABLE tenant_api_keys(id bigint PRIMARY KEY,tenant_id bigint,owner_user_id text,scope_type text DEFAULT 'user_mcp',personal_scope_mode text DEFAULT 'dynamic_all',name text DEFAULT 'synthetic',key_hash text,token_hint varchar(16) NOT NULL DEFAULT '',knowledge_base_ids jsonb DEFAULT '[]',api_key text DEFAULT '',capabilities jsonb DEFAULT '["retrieve","enterprise_retrieve"]',full_access boolean DEFAULT false,revoked_at timestamptz,expires_at timestamptz,last_used_at timestamptz,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
+-- Mirror the credential category and check from 003075.
+ALTER TABLE tenant_api_keys
+    ADD COLUMN IF NOT EXISTS identity_only BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE tenant_api_keys
+    DROP CONSTRAINT IF EXISTS chk_tenant_api_keys_identity_only;
+
+ALTER TABLE tenant_api_keys
+    ADD CONSTRAINT chk_tenant_api_keys_identity_only CHECK (
+        identity_only = false OR (
+            scope_type = 'user_mcp'
+            AND owner_user_id IS NOT NULL
+            AND tenant_id IS NULL
+            AND full_access = false
+            AND personal_scope_mode = 'fixed'
+            AND capabilities = '[]'::jsonb
+            AND knowledge_base_ids = '[]'::jsonb
+        )
+    );
 CREATE TABLE api_key_tenant_scopes(id bigserial PRIMARY KEY,api_key_id bigint,tenant_id bigint,kb_scope_mode text DEFAULT 'all');
 CREATE TABLE api_key_kb_scopes(id bigserial PRIMARY KEY,api_key_id bigint,tenant_id bigint,api_key_tenant_scope_id bigint,knowledge_base_id text,source_type text,kb_share_id text);
 CREATE TABLE knowledge_bases(id text PRIMARY KEY,tenant_id bigint,name text,type text DEFAULT 'document',description text DEFAULT '',embedding_model_id text DEFAULT 'synthetic',summary_model_id text DEFAULT 'synthetic',indexing_strategy jsonb,is_temporary boolean DEFAULT false,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),deleted_at timestamptz);
