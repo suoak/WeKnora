@@ -42,7 +42,7 @@ type BusinessDataIdentityProvider struct {
 	// never on a rejection.
 	Usage interfaces.TenantAPIKeyUsageRecorder
 	// IdentityOnlyFunc optionally resolves the immutable identity_only
-	// category for a validated key. When nil IdentityOnly defaults to false.
+	// category for a validated key. When nil it uses the persisted key category.
 	// A returned error fails closed as CoordinatorUnavailable without
 	// recording usage.
 	IdentityOnlyFunc func(ctx context.Context, key *types.TenantAPIKey) (bool, error)
@@ -112,7 +112,10 @@ func (p *BusinessDataIdentityProvider) ResolvePersonalIdentity(
 	if user == nil || user.ID != ownerID || !user.IsActive || user.DeletedAt.Valid {
 		return nil, identityUnauthenticated()
 	}
-	identityOnly := false
+	identityOnly := key.IdentityOnly
+	if identityOnly && key.ValidatePersonalIdentityKey() != nil {
+		return nil, identityUnauthenticated()
+	}
 	if p.IdentityOnlyFunc != nil {
 		identityOnly, err = p.IdentityOnlyFunc(ctx, key)
 		if err != nil {

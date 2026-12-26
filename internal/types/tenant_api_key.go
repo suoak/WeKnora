@@ -16,6 +16,9 @@ import (
 // choose a target workspace per request. KeyHash is used for authentication
 // lookup; APIKey is stored encrypted when SYSTEM_AES_KEY is set.
 type TenantAPIKey struct {
+	// IdentityOnly is an immutable PostgreSQL-issued Personal identity category.
+	// Versioned SQL owns the column; Lite must never auto-migrate it.
+	IdentityOnly      bool            `json:"identity_only" gorm:"column:identity_only;-:migration"`
 	PersonalScopeMode string          `json:"personal_scope_mode" gorm:"type:varchar(16);not null;default:fixed"`
 	ID                uint64          `json:"id" gorm:"primaryKey;autoIncrement"`
 	TenantID          *uint64         `json:"tenant_id,omitempty" gorm:"index"`
@@ -364,6 +367,18 @@ func WithPersonalMCPBuiltinCapabilities(in StringArray) StringArray {
 }
 
 func (k *TenantAPIKey) BeforeSave(tx *gorm.DB) error {
+	if k.IdentityOnly {
+		if tx.Dialector.Name() != "postgres" {
+			return ErrPersonalIdentityUnsupported
+		}
+		if err := k.ValidatePersonalIdentityKey(); err != nil {
+			return err
+		}
+	} else {
+		// Ordinary writes also work before the additive PG migration. No new
+		// column is selected for INSERT/UPDATE on the historical/Lite path.
+		tx.Statement.Omits = append(tx.Statement.Omits, "identity_only")
+	}
 	if key := utils.GetAESKey(); key != nil && k.APIKey != "" {
 		encrypted, err := utils.EncryptAESGCM(k.APIKey, key)
 		if err != nil {

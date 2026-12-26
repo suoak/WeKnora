@@ -16,11 +16,30 @@ import (
 )
 
 type fakeTenantAPIKeyRepo struct {
+	auditErr            error
+	accessAudits        int
 	mu                  sync.Mutex
 	lastUsedUpdated     chan struct{}
 	byHash              map[string]*types.TenantAPIKey
 	nextID              uint64
 	lastUsedUpdateCount int
+}
+
+func (r *fakeTenantAPIKeyRepo) CommitUserMCPKeyAccess(_ context.Context, userID string,
+	id uint64, expectedHash string, action types.AuditAction,
+) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.auditErr != nil {
+		return r.auditErr
+	}
+	key := r.byHash[expectedHash]
+	if key == nil || key.ID != id || key.OwnerUserID == nil || *key.OwnerUserID != userID ||
+		(action != types.AuditActionUserMCPKeyRead && action != types.AuditActionUserMCPKeyRevealed) {
+		return apprepo.ErrTenantAPIKeyNotFound
+	}
+	r.accessAudits++
+	return nil
 }
 
 func TestTenantAPIKeyServiceCreateAPIKeyUsesSKPrefix(t *testing.T) {

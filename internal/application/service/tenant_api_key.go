@@ -32,10 +32,35 @@ func NewTenantAPIKeyService(repo interfaces.TenantAPIKeyRepository) interfaces.T
 	return &tenantAPIKeyService{repo: repo}
 }
 
+// SupportsPersonalIdentityKeys exposes only the PostgreSQL issuance capability.
+func (s *tenantAPIKeyService) SupportsPersonalIdentityKeys() bool {
+	support, ok := s.repo.(interface{ SupportsPersonalIdentityKeys() bool })
+	return ok && support.SupportsPersonalIdentityKeys()
+}
+
 func (s *tenantAPIKeyService) CreateAPIKey(
 	ctx context.Context, req interfaces.TenantAPIKeyCreateRequest,
 ) (*interfaces.TenantAPIKeyCreateResult, error) {
 	scopeType := types.NormalizeAPIKeyScopeType(req.ScopeType)
+	if req.IdentityOnly {
+		principal, ok := types.PrincipalFromContext(ctx)
+		_, machine := types.TenantAPIKeyScopeFromContext(ctx)
+		support, supported := s.repo.(interface{ SupportsPersonalIdentityKeys() bool })
+		if !supported || !support.SupportsPersonalIdentityKeys() {
+			return nil, types.ErrPersonalIdentityUnsupported
+		}
+		if !ok || machine || principal.Type != types.PrincipalWebUser || principal.ID != req.OwnerUserID {
+			return nil, errors.New("identity-only MCP keys require an owner session")
+		}
+		if scopeType != types.APIKeyScopeUserMCP || req.TenantID != 0 || req.FullAccess ||
+			len(req.Capabilities) != 0 || len(req.KnowledgeBaseIDs) != 0 || len(req.TenantScopes) != 0 ||
+			(req.PersonalScopeMode != "" && req.PersonalScopeMode != "fixed") {
+			return nil, errors.New("identity-only MCP key cannot carry knowledge authorization")
+		}
+		if req.ExpiresAt != nil && !req.ExpiresAt.After(time.Now().UTC()) {
+			return nil, errors.New("expires_at must be in the future")
+		}
+	}
 	mode := req.PersonalScopeMode
 	if mode == "" {
 		mode = "fixed"
@@ -60,7 +85,8 @@ func (s *tenantAPIKeyService) CreateAPIKey(
 	if scopeType == types.APIKeyScopePlatform && req.FullAccess {
 		return nil, errors.New("platform API keys require explicit capabilities")
 	}
-	if scopeType == types.APIKeyScopeUserMCP && (strings.TrimSpace(req.OwnerUserID) == "" || len(req.TenantScopes) == 0) {
+	if scopeType == types.APIKeyScopeUserMCP && (strings.TrimSpace(req.OwnerUserID) == "" ||
+		(!req.IdentityOnly && len(req.TenantScopes) == 0)) {
 		return nil, errors.New("user_mcp keys require owner and tenant scopes")
 	}
 	capabilities := types.NormalizeAPIKeyCapabilities(types.StringArray(req.Capabilities))
@@ -72,7 +98,7 @@ func (s *tenantAPIKeyService) CreateAPIKey(
 			}
 		}
 	}
-	if scopeType == types.APIKeyScopeUserMCP {
+	if scopeType == types.APIKeyScopeUserMCP && !req.IdentityOnly {
 		// Personal capabilities are fixed below HTTP so every client gets the
 		// same bounded tools. Actual content writes still require live KB grants.
 		req.FullAccess = false
@@ -117,6 +143,7 @@ func (s *tenantAPIKeyService) CreateAPIKey(
 		ownerUserID = &v
 	}
 	key := &types.TenantAPIKey{
+		IdentityOnly:         req.IdentityOnly,
 		PersonalScopeMode:    mode,
 		TenantID:             tenantID,
 		ScopeType:            scopeType,
@@ -131,6 +158,10 @@ func (s *tenantAPIKeyService) CreateAPIKey(
 		ExpiresAt:            expiresAt,
 		OwnerUserID:          ownerUserID,
 		TenantScopes:         req.TenantScopes,
+	}
+	if req.IdentityOnly {
+		key.Capabilities, key.KnowledgeBaseIDs = types.StringArray{}, types.StringArray{}
+		key.TenantScopes = []types.APIKeyTenantScope{}
 	}
 	if scopeType == types.APIKeyScopeUserMCP {
 		key.APIKey, err = recoverableUserMCPSecret(token)
@@ -151,11 +182,54 @@ func (s *tenantAPIKeyService) CreateAPIKey(
 }
 
 func (s *tenantAPIKeyService) ListUserMCPAPIKeys(ctx context.Context, userID string) ([]*types.TenantAPIKey, error) {
-	return s.repo.(interfaces.UserMCPAPIKeyRepository).ListUserMCPAPIKeys(ctx, userID)
+	keys, err := s.repo.(interfaces.UserMCPAPIKeyRepository).ListUserMCPAPIKeys(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range keys {
+		if key.IdentityOnly && key.ValidatePersonalIdentityKey() != nil {
+			return nil, types.ErrPersonalIdentityUnavailable
+		}
+		if len(key.TenantScopes) == 0 {
+			err := s.CommitUserMCPKeyAccess(ctx, userID, key.ID, key.KeyHash, types.AuditActionUserMCPKeyRead)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	return keys, nil
 }
 
 func (s *tenantAPIKeyService) GetUserMCPAPIKey(ctx context.Context, userID string, id uint64) (*types.TenantAPIKey, error) {
-	return s.repo.(interfaces.UserMCPAPIKeyRepository).GetUserMCPAPIKey(ctx, userID, id)
+	key, err := s.repo.(interfaces.UserMCPAPIKeyRepository).GetUserMCPAPIKey(ctx, userID, id)
+	if err != nil || key == nil {
+		return key, err
+	}
+	if key.IdentityOnly && key.ValidatePersonalIdentityKey() != nil {
+		return nil, types.ErrPersonalIdentityUnavailable
+	}
+	if len(key.TenantScopes) == 0 {
+		if err := s.CommitUserMCPKeyAccess(ctx, userID, id, key.KeyHash, types.AuditActionUserMCPKeyRead); err != nil {
+			return nil, err
+		}
+	}
+	return key, nil
+}
+
+// CommitUserMCPKeyAccess requires the repository's atomic audit writer; there
+// is no optional handler audit fallback for empty-scope credentials.
+func (s *tenantAPIKeyService) CommitUserMCPKeyAccess(ctx context.Context, userID string,
+	id uint64, expectedHash string, action types.AuditAction,
+) error {
+	auditor, ok := s.repo.(interfaces.UserMCPAPIKeyAccessAuditor)
+	if !ok {
+		return types.ErrPersonalIdentityUnavailable
+	}
+	err := auditor.CommitUserMCPKeyAccess(ctx, userID, id, expectedHash, action)
+	if err != nil && !errors.Is(err, apprepo.ErrTenantAPIKeyNotFound) {
+		return types.ErrPersonalIdentityUnavailable
+	}
+	return err
 }
 
 func (s *tenantAPIKeyService) GetUserMCPTenantScope(ctx context.Context, keyID, tenantID uint64) (*types.APIKeyTenantScope, error) {
@@ -172,11 +246,28 @@ func (s *tenantAPIKeyService) ReplaceUserMCPAPIKey(ctx context.Context, userID s
 		return nil, err
 	}
 	key.ClientType = clientType
-	capabilities, err := normalizeUserMCPCapabilities([]string(key.Capabilities), false)
-	if err != nil {
-		return nil, err
+	if key.IdentityOnly {
+		current, err := s.repo.(interfaces.UserMCPAPIKeyRepository).GetUserMCPAPIKey(ctx, userID, key.ID)
+		if err != nil || current == nil || !current.IdentityOnly {
+			return nil, apprepo.ErrTenantAPIKeyNotFound
+		}
+		key.OwnerUserID, key.ScopeType = current.OwnerUserID, current.ScopeType
+		key.PersonalScopeMode = current.PersonalScopeMode
+		if (key.KeyHash != "" && key.KeyHash != current.KeyHash) ||
+			(!key.UpdatedAt.IsZero() && !key.UpdatedAt.Equal(current.UpdatedAt)) {
+			return nil, apprepo.ErrTenantAPIKeyNotFound
+		}
+		key.KeyHash, key.UpdatedAt = current.KeyHash, current.UpdatedAt
+		if err := key.ValidatePersonalIdentityKey(); err != nil {
+			return nil, err
+		}
+	} else {
+		capabilities, err := normalizeUserMCPCapabilities([]string(key.Capabilities), false)
+		if err != nil {
+			return nil, err
+		}
+		key.Capabilities = capabilities
 	}
-	key.Capabilities = capabilities
 	if key.ExpiresAt != nil {
 		utc := key.ExpiresAt.UTC()
 		key.ExpiresAt = &utc
@@ -190,6 +281,9 @@ func (s *tenantAPIKeyService) RotateUserMCPAPIKey(ctx context.Context, userID st
 	if err != nil || current == nil || current.RevokedAt != nil {
 		return nil, apprepo.ErrTenantAPIKeyNotFound
 	}
+	if req.IdentityOnly != nil && *req.IdentityOnly != current.IdentityOnly {
+		return nil, errors.New("credential issuance category is immutable")
+	}
 	now := time.Now().UTC()
 	expiresAt := current.ExpiresAt
 	if req.ExpirySpecified {
@@ -202,8 +296,14 @@ func (s *tenantAPIKeyService) RotateUserMCPAPIKey(ctx context.Context, userID st
 			return nil, errors.New("expired credentials require a new future expiry or never_expires=true")
 		}
 	}
-	if _, err := normalizeUserMCPCapabilities([]string(current.Capabilities), false); err != nil {
-		return nil, err
+	if current.IdentityOnly {
+		if err := current.ValidatePersonalIdentityKey(); err != nil {
+			return nil, err
+		}
+	} else {
+		if _, err := normalizeUserMCPCapabilities([]string(current.Capabilities), false); err != nil {
+			return nil, err
+		}
 	}
 	token, err := generateTenantAPIKeyToken()
 	if err != nil {
@@ -213,7 +313,18 @@ func (s *tenantAPIKeyService) RotateUserMCPAPIKey(ctx context.Context, userID st
 	if err != nil {
 		return nil, err
 	}
-	rotated, err := repo.RotateUserMCPAPIKey(ctx, userID, id, current.KeyHash, hashTenantAPIKey(token), tenantAPIKeyTokenHint(token), expiresAt, encrypted)
+	var rotated *types.TenantAPIKey
+	if current.IdentityOnly {
+		rotator, ok := repo.(interfaces.UserMCPIdentityKeyRotator)
+		if !ok {
+			return nil, types.ErrPersonalIdentityUnavailable
+		}
+		rotated, err = rotator.RotateIdentityOnlyUserMCPAPIKey(ctx, userID, id, current.KeyHash,
+			current.UpdatedAt, hashTenantAPIKey(token), tenantAPIKeyTokenHint(token), expiresAt, encrypted)
+	} else {
+		rotated, err = repo.RotateUserMCPAPIKey(ctx, userID, id, current.KeyHash, hashTenantAPIKey(token),
+			tenantAPIKeyTokenHint(token), expiresAt, encrypted)
+	}
 	if err != nil {
 		return nil, err
 	}
