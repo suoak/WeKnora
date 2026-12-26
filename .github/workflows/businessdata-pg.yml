@@ -107,6 +107,7 @@ jobs:
           set -euo pipefail
           go test -race -count=1 -v -timeout=8m ./internal/businessdata/ -run 'TestPGContract|TestPG[1-9]|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath|TestPGSource|TestPGMetadata' 2>&1 | tee pg-race-test.log
           for name in TestPGSourceProviderAndSecretResolver TestPGSourceCatalogLoadsAuthorizedMetadata \
+            TestPG6CleanupUsesAuthoritativeRetention \
             TestPGMetadataExecutorListTablesAudited TestPGMetadataExecutorGetSchemaFiltersUnauthorized \
             TestPGMetadataExecutorUnauthorizedDeniedAndAudited TestPGMetadataExecutorDisabledPolicyAndIsolated \
             TestPGMetadataExecutorQuotaAndFinalizeRevocation TestPGMetadataFinalizeRevocationDeniesAfterAdmission \

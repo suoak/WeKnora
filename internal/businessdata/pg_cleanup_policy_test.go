@@ -48,6 +48,13 @@ VALUES ($1,$2,$3,$4,'external','query_business_data','succeeded','succeeded',$5,
 		t.Fatalf("policy version=%d err=%v", version, err)
 	}
 	seed("cccccccc-9999-0000-0000-000000000003", 120)
+	// This disposable fixture owns its quota namespace. Respect its RESTRICT
+	// foreign key when constructing the missing-policy fault; production
+	// constraints remain intact.
+	_, err = f.admin.ExecContext(ctx, `DELETE FROM business_data_quota_state WHERE namespace='business_data'`)
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, err = f.admin.ExecContext(ctx, `DELETE FROM business_data_policy WHERE namespace='business_data'`)
 	if err != nil {
 		t.Fatal(err)

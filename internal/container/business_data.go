@@ -64,6 +64,11 @@ func (r *BusinessDataRuntime) CloseWithin(ctx context.Context, budget time.Durat
 			close(r.closed)
 		}()
 	})
+	select {
+	case <-r.closed:
+		return r.err
+	default:
+	}
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	select {
@@ -127,7 +132,6 @@ func buildBusinessDataRuntime(
 		return nil, fmt.Errorf("business data runtime unavailable")
 	}
 	r.Assembly, r.cancel = assembly, cancel
-	cleaner.RegisterWithName("BusinessDataRuntime", r.Close)
 	r.startMaintenance(ctx, time.Duration(c.OutboxIntervalSeconds)*time.Second, func(ctx context.Context) {
 		_, err := assembly.Control.DeliverOutbox(ctx, c.OutboxBatchSize, sink)
 		if err != nil && ctx.Err() == nil {
@@ -140,6 +144,7 @@ func buildBusinessDataRuntime(
 			logger.Warnf(ctx, "business data retention maintenance unavailable")
 		}
 	})
+	cleaner.RegisterWithName("BusinessDataRuntime", r.Close)
 	return r, nil
 }
 
@@ -152,6 +157,8 @@ func (r *BusinessDataRuntime) startMaintenance(
 		defer func() {
 			if recover() != nil {
 				// Never log panic values: a dependency could include a credential.
+				// This worker stays stopped until process restart; do not retry
+				// a panicking dependency in a tight loop. Pending outbox is retained.
 				logger.Errorf(ctx, "business data maintenance stopped unexpectedly")
 			}
 		}()

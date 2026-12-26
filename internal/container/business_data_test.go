@@ -61,6 +61,9 @@ func TestBusinessDataCloseCancelsAndJoinsMaintenance(t *testing.T) {
 		t.Fatal("close returned before maintenance stopped")
 	}
 	require.NoError(t, r.Close())
+	canceled, cancelWait := context.WithCancel(context.Background())
+	cancelWait()
+	require.NoError(t, r.CloseWithin(canceled, time.Second), "completed shutdown wins over cancelled waiter")
 }
 
 func TestBusinessDataCloseBoundsUncooperativeMaintenance(t *testing.T) {
