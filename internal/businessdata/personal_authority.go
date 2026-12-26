@@ -45,7 +45,8 @@ func (p *PGPersonalAuthority) LoadAuthority(
 				source.ConfigVersion < 1 || source.CatalogVersion < 1 {
 				return codeError(CodeSourceUnavailable)
 			}
-			catalog, err = loadCatalogTx(txCtx, tx, request.SourceID, source.CatalogVersion, false)
+			catalog, err = loadCatalogTx(txCtx, tx, request.SourceID,
+				source.CatalogVersion, source.ConfigVersion, false)
 			if err != nil {
 				return err
 			}
