@@ -3,6 +3,7 @@ package businessdata
 import (
 	"context"
 	"database/sql"
+	"errors"
 )
 
 // AuthorityRequest is server-owned request attribution, never client ACL data.
@@ -41,6 +42,15 @@ func (p *PGPersonalAuthority) LoadAuthority(
 	var grant VerifiedGrant
 	err := p.Configs.Control.pools.withBusinessTx(ctx, p.Configs.now().Add(PGStatementTimeout), "",
 		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
+			// Discovery and pre-compile authority reads require the current
+			// platform role before inspecting any source/catalog/grant state.
+			owner, err := lockBusinessOwner(txCtx, tx, request.UserID, false)
+			if errors.Is(err, sql.ErrNoRows) || (err == nil && !owner.allowed()) {
+				return codeError(CodePermissionDenied)
+			}
+			if err != nil {
+				return err
+			}
 			source, err := readSourceRowTx(txCtx, tx, request.SourceID, true)
 			if err != nil || !source.Enabled || source.Tombstone.Valid ||
 				source.ConfigVersion < 1 || source.CatalogVersion < 1 {

@@ -157,7 +157,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go test -count=1 -v -timeout=10m ./internal/businessdata/ -run 'TestPGContract|TestPG1|TestPG2|TestPG3|TestPG4|TestPG5|TestPG6|TestPG7|TestPG8Executor|TestPG9|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath|TestPGSource|TestPGMetadata' 2>&1 | tee pg-test.log
+          go test -count=1 -v -timeout=10m ./internal/businessdata/ -run 'TestPGContract|TestPG1|TestPG2|TestPG3|TestPG4|TestPG5|TestPG6|TestPG7|TestPG8Executor|TestPG9|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath|TestPGSource|TestPGMetadata|TestPGPhase1|TestBusinessDataSystemAdminOwner' 2>&1 | tee pg-test.log
           for name in TestPG1AdmissionAndConcurrencyLimit TestPG2RevocationAndFinalizeOrdering \
             TestPG3FinalizeAtomicityAndCommitUncertainty TestPG4LeaseEvidenceAndQuarantine \
             TestPG5OutboxConflictAndCleanupBoundary TestPG6IdempotentOutboxAndAuthenticatedDenial \
@@ -189,7 +189,18 @@ jobs:
             TestPGMetadataPersonalNeutralAndCanceledAttempts TestPGMetadataPersonalDeliveryIsSeparateAndIdempotent \
             TestPGMetadataPersonalCancelAfterBeginIsFinalized \
             TestPGSourceCostMetadataVersionBinding TestPGSourceCostMetadataMigrationRollback \
-            TestPGSourceLoadGrant TestPGSourceAESCredentialRoundTrip TestPGMetadataOutboxDelivery TestPGMetadataOutboxDeliveryInvalidInputs; do
+            TestPGSourceLoadGrant TestPGSourceAESCredentialRoundTrip TestPGMetadataOutboxDelivery TestPGMetadataOutboxDeliveryInvalidInputs \
+            TestPGPhase1SystemAdminDiscoveryAndAuditedDenials \
+            TestPGPhase1SystemAdminStillRequiresGrant \
+            TestPGPhase1SystemAdminAdmissionRechecksRole \
+            TestPGPhase1SystemAdminFinalizerDiscardsAfterDemotion \
+            TestPGPhase1SystemAdminMetadataFinalizerRechecks \
+            TestPGPhase1SystemAdminConcurrentDemotionFencesOutput \
+            TestPGPhase1SystemAdminOwnerAndOldKeyDenials \
+            TestBusinessDataSystemAdminOwnerFreshAndLocked \
+            TestBusinessDataSystemAdminOwnerFailClosed \
+            TestPGPhase1SystemAdminDoesNotBorrowAnotherUsersGrant \
+            TestBusinessDataSystemAdminOwnerMissingOrUnknownRole; do
             grep -q -- "--- PASS: $name " pg-test.log
             if grep -q -- "--- SKIP: $name" pg-test.log; then
               echo "required test skipped: $name"
@@ -201,7 +212,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go test -race -count=1 -v -timeout=8m ./internal/businessdata/ -run 'TestPGContract|TestPG[1-9]|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath|TestPGSource|TestPGMetadata' 2>&1 | tee pg-race-test.log
+          go test -race -count=1 -v -timeout=8m ./internal/businessdata/ -run 'TestPGContract|TestPG[1-9]|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath|TestPGSource|TestPGMetadata|TestPGPhase1|TestBusinessDataSystemAdminOwner' 2>&1 | tee pg-race-test.log
           for name in TestPGSourceProviderAndSecretResolver TestPGSourceCatalogLoadsAuthorizedMetadata \
             TestPG6CleanupUsesAuthoritativeRetention \
             TestPGMetadataExecutorListTablesAudited TestPGMetadataExecutorGetSchemaFiltersUnauthorized \
@@ -215,13 +226,34 @@ jobs:
             TestPGMetadataPersonalNeutralAndCanceledAttempts TestPGMetadataPersonalDeliveryIsSeparateAndIdempotent \
             TestPGMetadataPersonalCancelAfterBeginIsFinalized \
             TestPGSourceCostMetadataVersionBinding TestPGSourceCostMetadataMigrationRollback \
-            TestPGSourceLoadGrant TestPGSourceAESCredentialRoundTrip TestPGMetadataOutboxDelivery TestPGMetadataOutboxDeliveryInvalidInputs; do
+            TestPGSourceLoadGrant TestPGSourceAESCredentialRoundTrip TestPGMetadataOutboxDelivery TestPGMetadataOutboxDeliveryInvalidInputs \
+            TestPGPhase1SystemAdminDiscoveryAndAuditedDenials \
+            TestPGPhase1SystemAdminStillRequiresGrant \
+            TestPGPhase1SystemAdminAdmissionRechecksRole \
+            TestPGPhase1SystemAdminFinalizerDiscardsAfterDemotion \
+            TestPGPhase1SystemAdminMetadataFinalizerRechecks \
+            TestPGPhase1SystemAdminConcurrentDemotionFencesOutput \
+            TestPGPhase1SystemAdminOwnerAndOldKeyDenials \
+            TestBusinessDataSystemAdminOwnerFreshAndLocked \
+            TestBusinessDataSystemAdminOwnerFailClosed \
+            TestPGPhase1SystemAdminDoesNotBorrowAnotherUsersGrant \
+            TestBusinessDataSystemAdminOwnerMissingOrUnknownRole; do
             grep -q -- "--- PASS: $name " pg-race-test.log
             if grep -q -- "--- SKIP: $name" pg-race-test.log; then
               echo "required race test skipped: $name"
               exit 1
             fi
           done
+
+      - name: Install SQLite headers for real shared HTTP fixture
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsqlite3-dev
+
+      - name: Race-test phase-one shared HTTP against synthetic PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -race -json -p 1 -count=1 -timeout=4m ./internal/mcpserver -run '^TestPersonalPhase1SystemAdminPostgresSharedHTTP$' > phase1-http.jsonl
+          python3 -c 'import json; e=[json.loads(l) for l in open("phase1-http.jsonl") if l.startswith("{")]; n="TestPersonalPhase1SystemAdminPostgresSharedHTTP"; assert any(x.get("Test")==n and x.get("Action")=="pass" for x in e); assert not any(x.get("Action") in ("skip","fail","build-fail") for x in e)'
 
       - name: Preserve synthetic PostgreSQL evidence
         if: always()
@@ -231,3 +263,4 @@ jobs:
           path: |
             pg-test.log
             pg-race-test.log
+            phase1-http.jsonl
