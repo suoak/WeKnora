@@ -122,6 +122,7 @@ func newAbortProgressFixture(t *testing.T) *abortProgressFixture {
 	t.Setenv("KNOWHUB_WIKI_PAGE_RECOVERY", "1")
 	seed := prepareWikiSelectionFixture(t)
 	f := &abortProgressFixture{t: t, db: types.EnableLegacyReadGuards(seed.DB)}
+	require.NoError(t, repository.InitializeWikiSourceGuardTransactions(f.db))
 	require.Equal(t, "postgres", f.db.Name())
 	log := logrus.New()
 	log.SetOutput(&f.logs)

@@ -1,0 +1,44 @@
+package repository
+
+import (
+ "context"
+ "errors"
+ "path/filepath"
+ "sync"
+ "testing"
+ "time"
+
+ "github.com/Tencent/WeKnora/internal/types"
+ "github.com/stretchr/testify/require"
+ "gorm.io/driver/sqlite"
+ "gorm.io/gorm"
+)
+
+func sourceGuardPoolFixture(t *testing.T,n int)(*gorm.DB,[]context.Context,[]WikiFailedOpSettlement){
+ t.Helper();db,err:=gorm.Open(sqlite.Open(filepath.ToSlash(filepath.Join(t.TempDir(),"pool.db"))+"?_journal_mode=WAL&_busy_timeout=500"),&gorm.Config{});require.NoError(t,err)
+ sqlDB,err:=db.DB();require.NoError(t,err);sqlDB.SetMaxOpenConns(n);sqlDB.SetMaxIdleConns(n);t.Cleanup(func(){_ = sqlDB.Close()})
+ require.NoError(t,db.Exec(taskPendingOpsTestDDL).Error);require.NoError(t,db.Exec(taskDeadLettersTestDDL).Error)
+ ctx,req:=failedFixture(t,db);contexts:=[]context.Context{ctx};requests:=[]WikiFailedOpSettlement{req}
+ if n>1 {stamp:=time.Now().UTC().Truncate(time.Microsecond);op:=makePendingOp(types.TypeWikiIngest,types.TaskScopeKnowledgeBase,"kb-1","ingest","doc-2",[]byte(`{"knowledge_id":"doc-2","attempt":1}`));op.ClaimedAt=&stamp;op.FailCount=5;require.NoError(t,db.Create(op).Error)
+  r:=req;r.OpID=op.ID;r.KnowledgeID="doc-2";r.ReleaseSlot=false;requests=append(requests,r);contexts=append(contexts,types.WithWikiClaimOwner(context.Background(),1,"kb-1",map[int64]time.Time{op.ID:stamp}))
+ }
+ return db,contexts,requests
+}
+
+// This is an expected-failure mechanism test of the unmodified previous
+// candidate. It succeeds only when all held transactions demonstrably exhaust
+// the pool while the original SourceGuard asks for a second connection.
+func TestFailedWikiSourceGuardPoolCounterexample(t *testing.T){
+ for _,n:=range []int{1,2}{t.Run(map[int]string{1:"single",2:"concurrent_exhausted"}[n],func(t *testing.T){
+  db,contexts,requests:=sourceGuardPoolFixture(t,n);pool,err:=db.DB();require.NoError(t,err)
+  entered:=make(chan struct{},n);release:=make(chan struct{});results:=make(chan error,n);var wg sync.WaitGroup
+  for i:=range requests {wg.Add(1);go func(i int){defer wg.Done();ctx,cancel:=context.WithTimeout(contexts[i],700*time.Millisecond);defer cancel();req:=requests[i]
+   req.SourceGuard=func(c context.Context)error{entered<-struct{}{};select{case <-release:case <-c.Done():return c.Err()};var count int64;return db.WithContext(c).Table("knowledges").Where("id='doc-1'").Count(&count).Error}
+   results<-runFailed(db,ctx,req)
+  }(i)}
+  for i:=0;i<n;i++{select{case <-entered:case <-time.After(2*time.Second):t.Fatal("guard not reached")}};close(release);wg.Wait();close(results)
+  for err:=range results{require.True(t,errors.Is(err,context.DeadlineExceeded)||errors.Is(err,context.Canceled),"must reproduce bounded pool self-wait: %v",err)}
+  require.GreaterOrEqual(t,pool.Stats().WaitCount,int64(n));var dl int64;require.NoError(t,db.Model(&types.TaskDeadLetter{}).Count(&dl).Error);require.Zero(t,dl)
+  for _,req:=range requests{var row types.TaskPendingOp;require.NoError(t,db.First(&row,req.OpID).Error);require.Equal(t,5,row.FailCount)}
+ })}
+}

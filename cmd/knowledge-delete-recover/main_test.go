@@ -89,6 +89,7 @@ func TestRecoveryPreviewRollbackAndApplyCAS(t *testing.T) {
 		KnowledgeIDs:    []string{"doc"},
 		Initiator:       types.TaskInitiator{UserID: "actor"},
 	}
+	require.Nil(t, db.Callback().Query().Get("wiki:source_guard_transaction"))
 	snapshot, err := fence(context.Background(), db, p, "", false)
 	require.NoError(t, err)
 	require.NotEmpty(t, snapshot)
@@ -110,4 +111,5 @@ func TestRecoveryPreviewRollbackAndApplyCAS(t *testing.T) {
 	require.NoError(t, db.Unscoped().Where("id='import'").First(&source).Error)
 	require.True(t, source.DeletedAt.Valid)
 	require.Equal(t, "hold", source.LegacyAccessState)
+	require.Nil(t, db.Callback().Query().Get("wiki:source_guard_transaction"), "transactional recovery constructor must not register callbacks")
 }
