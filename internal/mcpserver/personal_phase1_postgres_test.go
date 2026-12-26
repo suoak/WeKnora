@@ -11,10 +11,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/service"
 	"github.com/Tencent/WeKnora/internal/businessdata"
 	"github.com/Tencent/WeKnora/internal/config"
+	"github.com/Tencent/WeKnora/internal/testutil/pgfixtureguard"
 	"github.com/stretchr/testify/require"
 )
 
@@ -41,18 +43,26 @@ func phase1HTTPFixture(t *testing.T) (*sql.DB, *businessdata.Service) {
 	if dsn == "" {
 		t.Skip("dedicated synthetic PostgreSQL is not configured")
 	}
-	db, err := sql.Open("pgx", dsn)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	_, err = db.Exec(`DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
-	require.NoError(t, err)
+	operator := make(map[string]string)
+	for _, name := range pgfixtureguard.OperatorVariables {
+		operator[name] = os.Getenv(name)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	private, err := pgfixtureguard.OpenPrivate(ctx, dsn, os.Getenv(pgfixtureguard.OptIn), operator)
+	require.NoError(t, err, "fixture must be opt-in, loopback, authenticated and private")
+	t.Cleanup(func() { require.NoError(t, private.Close()) })
+	db := private.DB()
 	for _, path := range []string{
 		filepath.Join("..", "businessdata", "testdata", "pg_business_data_test_schema.sql"),
 		filepath.Join("..", "..", "migrations", "versioned", "003076_business_data_cost_metadata.up.sql"),
 	} {
 		raw, err := os.ReadFile(path)
 		require.NoError(t, err)
-		_, err = db.Exec(string(raw))
+		// PostgreSQL 17 provides gen_random_uuid in pg_catalog. Do not create
+		// or manage a database-global extension as part of this private schema.
+		ddl := strings.ReplaceAll(string(raw), "CREATE EXTENSION IF NOT EXISTS pgcrypto;", "")
+		_, err = db.ExecContext(ctx, ddl)
 		require.NoError(t, err)
 	}
 	exec := func(query string, args ...any) {
@@ -83,7 +93,7 @@ VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','phase1-source','phase1-owner','s
 '{"discover":true,"schema":true,"query":true,"count_rows":true}',7)`)
 	exec(`INSERT INTO business_data_field_grants(grant_id,source_id,table_id,field_id,discover,schema,project,"order")
 VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','phase1-source','sample_table','id',true,true,true,true)`)
-	pools, err := businessdata.OpenPGPools(context.Background(), dsn, nil)
+	pools, err := businessdata.OpenPGPools(ctx, private.ScopedDSN(), nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, pools.Close()) })
 	control, err := businessdata.NewPGBeginAdmission(pools, "phase1-http", nil, nil)

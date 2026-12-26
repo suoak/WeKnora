@@ -328,6 +328,10 @@ func (a *PGAdminAccess) Put(
 			if err := accessAdmin(txCtx, tx, actor); err != nil {
 				return err
 			}
+			// All users-row locks precede the shared management advisory lock,
+			// matching policy.Put (actor FOR UPDATE -> advisory). Otherwise a
+			// policy editor holding this target row can form an actual cycle.
+			owner, ownerErr := lockBusinessOwner(txCtx, tx, change.Grant.Scope.UserID, false)
 			// Shared with the reviewed policy writer: global operation UUIDs and
 			// missing-row creation are serialized without a new schema/store.
 			if _, err := tx.ExecContext(txCtx, "SELECT pg_advisory_xact_lock(734051, 7)"); err != nil {
@@ -351,8 +355,7 @@ FROM business_data_admin_audits WHERE operation_id=$1`, change.OperationID).
 				return codeError(CodeAuditUnavailable)
 			}
 			// Target owner/source locks precede grant locks, matching execution.
-			owner, err := lockBusinessOwner(txCtx, tx, change.Grant.Scope.UserID, false)
-			if err != nil || (owner.deletedAt.Valid && !change.Grant.Denied) {
+			if ownerErr != nil || (owner.deletedAt.Valid && !change.Grant.Denied) {
 				return codeError(CodePermissionDenied)
 			}
 			if _, err := readSourceRowTx(txCtx, tx, change.Grant.Scope.SourceID, true); err != nil {
