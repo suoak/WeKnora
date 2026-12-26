@@ -49,22 +49,23 @@ advisory lock to force the old cycle and checks both atomic audits/replays after
 the corrected ordering. It uses the same guarded private schema and existing
 production lock/transaction budgets.
 
-PGAdminPolicy is not an ancestor of a817. The test therefore has the explicit
-item7_policy_lock_integration build tag. A local Go overlay of the reviewed
-6027ead policy file can typecheck both real services, but is not runtime PG
-verification or policy production integration. No policy source is copied into
-this candidate.
+PGAdminPolicy was absent at a817/195. The reviewed core service is now applied
+without its UI/router/handler/container stack. The test retains the explicit
+item7_policy_lock_integration build tag. The production service postimage is
+byte-identical to reviewed6027ead; both real services compile without an overlay.
+Only the old policy test fixture is adapted to the existing default-false role
+column. Runtime PG verification is still required, never inferred from compilation.
 
 The dedicated PG workflow now fails explicitly if the policy file is missing,
 then requires the real tagged race test's PASS event with no skip/fail/empty
-selection. **This candidate is intentionally CI-BLOCKED on that reviewed policy
-dependency. Do not push/dispatch it as a standalone green-ready branch.** Home
-must authorize a separate exact-object policy-service integration before this
-cross-management gate can execute. Do not replace the failure with a condition,
-skip or synthetic success. Original PG15m/test budgets are unchanged.
+selection. The missing-service prerequisite is now satisfied by this exact
+reviewed-core dependency. It does not mean the PG/race gate has run or passed.
+Home must review this fixed integration and authorize exact-head CI before any
+push/dispatch. Do not replace the guard with a condition, skip or synthetic
+success. Original PG15m/test budgets are unchanged.
 
-Native guard/access unit tests and vet passed. The reviewed-policy overlay
-compiled the real two-service regression but ran only the pure lock-order unit.
+Native guard/access/policy unit tests and tagged vet passed with no overlay.
+The actual two-service PG regression compiles but has not executed.
 Actual PG/Linux/race/shared HTTP is NOT_RUN; prior Windows race startup failure
 is retained rather than retried. No database, source, deployment or shared-host
 change was performed locally.

@@ -158,7 +158,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go test -count=1 -v -timeout=10m ./internal/businessdata/ -run 'TestPGContract|TestPG1|TestPG2|TestPG3|TestPG4|TestPG5|TestPG6|TestPG7|TestPG8Executor|TestPG9|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath|TestPGSource|TestPGMetadata|TestPGPhase1|TestPGAdminAccess|TestAdminAccess|TestBusinessDataSystemAdminOwner' 2>&1 | tee pg-test.log
+          go test -count=1 -v -timeout=10m ./internal/businessdata/ -run 'TestPGContract|TestPG1|TestPG2|TestPG3|TestPG4|TestPG5|TestPG6|TestPG7|TestPG8Executor|TestPG9|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath|TestPGSource|TestPGMetadata|TestPGAdminPolicy|TestAdminPolicy|TestPGPhase1|TestPGAdminAccess|TestAdminAccess|TestBusinessDataSystemAdminOwner' 2>&1 | tee pg-test.log
           for name in TestPG1AdmissionAndConcurrencyLimit TestPG2RevocationAndFinalizeOrdering \
             TestPG3FinalizeAtomicityAndCommitUncertainty TestPG4LeaseEvidenceAndQuarantine \
             TestPG5OutboxConflictAndCleanupBoundary TestPG6IdempotentOutboxAndAuthenticatedDenial \
@@ -209,6 +209,10 @@ jobs:
             TestPGPhase1SystemAdminDoesNotBorrowAnotherUsersGrant \
             TestAdminAccessUnknownFieldRefusesWithoutSilentPartialWrite \
             TestAdminAccessPutLocksOwnersBeforeAdvisory \
+            TestAdminPolicyStrictRequest \
+            TestAdminPolicyChangeBoundsAndUnavailable \
+            TestPGAdminPolicyAtomicCASAndAudit \
+            TestPGAdminPolicyFirstInstallIsDisabledAndSerialized \
             TestBusinessDataSystemAdminOwnerMissingOrUnknownRole; do
             grep -q -- "--- PASS: $name " pg-test.log
             if grep -q -- "--- SKIP: $name" pg-test.log; then
@@ -221,7 +225,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go test -race -count=1 -v -timeout=8m ./internal/businessdata/ -run 'TestPGContract|TestPG[1-9]|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath|TestPGSource|TestPGMetadata|TestPGPhase1|TestPGAdminAccess|TestAdminAccess|TestBusinessDataSystemAdminOwner' 2>&1 | tee pg-race-test.log
+          go test -race -count=1 -v -timeout=8m ./internal/businessdata/ -run 'TestPGContract|TestPG[1-9]|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath|TestPGSource|TestPGMetadata|TestPGAdminPolicy|TestAdminPolicy|TestPGPhase1|TestPGAdminAccess|TestAdminAccess|TestBusinessDataSystemAdminOwner' 2>&1 | tee pg-race-test.log
           for name in TestPGSourceProviderAndSecretResolver TestPGSourceCatalogLoadsAuthorizedMetadata \
             TestPG6CleanupUsesAuthoritativeRetention \
             TestPGMetadataExecutorListTablesAudited TestPGMetadataExecutorGetSchemaFiltersUnauthorized \
@@ -254,6 +258,10 @@ jobs:
             TestPGPhase1SystemAdminDoesNotBorrowAnotherUsersGrant \
             TestAdminAccessUnknownFieldRefusesWithoutSilentPartialWrite \
             TestAdminAccessPutLocksOwnersBeforeAdvisory \
+            TestAdminPolicyStrictRequest \
+            TestAdminPolicyChangeBoundsAndUnavailable \
+            TestPGAdminPolicyAtomicCASAndAudit \
+            TestPGAdminPolicyFirstInstallIsDisabledAndSerialized \
             TestBusinessDataSystemAdminOwnerMissingOrUnknownRole; do
             grep -q -- "--- PASS: $name " pg-race-test.log
             if grep -q -- "--- SKIP: $name" pg-race-test.log; then
