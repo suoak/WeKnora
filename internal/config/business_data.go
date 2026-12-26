@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/Tencent/WeKnora/internal/businessdata"
 	"github.com/spf13/viper"
 )
 
@@ -21,8 +23,14 @@ type BusinessDataConfig struct {
 	OutboxBatchSize        int      `yaml:"outbox_batch_size"`
 	CleanupIntervalSeconds int      `yaml:"cleanup_interval_seconds"`
 	CleanupBatchSize       int      `yaml:"cleanup_batch_size"`
-	RetainDays             int      `yaml:"retain_days"`
+	// RetainDays is retained for configuration compatibility only. Scheduled
+	// cleanup always reads authoritative business_data_policy.retain_days.
+	RetainDays int `yaml:"retain_days"`
 }
+
+// String and GoString keep accidental formatted config logs credential-free.
+func (BusinessDataConfig) String() string   { return "business data configuration (redacted)" }
+func (BusinessDataConfig) GoString() string { return "business data configuration (redacted)" }
 
 func registerBusinessData(v *viper.Viper) {
 	for name, value := range map[string]any{
@@ -47,7 +55,9 @@ func ValidateBusinessData(personal *PersonalMCPConfig) error {
 		return invalid()
 	}
 	for _, id := range []string{c.InstanceID, c.SourceID} {
-		if id == "" || len(id) > 128 || strings.ContainsAny(id, "\r\n\x00") {
+		if id == "" || len(id) > 128 || !utf8.ValidString(id) || strings.ContainsFunc(id, func(r rune) bool {
+			return r < 0x20 || r == 0x7f
+		}) {
 			return invalid()
 		}
 	}
@@ -57,17 +67,10 @@ func ValidateBusinessData(personal *PersonalMCPConfig) error {
 		c.CleanupBatchSize < 1 || c.CleanupBatchSize > 500 || c.RetainDays < 1 || c.RetainDays > 90 {
 		return invalid()
 	}
-	if len(c.AllowedOrigins) > 32 {
+	if err := businessdata.ValidateAssemblyConfig(businessdata.AssemblyConfig{
+		AllowedOrigins: c.AllowedOrigins,
+	}); err != nil {
 		return invalid()
-	}
-	// Runtime assembly additionally applies its canonical strict-origin parser.
-	for _, origin := range c.AllowedOrigins {
-		u, err := url.Parse(origin)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
-			u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" ||
-			strings.ContainsAny(origin, "*\\\r\n\x00") {
-			return invalid()
-		}
 	}
 	return nil
 }

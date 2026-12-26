@@ -72,6 +72,7 @@ jobs:
             TestPG5OutboxConflictAndCleanupBoundary TestPG6IdempotentOutboxAndAuthenticatedDenial \
             TestPG7ConfirmEvidenceKeepsQuotaUntilFinalize TestPG7ConfirmObservedAtWindow TestPG9AuditUnavailableNeverPersists \
             TestPG6PoolSaturationAcquireBound TestPG6CleanupRetentionBoundary \
+            TestPG6CleanupUsesAuthoritativeRetention \
             TestPG6LocalSlotsAndMaintenanceAcquireBound \
             TestPG8ExecutorEndToEndSuccess TestPG8ExecutorDisabledPolicyDeniesWithoutSQL \
             TestPG8ExecutorIsolatedPolicyGate TestPG8ExecutorRevokedGrantDenied \

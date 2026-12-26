@@ -63,6 +63,39 @@ func TestBusinessDataCloseCancelsAndJoinsMaintenance(t *testing.T) {
 	require.NoError(t, r.Close())
 }
 
+func TestBusinessDataCloseBoundsUncooperativeMaintenance(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &BusinessDataRuntime{cancel: cancel, Assembly: &businessdata.RuntimeAssembly{}}
+	started, release := make(chan struct{}), make(chan struct{})
+	r.startMaintenance(ctx, time.Millisecond, func(context.Context) {
+		close(started)
+		<-release // Deliberately ignores cancellation, like a broken downstream.
+	})
+	<-started
+	t.Cleanup(func() { close(release); require.NoError(t, r.Close()) })
+	start := time.Now()
+	err := r.CloseWithin(context.Background(), 20*time.Millisecond)
+	require.EqualError(t, err, "business data shutdown incomplete")
+	require.Less(t, time.Since(start), time.Second)
+	select {
+	case <-r.closed:
+		t.Fatal("runtime released while maintenance was still using it")
+	default:
+	}
+	canceled, cancelWait := context.WithCancel(context.Background())
+	cancelWait()
+	require.EqualError(t, r.CloseWithin(canceled, time.Second), "business data shutdown incomplete")
+}
+
+func TestBusinessDataMaintenancePanicIsContained(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &BusinessDataRuntime{cancel: cancel}
+	started := make(chan struct{})
+	r.startMaintenance(ctx, time.Millisecond, func(context.Context) { close(started); panic("secret-canary") })
+	<-started
+	require.NoError(t, r.Close())
+}
+
 func TestBusinessDataUsageRejectsInvalidAttribution(t *testing.T) {
 	for _, p := range []businessdata.OutboxProjection{
 		{}, {PrincipalType: "user", PrincipalID: "reader", APIKeyID: -1},
@@ -132,7 +165,7 @@ func TestBusinessDataUsageUsesCommittedAttribution(t *testing.T) {
 		PrincipalType: "user", PrincipalID: "reader", APIKeyID: 9,
 		CallerTenantID: &tenant, EntryPoint: "external", ToolName: "query_business_data", EventKey: "bd:event",
 	}
-	require.NoError(t, (businessUsageSink{u}).RecordBusinessUsage(context.Background(), p))
+	require.NoError(t, (businessUsageSink{u}).RecordBusinessUsage(nil, p))
 	require.Equal(t, uint64(7), types.CallerFromContext(u.ctx).TenantID)
 	principal, ok := types.PrincipalFromContext(u.ctx)
 	require.True(t, ok)
@@ -149,14 +182,17 @@ func TestBusinessDataContainerResolution(t *testing.T) {
 		name      string
 		business  *config.BusinessDataConfig
 		wantError bool
+		errorText string
 	}{
 		{name: "off"},
-		{name: "on_missing_configuration", business: &config.BusinessDataConfig{Enabled: true}, wantError: true},
+		{name: "on_missing_configuration", business: &config.BusinessDataConfig{
+			Enabled: true, PGDSN: "postgres://user:secret-canary@localhost/test",
+		}, wantError: true, errorText: "invalid personal_mcp.business_data configuration"},
 		{name: "on_missing_system_key", business: &config.BusinessDataConfig{
 			Enabled: true, PGDSN: "postgres://localhost/disposable", InstanceID: "instance", SourceID: "source",
 			OutboxIntervalSeconds: 10, OutboxBatchSize: 100, CleanupIntervalSeconds: 3600,
 			CleanupBatchSize: 100, RetainDays: 90,
-		}, wantError: true},
+		}, wantError: true, errorText: "business data runtime unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("DB_DRIVER", "postgres")
@@ -174,6 +210,8 @@ func TestBusinessDataContainerResolution(t *testing.T) {
 			err := c.Invoke(func(r *BusinessDataRuntime) { resolved = true; require.False(t, r.Enabled()) })
 			if tc.wantError {
 				require.Error(t, err)
+				require.EqualError(t, dig.RootCause(err), tc.errorText)
+				require.NotContains(t, err.Error(), "secret-canary")
 				require.False(t, resolved)
 			} else {
 				require.NoError(t, err)
@@ -181,4 +219,21 @@ func TestBusinessDataContainerResolution(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBusinessDataProviderRejectsUnsupportedAndMissingUsage(t *testing.T) {
+	cfg := &config.Config{PersonalMCP: &config.PersonalMCPConfig{
+		Enabled: true, BusinessData: &config.BusinessDataConfig{Enabled: true},
+	}}
+	t.Setenv("DB_DRIVER", "sqlite")
+	_, err := provideBusinessDataRuntime(cfg, nil, nil, nil, nil)
+	require.Equal(t, businessdata.CodeBusinessDataUnsupported, businessdata.CodeOf(err))
+	t.Setenv("DB_DRIVER", "postgres")
+	_, err = provideBusinessDataRuntime(cfg, nil, nil, nil, nil)
+	require.EqualError(t, err, "business data usage unavailable")
+	t.Setenv("DB_DRIVER", "sqlite")
+	cfg.PersonalMCP.BusinessData.Enabled = false
+	r, err := provideBusinessDataRuntime(cfg, nil, nil, nil, nil)
+	require.NoError(t, err)
+	require.False(t, r.Enabled())
 }

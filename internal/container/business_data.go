@@ -24,6 +24,7 @@ type BusinessDataRuntime struct {
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup
 	once     sync.Once
+	closed   chan struct{}
 	err      error
 }
 
@@ -33,17 +34,44 @@ func (r *BusinessDataRuntime) Enabled() bool {
 
 // Close cancels maintenance and joins it before releasing its pools.
 func (r *BusinessDataRuntime) Close() error {
+	return r.CloseWithin(context.Background(), cleanupStepTimeout)
+}
+
+// CloseWithin bounds the caller's shutdown wait. If maintenance ignores
+// cancellation, its pools remain open until it exits; a timeout never forces
+// a pool out from under work or falsely reports completed cleanup.
+func (r *BusinessDataRuntime) CloseWithin(ctx context.Context, budget time.Duration) error {
 	if r == nil {
 		return nil
 	}
+	if r.cancel == nil && r.Assembly == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if budget <= 0 || budget > cleanupStepTimeout {
+		budget = cleanupStepTimeout
+	}
 	r.once.Do(func() {
+		r.closed = make(chan struct{})
 		if r.cancel != nil {
 			r.cancel()
 		}
-		r.wg.Wait()
-		r.err = r.Assembly.Close()
+		go func() {
+			r.wg.Wait()
+			r.err = r.Assembly.Close()
+			close(r.closed)
+		}()
 	})
-	return r.err
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	select {
+	case <-r.closed:
+		return r.err
+	case <-ctx.Done():
+		return fmt.Errorf("business data shutdown incomplete")
+	}
 }
 
 func provideBusinessDataRuntime(
@@ -107,7 +135,7 @@ func buildBusinessDataRuntime(
 		}
 	})
 	r.startMaintenance(ctx, time.Duration(c.CleanupIntervalSeconds)*time.Second, func(ctx context.Context) {
-		if _, err := assembly.Control.CleanupQueryLogs(ctx, uuid.NewString(), c.RetainDays,
+		if _, err := assembly.Control.CleanupQueryLogsWithPolicy(ctx, uuid.NewString(),
 			c.CleanupBatchSize); err != nil && ctx.Err() == nil {
 			logger.Warnf(ctx, "business data retention maintenance unavailable")
 		}
@@ -115,10 +143,18 @@ func buildBusinessDataRuntime(
 	return r, nil
 }
 
-func (r *BusinessDataRuntime) startMaintenance(ctx context.Context, interval time.Duration, work func(context.Context)) {
+func (r *BusinessDataRuntime) startMaintenance(
+	ctx context.Context, interval time.Duration, work func(context.Context),
+) {
 	r.wg.Add(1)
 	go func() {
 		defer r.wg.Done()
+		defer func() {
+			if recover() != nil {
+				// Never log panic values: a dependency could include a credential.
+				logger.Errorf(ctx, "business data maintenance stopped unexpectedly")
+			}
+		}()
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -148,6 +184,9 @@ func (s businessUsageSink) RecordBusinessUsage(ctx context.Context, p businessda
 		!businessdata.IsBusinessToolName(p.ToolName) {
 		return fmt.Errorf("business data usage unavailable")
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	caller := types.Caller{UserID: p.PrincipalID}
 	if p.CallerTenantID != nil {
 		caller.TenantID = uint64(*p.CallerTenantID)
@@ -157,7 +196,9 @@ func (s businessUsageSink) RecordBusinessUsage(ctx context.Context, p businessda
 	ctx = types.WithTenantAPIKeyScope(ctx, types.TenantAPIKeyScope{KeyID: uint64(p.APIKeyID)})
 	return s.usage.RecordInboundMCP(ctx, types.MCPUsageReport{
 		EventKey: p.EventKey, ToolName: p.ToolName, EntryPoint: "go_personal", Transport: "streamable_http",
-		ClientName: p.ClientName, ClientVersion: p.ClientVersion, ClientSource: p.ClientSource,
-		TraceID: p.TraceID, Success: p.Success, ErrorCode: p.ErrorCode, LatencyMs: p.LatencyMs, OccurredAt: p.OccurredAt,
+		ClientName: p.ClientName, ClientVersion: p.ClientVersion,
+		ClientSource: p.ClientSource,
+		TraceID:      p.TraceID, Success: p.Success, ErrorCode: p.ErrorCode,
+		LatencyMs: p.LatencyMs, OccurredAt: p.OccurredAt,
 	})
 }
