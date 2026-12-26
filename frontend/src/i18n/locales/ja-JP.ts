@@ -4205,6 +4205,7 @@ const messages = {
     wikiAffectedCount: '{count}件のページリンクを更新しました',
     processError: '処理エラー',
     executionFailed: '回答は正常に完了しませんでした。再試行するか、会話の詳細を確認してください。',
+    executionCoverageTimeout: '知識ベースの検索がタイムアウトし、すべてのソースを確認できませんでした。知識ベースの範囲を絞るか、後で再試行してください。',
     executionFailedUnverified: '回答は正常に完了しませんでした。上に表示された内容は完全な回答ではありません。',
     executionFailedUsageUnknown: '失敗したターンのトークン使用量は報告されませんでした。',
     sessionExcerpt: 'セッション抜粋',

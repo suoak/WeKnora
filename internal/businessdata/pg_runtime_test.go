@@ -47,6 +47,16 @@ func TestBusinessDataParseOutboxProjection(t *testing.T) {
 	if _, err := parseOutboxProjection("bd-1", "aaaaaaaa-0000-0000-0000-000000000001", "{bad"); err == nil {
 		t.Fatal("invalid JSON must be rejected")
 	}
+	unknown := `{"event_key":"bd-1","query_id":"aaaaaaaa-0000-0000-0000-000000000001",` +
+		`"principal_type":"user","user_id":"u1","api_key_id":42,"entry_point":"external",` +
+		`"tool_name":"query_business_data","status":"succeeded","success":true,` +
+		`"latency_ms":12,"occurred_at":"2026-12-25T00:00:00Z","sql":"select 1"}`
+	if _, err := parseOutboxProjection("bd-1", "aaaaaaaa-0000-0000-0000-000000000001", unknown); err == nil {
+		t.Fatal("unknown projection fields must be rejected")
+	}
+	if _, err := parseOutboxProjection("bd-1", "aaaaaaaa-0000-0000-0000-000000000001", raw+" {}"); err == nil {
+		t.Fatal("trailing JSON token must be rejected")
+	}
 }
 
 func TestPGSourceLoadGrantInvalidInputs(t *testing.T) {

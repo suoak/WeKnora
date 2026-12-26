@@ -50,8 +50,8 @@ func TestPortalSQLDimensionAndCanonicalEquivalencePostgres(t *testing.T) {
 	} {
 		require.NoError(t, db.Exec(sql).Error)
 	}
-	old := portalCanonicalPredicate("?", false, true)
-	newPredicate := portalDimensionCanonicalPredicate("?", false, true)
+	old := portalCanonicalPredicate(db, "?", false, true)
+	newPredicate := portalDimensionCanonicalPredicate(db, "?", false, true)
 	require.Contains(t, newPredicate, " OFFSET 0)")
 	// Incompatible rows deliberately include NULL and invalid dimensions.
 	for _, dimensions := range [][]any{{1024}, {1024, 798}, {1024, 3584}, {nil}, {0}, {-1}, {}} {
@@ -183,7 +183,7 @@ func TestPortalSQLDimensionAndCanonicalEquivalencePostgres(t *testing.T) {
 		defer func() { require.NoError(t, db.Exec("DELETE FROM embeddings WHERE id=9999").Error) }()
 		for _, public := range []bool{false, true} {
 			for _, local := range []bool{false, true} {
-				for _, sql := range portalVectorEquivalenceQueries(public, local) {
+				for _, sql := range portalVectorEquivalenceQueries(db, public, local) {
 					var rows []pgVectorWithScore
 					err := db.Raw(sql, "[1,0,0]", 1024, 1, types.ChunkSourceType, "kb", "viewer", 200, 2, 1).
 						Scan(&rows).Error
@@ -247,7 +247,7 @@ func TestPortalSQLDimensionAndCanonicalEquivalencePostgres(t *testing.T) {
 			Order("id").Scan(&after).Error)
 		require.Equal(t, before, after, mutation)
 		for _, public := range []bool{false, true} {
-			candidate := portalDimensionCanonicalPredicate("?", public, true)
+			candidate := portalDimensionCanonicalPredicate(db, "?", public, true)
 			baseline := strings.TrimSuffix(candidate, " OFFSET 0)") + ")"
 			type ranked struct {
 				ID       int
@@ -284,7 +284,7 @@ func assertPortalVectorEquivalent(t *testing.T, db *gorm.DB,
 ) {
 	t.Helper()
 	for _, local := range []bool{false, true} {
-		queries := portalVectorEquivalenceQueries(public, local)
+		queries := portalVectorEquivalenceQueries(db, public, local)
 		args := []any{"[1,0,0]", 1024, 1, types.ChunkSourceType, "kb", "viewer", 200, threshold, limit}
 		var before, after []pgVectorWithScore
 		for _, query := range []struct {
@@ -298,7 +298,7 @@ func assertPortalVectorEquivalent(t *testing.T, db *gorm.DB,
 	}
 }
 
-func portalVectorEquivalenceQueries(public bool, local ...bool) [2]string {
+func portalVectorEquivalenceQueries(db *gorm.DB, public bool, local ...bool) [2]string {
 	ctx := context.Background()
 	if len(local) == 1 && local[0] {
 		ctx = types.WithLocalSourceContentRead(ctx)
@@ -308,7 +308,7 @@ func portalVectorEquivalenceQueries(public bool, local ...bool) [2]string {
 	privateOld := privateSourceCandidatePredicate("$6")
 	privateNew := portalExcludedSet("embeddings.knowledge_base_id",
 		"SELECT kb_id FROM feishu_private_kbs WHERE kb_id IS NOT NULL AND owner_id <> $6")
-	oldWhere := base + " AND " + portalCanonicalPredicate("$3", public, true) +
+	oldWhere := base + " AND " + portalCanonicalPredicate(db, "$3", public, true) +
 		" AND " + legacySourceCandidatePredicate(ctx) + " AND " + privateOld
 	newWhere := base + " AND " + portalBulkSourcePredicate(ctx) + " AND " + privateNew
 	beforeSQL := fmt.Sprintf(`WITH authorized AS MATERIALIZED (
@@ -318,6 +318,6 @@ func portalVectorEquivalenceQueries(public bool, local ...bool) [2]string {
  1-(embedding::halfvec(3) <=> $1::halfvec(3)) AS score
  FROM authorized WHERE $7::int>0 AND (embedding::halfvec(3) <=> $1::halfvec(3)) <= $8
  ORDER BY (embedding::halfvec(3) <=> $1::halfvec(3)),id LIMIT $9`, portalCanonicalTextProjection(), oldWhere)
-	afterSQL := portalVectorSQL(3, "$3", "acl_c.knowledge_base_id IN ($5)", newWhere, public, true, 7, 8, 9)
+	afterSQL := portalVectorSQL(db, 3, "$3", "acl_c.knowledge_base_id IN ($5)", newWhere, public, true, 7, 8, 9)
 	return [2]string{beforeSQL, afterSQL}
 }

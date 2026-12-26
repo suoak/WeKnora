@@ -209,6 +209,9 @@ func (s *knowledgeBaseService) validateSameEmbeddingModel(
 	if len(kbs) <= 1 {
 		return nil
 	}
+	if ctx != nil && ctx.Value(webScopedGroupValidatedKey{}) != nil {
+		return nil
+	}
 	keys := s.ResolveEmbeddingModelKeys(ctx, kbs)
 	var seen string
 	for _, kb := range kbs {

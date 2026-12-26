@@ -59,7 +59,7 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 		// Each OR branch retains its own complete scope/source/public policy.
 		user := types.CallerFromContext(current).UserID
 		branch := g.db.Where(
-			portalReadCanonicalPredicate(current, "?", binding.Public, binding.Public),
+			portalReadCanonicalPredicate(current, g.db, "?", binding.Public, binding.Public),
 			d.TenantID, types.ChunkSourceType,
 		).
 			Where(privateSourceCandidatePredicate("?"), types.CallerFromContext(current).UserID).

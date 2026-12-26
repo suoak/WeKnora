@@ -361,8 +361,11 @@ func (g *pgRepository) keywordsRetrieve(
 		conds = append(conds, clause.Expr{SQL: legacySourceCandidatePredicate(ctx)})
 	}
 	if tenant, protected := access.PortalRetrievalTenant(ctx); protected {
-		conds = append(conds, clause.Expr{SQL: portalReadCanonicalPredicate(ctx, "?", access.PortalRetrievalPublic(ctx),
-			access.PortalRetrievalPublishedDefaults(ctx)), Vars: []interface{}{tenant, types.ChunkSourceType}})
+		conds = append(conds, clause.Expr{
+			SQL: portalReadCanonicalPredicate(ctx, g.db, "?", access.PortalRetrievalPublic(ctx),
+				access.PortalRetrievalPublishedDefaults(ctx)),
+			Vars: []interface{}{tenant, types.ChunkSourceType},
+		})
 	}
 
 	// KnowledgeBaseIDs and KnowledgeIDs use AND logic
@@ -559,7 +562,7 @@ func (g *pgRepository) vectorRetrieve(
 		}
 		relation := func() *gorm.DB {
 			q := g.db.WithContext(ctx).Table("embeddings").Select("1").
-				Where(portalReadDimensionCanonicalPredicate(ctx, "?", access.PortalRetrievalPublic(ctx),
+				Where(portalReadDimensionCanonicalPredicate(ctx, g.db, "?", access.PortalRetrievalPublic(ctx),
 					access.PortalRetrievalPublishedDefaults(ctx)), tenant, types.ChunkSourceType).
 				Where("knowledge_base_id IN ?", params.KnowledgeBaseIDs).
 				Where("is_enabled IS NULL OR is_enabled = true")
@@ -609,7 +612,7 @@ func (g *pgRepository) vectorRetrieve(
 	if tenant, protected := access.PortalRetrievalTenant(ctx); protected {
 		portalTenantPlaceholder = fmt.Sprintf("$%d", len(allVars)+1)
 		if !orderedPortalVector {
-			whereParts = append(whereParts, portalReadCanonicalPredicate(ctx, portalTenantPlaceholder,
+			whereParts = append(whereParts, portalReadCanonicalPredicate(ctx, g.db, portalTenantPlaceholder,
 				access.PortalRetrievalPublic(ctx), access.PortalRetrievalPublishedDefaults(ctx)))
 		}
 		allVars = append(allVars, tenant, types.ChunkSourceType)
@@ -779,7 +782,7 @@ func (g *pgRepository) vectorRetrieve(
 			if access.PortalRetrievalGrouped(ctx) {
 				qualified += " AND embeddings.knowledge_base_id=scopes.kb"
 			}
-			querySQL = portalReadVectorSQL(ctx, dimension, portalTenantPlaceholder,
+			querySQL = portalReadVectorSQL(ctx, g.db, dimension, portalTenantPlaceholder,
 				strings.Join(portalChunkScopes, " AND "),
 				qualified, access.PortalRetrievalPublic(ctx), access.PortalRetrievalPublishedDefaults(ctx),
 				subqueryLimitParam, thresholdParam, finalLimitParam)

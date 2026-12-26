@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
+	"strings"
 	"time"
 )
 
@@ -47,7 +49,7 @@ func (p *PGSourceConfigs) LoadGrant(ctx context.Context, userID, sourceID string
 	var grant VerifiedGrant
 	err := p.Control.pools.withBusinessTx(ctx, deadline, "",
 		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
-			row, rerr := readSourceRowTx(txCtx, tx, sourceID, false)
+			row, rerr := readSourceRowTx(txCtx, tx, sourceID, true)
 			if rerr != nil {
 				return codeError(CodeSourceUnavailable)
 			}
@@ -192,6 +194,7 @@ WHERE o.event_key = (
   LIMIT 1
   FOR UPDATE SKIP LOCKED
 )
+  AND o.state = 'pending'
 RETURNING o.event_key, o.query_id::text, o.projection::text, o.attempts`,
 				int(outboxClaimWindow/time.Second)).
 				Scan(&row.eventKey, &row.queryID, &row.projection, &row.attempts)
@@ -266,7 +269,13 @@ func outboxRetryDelay(attempts int) time.Duration {
 
 func parseOutboxProjection(eventKey, queryID, raw string) (OutboxProjection, error) {
 	var projection OutboxProjection
-	if err := json.Unmarshal([]byte(raw), &projection); err != nil {
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&projection); err != nil {
+		return OutboxProjection{}, errors.New("invalid outbox projection")
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
 		return OutboxProjection{}, errors.New("invalid outbox projection")
 	}
 	if projection.EventKey == "" || projection.EventKey != eventKey ||

@@ -6,6 +6,7 @@
       <t-icon class="execution-failure-icon" name="error-circle" />
       <div class="execution-failure-copy">
         <span class="execution-failure-title">{{ t('chat.executionFailed') }}</span>
+        <span v-if="failureCoverageTimeout" class="execution-failure-detail">{{ t('chat.executionCoverageTimeout') }}</span>
         <span v-if="failureTerminal" class="execution-failure-detail">{{ t('chat.executionFailedUnverified') }}</span>
         <span v-if="failureUsageUnknown" class="execution-failure-detail">{{ t('chat.executionFailedUsageUnknown') }}</span>
       </div>
@@ -1611,6 +1612,10 @@ const failureUsageUnknown = computed(() => {
   if (!terminal) return false
   if (terminal.usage_complete === true || terminal.usage) return false
   return true
+})
+const failureCoverageTimeout = computed(() => {
+  const terminal = failureTerminal.value
+  return Boolean(terminal && typeof terminal === 'object' && terminal.code === 'coverage_timeout')
 })
 
 const streamingMermaidSvgCache = ref<string[]>([]);

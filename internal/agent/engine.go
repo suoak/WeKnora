@@ -428,16 +428,24 @@ func (e *AgentEngine) Execute(
 			failure = classifyExecutionFailure(ctx, state, err)
 			state.LifecycleFailure = failure
 		}
+		errorCode := failure.Code
+		if errorCode == "" || errorCode == "unknown" {
+			errorCode = ""
+		}
 		e.eventBus.Emit(ctx, event.Event{
 			ID:        generateEventID("error"),
 			Type:      event.EventError,
 			SessionID: sessionID,
 			Data: event.ErrorData{
 				Error:          err.Error(),
+				ErrorCode:      errorCode,
 				Stage:          "agent_execution",
 				SessionID:      sessionID,
 				StopReason:     failure.StopReason,
 				DeadlineOrigin: failure.DeadlineOrigin,
+				TotalSteps:     failure.TotalSteps,
+				ToolCalls:      failure.ToolCalls,
+				DurationMs:     failure.DurationMs,
 			},
 		})
 		finishAgentSpan(agentSpan, state, err)
@@ -969,6 +977,8 @@ func retrievalSynthesisPrompt(reason retrievalStopReason) string {
 		stop = "New retrieval stopped at the agent iteration limit. "
 	case retrievalStopAccessDenied:
 		stop = "New retrieval stopped because a source authorization check denied access. "
+	case retrievalStopCoverageTimeout:
+		stop = "New retrieval stopped because the knowledge search time budget expired before coverage was complete. "
 	}
 	return "Tool execution has ended for this run. " + stop +
 		"Respond to the current task, including the latest user corrections and source restrictions " +
@@ -1459,11 +1469,27 @@ func (e *AgentEngine) lifecycleFailure(
 		return nil
 	}
 	if guards != nil {
-		if reason := string(guards.retrieval.stopReason); reason != "" {
-			failure.StopReason = reason
+		// A strict Web coverage timeout recorded on the tool batch is the real
+		// first cause. The scoped stream seal cancels the turn context, which
+		// would otherwise classify the ending as a generic parent cancellation.
+		// A real authorization/non-timeout denial always wins over the timeout.
+		coverageTimeout := access.IsWebKnowledgeCoverageTimeout(guards.retrieval.accessDenied) &&
+			!access.IsWebKnowledgeAuthorizationDenial(guards.retrieval.accessDenied) &&
+			!access.IsNonTimeoutWebKnowledgeCoverageFailure(guards.retrieval.accessDenied)
+		if coverageTimeout {
+			failure.Code = "coverage_timeout"
+			failure.StopReason = "coverage_timeout"
+			failure.DeadlineOrigin = "web_search_budget"
 		}
-		if origin := guards.retrieval.deadlineOrigin(e.currentTime()); origin != "none" {
-			failure.DeadlineOrigin = origin
+		// A coverage_timeout terminal keeps its paired stop reason and deadline
+		// origin; other recorded guards values must not overwrite them.
+		if !coverageTimeout {
+			if reason := string(guards.retrieval.stopReason); reason != "" {
+				failure.StopReason = reason
+			}
+			if origin := guards.retrieval.deadlineOrigin(e.currentTime()); origin != "none" {
+				failure.DeadlineOrigin = origin
+			}
 		}
 	}
 	toolCalls, _ := stateToolCounts(state)
@@ -1489,6 +1515,27 @@ func classifyExecutionFailure(
 		Code:  "execution_error",
 	}
 	switch {
+	case errors.Is(err, access.ErrForbidden), errors.Is(err, access.ErrUnauthorized),
+		access.IsNonTimeoutWebKnowledgeCoverageFailure(err):
+		// Real authorization/ACL denial or explicit non-timeout coverage
+		// failure always wins over a strict Web coverage timeout, including
+		// errors.Join combinations of the two.
+		terminal.Code = "access_denied"
+		terminal.StopReason = "access_denied"
+	case errors.Is(err, access.ErrWebKnowledgeCoverageTimeout):
+		// A strict Web coverage timeout must not be misclassified as a
+		// generic parent deadline or an authorization denial.
+		terminal.Code = "coverage_timeout"
+		terminal.StopReason = "coverage_timeout"
+		terminal.DeadlineOrigin = "web_search_budget"
+	case access.IsWebKnowledgeCoverageTimeout(err):
+		// Tool-result errors lose their typed wrapper when carried as safe
+		// strings; a deadline/cause marker still identifies a coverage timeout.
+		terminal.Code = "coverage_timeout"
+		terminal.StopReason = "coverage_timeout"
+		if errors.Is(err, context.DeadlineExceeded) {
+			terminal.DeadlineOrigin = "web_search_budget"
+		}
 	case errors.Is(err, context.DeadlineExceeded):
 		terminal.Code = "deadline_exceeded"
 		terminal.StopReason = "overall_deadline"
@@ -1497,8 +1544,7 @@ func classifyExecutionFailure(
 		terminal.Code = "cancelled"
 		terminal.StopReason = "parent_cancelled"
 		terminal.DeadlineOrigin = "parent"
-	case errors.Is(err, access.ErrForbidden), errors.Is(err, access.ErrUnauthorized),
-		errors.Is(err, access.ErrWebKnowledgeCoverageIncomplete):
+	case errors.Is(err, access.ErrWebKnowledgeCoverageIncomplete):
 		terminal.Code = "access_denied"
 		terminal.StopReason = "access_denied"
 	case errors.Is(err, errRetrievalSynthesisRequestedTools),
@@ -1507,7 +1553,8 @@ func classifyExecutionFailure(
 		terminal.Code = "synthesis_failed"
 		terminal.StopReason = "synthesis_failed"
 	}
-	if ctx != nil && ctx.Err() != nil && terminal.Code != "deadline_exceeded" && terminal.Code != "cancelled" {
+	if ctx != nil && ctx.Err() != nil && terminal.Code != "deadline_exceeded" &&
+		terminal.Code != "cancelled" && terminal.Code != "coverage_timeout" {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			terminal.Code = "deadline_exceeded"
 			terminal.StopReason = "overall_deadline"

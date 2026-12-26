@@ -11,6 +11,7 @@ import (
 
 	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
@@ -627,4 +628,88 @@ func TestWebScopedRangeAmplificationDoesNotGrantOrLeak(t *testing.T) {
 	require.False(t, result.Success)
 	require.NotContains(t, result.Output, "Procedure C")
 	require.ErrorIs(t, scope.ValidateOutput(ctx), access.ErrForbidden)
+}
+
+// TestWebScopedCoverageTimeoutThroughEngineIsCoverageTimeoutNotAccessDenied
+// reproduces the production incident chain without a model or live index:
+// a strict Web search whose tool result reports a coverage timeout must record
+// the coverage timeout failure and never synthesize a partial answer.
+func TestWebScopedCoverageTimeoutThroughEngineIsCoverageTimeoutNotAccessDenied(t *testing.T) {
+	user := scopedUser()
+	start := time.Now().Truncate(time.Second)
+	members := map[uint64]*types.TenantMember{
+		1: scopedMember(user.ID, 1),
+		2: scopedMember(user.ID, 2),
+	}
+	kbs := []*types.KnowledgeBase{newCrossSpaceKB("kb-a", 1), newCrossSpaceKB("kb-b", 2)}
+	docs := []*types.Knowledge{
+		scopedDoc("doc-a", 1, "kb-a", "Doc A"),
+		scopedDoc("doc-b", 2, "kb-b", "Doc B"),
+	}
+	svc := &crossSpaceKBService{
+		KBs: map[string]*types.KnowledgeBase{"kb-a": kbs[0], "kb-b": kbs[1]},
+		Results: map[string][]*types.SearchResult{
+			"kb-a": {syntheticResult("kb-a", "doc-a", "c-a", "Cached partial evidence", 10)},
+		},
+		failByKB: map[string]error{
+			"kb-b": access.NewWebKnowledgeCoverageTimeoutError(context.DeadlineExceeded),
+		},
+		calls: map[string]int{},
+	}
+	ctx := types.WithCaller(context.Background(), types.Caller{
+		UserID: user.ID, TenantID: 1, Role: types.TenantRoleViewer,
+	})
+	ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalWebUser, ID: user.ID})
+	ctx = types.WithExecutionTenant(ctx, 1)
+	users := &scopeUserLookup{users: map[string]*types.User{user.ID: user}}
+	memberLookup := &scopeMemberLookup{members: map[string]map[uint64]*types.TenantMember{user.ID: members}}
+	ws, err := access.NewWebWorkspaceAccessResolver(users, memberLookup, scopeTenantLookup{}).Resolve(ctx,
+		&types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces})
+	require.NoError(t, err)
+	ctx, err = ws.Context(ctx)
+	require.NoError(t, err)
+	byID := map[string]*types.Knowledge{}
+	for _, d := range docs {
+		byID[d.ID] = d
+	}
+	lookup := &scopeDocLookup{byID: byID, kbByID: map[string]*types.KnowledgeBase{"kb-a": kbs[0], "kb-b": kbs[1]}}
+	scope, err := access.NewWebKnowledgeReadScope(ctx, ws, kbs, lookup, scopePolicy{}, lookup)
+	require.NoError(t, err)
+	ctx, err = scope.Context(ctx)
+	require.NoError(t, err)
+
+	knowSvc := newScopedKnowledgeService(docs, nil)
+	chunkSvc := &scopedChunkService{repo: knowSvc.repo}
+	registry := agenttools.NewToolRegistry()
+	registry.RegisterTool(agenttools.NewSearchKnowledgeTool(svc, knowSvc, chunkSvc, types.SearchTargets{
+		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-a", TenantID: 1},
+		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-b", TenantID: 2},
+	}, nil, nil))
+	clock := newVirtualClock()
+	clock.Set(start)
+	engine := newTestEngine(t, &mockChat{responses: []mockResponse{
+		retrievalToolResponse("call-1", "search_knowledge", `{"query":"procedure"}`),
+		plainAnswerResponse("should never complete from timed-out coverage"),
+	}}, withMaxIterations(60))
+	engine.toolRegistry = registry
+	engine.now = clock.Now
+	var doneCount int
+	engine.eventBus.On(event.EventAgentFinalAnswer, func(_ context.Context, evt event.Event) error {
+		if evt.Data.(event.AgentFinalAnswerData).Done {
+			doneCount++
+		}
+		return nil
+	})
+	state, runErr := engine.executeLoop(ctx, &types.AgentState{}, "Explain the procedure",
+		emptyMessages(), nil, "sess", "msg")
+	require.Error(t, runErr)
+	require.ErrorIs(t, runErr, access.ErrWebKnowledgeCoverageTimeout)
+	require.ErrorIs(t, runErr, access.ErrWebKnowledgeCoverageIncomplete)
+	require.False(t, state.IsComplete)
+	require.Empty(t, state.FinalAnswer)
+	require.Zero(t, doneCount)
+	require.Empty(t, state.KnowledgeRefs)
+	require.NotNil(t, state.LifecycleFailure)
+	require.Equal(t, "coverage_timeout", state.LifecycleFailure.Code)
+	require.Equal(t, "coverage_timeout", state.LifecycleFailure.StopReason)
 }

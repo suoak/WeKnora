@@ -76,6 +76,7 @@ const (
 	retrievalStopOverallDeadline   retrievalStopReason = "overall_deadline"
 	retrievalStopMaxIterations     retrievalStopReason = "max_iterations"
 	retrievalStopAccessDenied      retrievalStopReason = "access_denied"
+	retrievalStopCoverageTimeout   retrievalStopReason = "coverage_timeout"
 )
 
 type retrievalBudgets struct {
@@ -243,7 +244,12 @@ func (p *retrievalProgress) stopReasonAt(now time.Time) retrievalStopReason {
 	case p.accessDenied != nil:
 		// Source authorization or coverage failed closed: stop new tool work
 		// and let the caller propagate the authorization error rather than a
-		// budget fallback over cached evidence.
+		// budget fallback over cached evidence. A coverage timeout keeps its
+		// distinct stop reason so it is not reported as access_denied.
+		if errors.Is(p.accessDenied, access.ErrWebKnowledgeCoverageTimeout) ||
+			access.IsWebKnowledgeCoverageTimeout(p.accessDenied) {
+			return retrievalStopCoverageTimeout
+		}
 		return retrievalStopAccessDenied
 	case p.calls >= maxRetrievalToolCalls:
 		return retrievalStopCallLimit
@@ -436,11 +442,31 @@ func (p *retrievalProgress) observeAccessDenied(call types.ToolCall) {
 	if call.Result == nil || call.Result.Success {
 		return
 	}
-	if err := classifyRetrievalAccessError(call.Result.Error); err != nil {
-		if p.accessDenied == nil || errors.Is(err, access.ErrWebKnowledgeCoverageIncomplete) {
-			p.accessDenied = err
-		}
+	err := classifyRetrievalAccessError(call.Result.Error)
+	if err == nil {
+		return
 	}
+	// A real authorization denial or non-timeout coverage failure is sticky:
+	// a later or earlier coverage timeout must never overwrite it.
+	if isNonTimeoutAccessDenied(err) {
+		p.accessDenied = err
+		return
+	}
+	if p.accessDenied == nil || !isNonTimeoutAccessDenied(p.accessDenied) {
+		p.accessDenied = err
+	}
+}
+
+// isNonTimeoutAccessDenied reports an authorization/ACL denial or an explicit
+// non-timeout coverage failure that always takes precedence over a coverage
+// timeout in the recorded retrieval failure.
+func isNonTimeoutAccessDenied(err error) bool {
+	if err == nil {
+		return false
+	}
+	return access.IsWebKnowledgeAuthorizationDenial(err) ||
+		access.IsNonTimeoutWebKnowledgeCoverageFailure(err) ||
+		errors.Is(err, access.ErrForbidden) || errors.Is(err, access.ErrUnauthorized)
 }
 
 func classifyRetrievalAccessError(message string) error {
@@ -448,10 +474,8 @@ func classifyRetrievalAccessError(message string) error {
 	if msg == "" {
 		return nil
 	}
-	if strings.Contains(msg, strings.ToLower(access.ErrWebKnowledgeCoverageIncomplete.Error())) ||
-		strings.Contains(msg, "coverage is incomplete") {
-		return access.ErrWebKnowledgeCoverageIncomplete
-	}
+	// Real authorization/ACL denial markers win over any timeout wording that
+	// may appear alongside them (for example a joined error message).
 	for _, marker := range []string{
 		strings.ToLower(access.ErrForbidden.Error()),
 		strings.ToLower(access.ErrUnauthorized.Error()),
@@ -462,6 +486,19 @@ func classifyRetrievalAccessError(message string) error {
 		if strings.Contains(msg, marker) {
 			return access.ErrForbidden
 		}
+	}
+	if strings.Contains(msg, strings.ToLower(access.ErrWebKnowledgeCoverageTimeout.Error())) ||
+		strings.Contains(msg, "coverage timed out") {
+		return access.ErrWebKnowledgeCoverageTimeout
+	}
+	if strings.Contains(msg, strings.ToLower(access.ErrWebKnowledgeCoverageIncomplete.Error())) ||
+		strings.Contains(msg, "coverage is incomplete") {
+		// The public message is shared by timeout and authorization coverage
+		// failures; a deadline cause in the same text identifies a timeout.
+		if strings.Contains(msg, "deadline exceeded") || strings.Contains(msg, "timed out") {
+			return access.ErrWebKnowledgeCoverageTimeout
+		}
+		return access.ErrWebKnowledgeCoverageIncomplete
 	}
 	return nil
 }

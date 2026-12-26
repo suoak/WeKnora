@@ -11,6 +11,7 @@ import (
 	"time"
 
 	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/common"
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -557,6 +558,17 @@ func (e *AgentEngine) runToolCall(
 
 	principal, _ := types.PrincipalFromContext(ctx)
 	execTimeout := toolExecutionTimeout(tc.Function.Name, tc.Function.Arguments)
+	if tc.Function.Name == agenttools.ToolSearchKnowledge {
+		// A strict Web multi-KB search has its own configurable budget; give
+		// the tool enough wrapper headroom to return a structured coverage
+		// timeout rather than being cancelled first. Shorter retrieval/overall
+		// and parent deadlines remain in force through the parent context.
+		if _, strict, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx); strict && scopeErr == nil {
+			if strictTimeout := strictWebSearchToolTimeout(); strictTimeout > execTimeout {
+				execTimeout = strictTimeout
+			}
+		}
+	}
 	toolExecCtx := agenttools.WithToolExecContext(toolCtx, &agenttools.ToolExecContext{
 		SessionID:          sessionID,
 		AssistantMessageID: assistantMessageID,

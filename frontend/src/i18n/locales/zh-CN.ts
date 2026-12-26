@@ -4191,6 +4191,7 @@ export default {
     wikiAffectedCount: '{count} 个页面的链接已更新',
     processError: '处理出错',
     executionFailed: '本次回答未成功完成，请重试或查看会话详情。',
+    executionCoverageTimeout: '跨知识库检索超时，覆盖范围不完整；请缩小知识库范围或稍后重试。',
     executionFailedUnverified: '本次回答未成功完成，上方已有输出不构成完整答案。',
     executionFailedUsageUnknown: '本次失败轮次未上报 Token 用量。',
     sessionExcerpt: '会话摘录',
