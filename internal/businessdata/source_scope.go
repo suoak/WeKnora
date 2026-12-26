@@ -137,13 +137,27 @@ func boundaryFromContext(ctx context.Context) *sourceBoundary {
 
 // Recheck the complete live mapping under shared locks at admission and output.
 // Generic engine fixtures have no deployment boundary; runtime pools always do.
-func validateTrustedSourceTx(ctx context.Context, tx *sql.Tx, sourceID string, catalogVersion, sourceVersion int64) error {
+func validateTrustedSourceTx(ctx context.Context, tx *sql.Tx, sourceID string, catalogVersion, sourceVersion int64, tableID string, refs []Reference) error {
 	boundary := boundaryFromContext(ctx)
 	if boundary == nil {
 		return nil
 	}
 	if err := boundary.scope.validateVersions(sourceID, catalogVersion, sourceVersion); err != nil {
 		return err
+	}
+	approved, ok := boundary.scope.tables[tableID]
+	if !ok {
+		return codeError(CodeSourceUnavailable)
+	}
+	for _, ref := range refs {
+		if ref.RelationID != "" || (ref.TableID != "" && ref.TableID != tableID) {
+			return codeError(CodeSourceUnavailable)
+		}
+		if ref.FieldID != "" {
+			if _, ok := approved.Fields[ref.FieldID]; !ok {
+				return codeError(CodeSourceUnavailable)
+			}
+		}
 	}
 	_, err := readSourceRowTx(ctx, tx, sourceID, true)
 	if err != nil {

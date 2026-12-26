@@ -265,8 +265,26 @@ func TestTrustedSourceScopeMissingBindingRejectsBeforeCatalogSQL(t *testing.T) {
 	if CodeOf(err) != CodeSourceUnavailable || len(result.Tables) != 0 {
 		t.Fatal("unbound catalog not closed")
 	}
-	if err := validateTrustedSourceTx(ctx, nil, "synthetic-source", 1, 1); CodeOf(err) != CodeSourceUnavailable {
+	if err := validateTrustedSourceTx(ctx, nil, "synthetic-source", 1, 1, "synthetic", nil); CodeOf(err) != CodeSourceUnavailable {
 		t.Fatal("unbound admission/finalization admitted")
+	}
+}
+
+func TestTrustedSourceScopeUnapprovedQueryReferencesRefusedBeforeSQL(t *testing.T) {
+	scope, _, _ := syntheticSourceScope(t)
+	ctx := context.WithValue(context.Background(), sourceBoundaryKey{}, &sourceBoundary{scope: scope})
+	for _, tc := range []struct {
+		table string
+		refs  []Reference
+	}{
+		{"outside_table", nil},
+		{"logical_table", []Reference{{TableID: "outside_table"}}},
+		{"logical_table", []Reference{{FieldID: "outside_field"}}},
+		{"logical_table", []Reference{{RelationID: "outside_relation"}}},
+	} {
+		if err := validateTrustedSourceTx(ctx, nil, scope.binding.SourceID, 1, 1, tc.table, tc.refs); CodeOf(err) != CodeSourceUnavailable {
+			t.Fatal("unapproved query reference reached SQL")
+		}
 	}
 }
 
