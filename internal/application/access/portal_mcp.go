@@ -46,6 +46,16 @@ type PortalKBDirectory interface {
 	ListPortalMCPCandidates(context.Context) ([]PortalKBDescriptor, error)
 }
 
+// PortalMCPCandidateFilter optionally narrows parameterless enumeration to a
+// superset of candidates that may be authorized for the authenticated subject.
+// It never grants access: every returned candidate still requires the existing
+// live snapshot and policy authorization. Explicit selector resolution keeps
+// using the unfiltered directory so unknown and unauthorized selectors remain
+// indistinguishable.
+type PortalMCPCandidateFilter interface {
+	ListPortalMCPCandidatesForSubject(context.Context, string, types.TenantAPIKeyScope) ([]PortalKBDescriptor, error)
+}
+
 // ErrPortalKBAmbiguous requires the caller to select an exact authorized KB ID.
 var ErrPortalKBAmbiguous = errors.New("ambiguous knowledge base name; use an exact knowledge base ID")
 
@@ -115,7 +125,16 @@ func (r *PortalMCPResolver) Resolve(ctx context.Context, requested []string) ([]
 	if !employee {
 		return nil, ErrForbidden
 	}
-	candidates, err := r.Directory.ListPortalMCPCandidates(ctx)
+	var candidates []PortalKBDescriptor
+	if len(requested) == 0 {
+		if filter, ok := r.Directory.(PortalMCPCandidateFilter); ok {
+			candidates, err = filter.ListPortalMCPCandidatesForSubject(ctx, p.ID, key)
+		} else {
+			candidates, err = r.Directory.ListPortalMCPCandidates(ctx)
+		}
+	} else {
+		candidates, err = r.Directory.ListPortalMCPCandidates(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}

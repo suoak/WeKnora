@@ -1,14 +1,20 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/perftrace"
+	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -85,4 +91,45 @@ func TestPersonalFailureBoundaryRecordsPanicWithoutPayload(t *testing.T) {
 	require.True(t, result.IsError)
 	require.False(t, strings.Contains(result.Content[0].(mcp.TextContent).Text, "credential-token"))
 	require.Equal(t, "internal_panic", usageError(ctx, result, nil))
+}
+
+func TestPersonalScopeFailureRecordsBoundedCauseWithoutPayload(t *testing.T) {
+	var output bytes.Buffer
+	previous := logger.GetLogger(context.Background()).Logger.Out
+	logger.SetOutput(&output)
+	defer logger.SetOutput(previous)
+
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{access.ErrPortalKBAmbiguous, "invalid_arguments"},
+		{types.ErrDocumentSnapshotBudgetExceeded, "execution_budget_exhausted"},
+		{types.ErrLegacySourceRestricted, "source_proof_failed"},
+		{fmt.Errorf("opaque: %w", context.DeadlineExceeded), "request_deadline"},
+		{fmt.Errorf("opaque: %w", access.ErrUnauthorized), "permission_denied"},
+		{fmt.Errorf("opaque: %w", access.ErrForbidden), "unknown_execution_error"},
+		{errors.New("private-object credential-token SQL-password"), "unknown_execution_error"},
+	} {
+		ctx, trace := perftrace.New(context.Background())
+		recordPersonalScopeFailure(ctx, tc.err)
+		detail, ok := perftrace.FailureFromContext(ctx)
+		require.True(t, ok)
+		require.Equal(t, "scope_resolution", detail.Stage)
+		require.Equal(t, tc.want, detail.Cause)
+		encoded, err := json.Marshal(trace.Summary())
+		require.NoError(t, err)
+		for _, secret := range []string{"credential-token", "SQL-password", "private-object"} {
+			require.NotContains(t, string(encoded), secret)
+			require.NotContains(t, output.String(), secret)
+		}
+	}
+	require.Contains(t, output.String(), "scope_resolution_failed")
+	require.Contains(t, output.String(), "cause=request_deadline")
+
+	// A request without a trace still keeps its client-facing response intact.
+	out := httptest.NewRecorder()
+	writePersonalScopeError(out, httptest.NewRequest("POST", personalPath, nil), context.DeadlineExceeded)
+	require.Equal(t, http.StatusGatewayTimeout, out.Code)
+	require.Equal(t, "scope_timeout", out.Header().Get("X-KnowHub-Error-Code"))
 }

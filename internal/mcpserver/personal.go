@@ -262,6 +262,7 @@ func (s *PersonalServer) Handler() http.Handler {
 			}
 		} else if err := authorize(); err != nil {
 			if documentProtocolAllowed && errors.Is(err, access.ErrForbidden) {
+				recordPersonalScopeFailure(r.Context(), err)
 				// Keep the existing neutral tool denial for an authenticated Key.
 				// No handler runs without a live grant for the selected document.
 				w.Header().Set("Cache-Control", "private, no-store")
@@ -302,6 +303,7 @@ func personalMetadataMethod(method string) bool {
 }
 
 func writePersonalScopeError(w http.ResponseWriter, r *http.Request, err error) {
+	recordPersonalScopeFailure(r.Context(), err)
 	if errors.Is(err, access.ErrPortalKBAmbiguous) {
 		w.Header().Set("X-KnowHub-Error-Code", "ambiguous_knowledge_base")
 		http.Error(w, "ambiguous knowledge base name; use an exact knowledge base ID", http.StatusBadRequest)
