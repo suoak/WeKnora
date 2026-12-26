@@ -271,7 +271,6 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(middleware.NewDocumentCoreReadBoundary))
 	must(container.Provide(mcpserver.NewConfiguredPersonalServer))
 	must(container.Provide(provideBusinessDataRuntime))
-	must(container.Invoke(func(_ *BusinessDataRuntime) {}))
 	must(container.Provide(service.NewPersonalContent))
 	must(container.Decorate(mcpserver.ConfigurePersonalContentServer))
 	must(container.Decorate(handler.ConfigureTenantPersonalContent))
@@ -281,6 +280,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewDatasetService))
 	must(container.Provide(service.NewEvaluationService))
 	must(container.Provide(service.NewUserService))
+	must(container.Invoke(func(_ *BusinessDataRuntime) {}))
 	// Cross-workspace Web QA resolves read-only workspace access from live
 	// user, membership and tenant facts. The services already registered above
 	// satisfy the narrow lookup interfaces directly.
