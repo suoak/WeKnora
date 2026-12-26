@@ -289,15 +289,6 @@ func (r *PortalPublishedManifestRepository) readAndConsume(
 		}
 		// Full aggregate first: one result row; no old snapshot, full ID list,
 		// body, title, source credential, or chunk content is hydrated.
-		m := &types.PortalKBManifest{
-			Version:        types.PortalPublishedManifestVersion,
-			Kind:           types.PortalEvidencePublishedManifest,
-			UserID:         req.UserID,
-			KeyID:          req.KeyID,
-			TenantID:       req.TenantID,
-			CallerTenantID: req.CallerTenantID,
-			KBID:           req.KBID,
-		}
 		counts := `SELECT count(*) AS live_doc_count,
  count(*) FILTER (WHERE k.id='' OR k.tenant_id IS NULL OR k.tenant_id<>?) AS
    invalid_identity_count,
@@ -307,8 +298,27 @@ func (r *PortalPublishedManifestRepository) readAndConsume(
    '0001-01-01 00:00:00+00') AS missing_or_invalid_epoch_count,
  count(*) FILTER (WHERE ` + manifestBlockedPolicy + `) AS blocked_document_count,
  count(*) FILTER (WHERE ` + manifestReadable + `) AS readable_doc_count` + manifestInventory
-		if err := tx.Raw(counts, req.TenantID, req.KBID).Scan(m).Error; err != nil {
+		// GORM Scan clears a struct before populating selected columns. Keep
+		// aggregate results separate from the request and evidence bindings.
+		var live, invalid, badEpoch, blocked, readableCount int64
+		if err := tx.Raw(counts, req.TenantID, req.KBID).Row().Scan(
+			&live, &invalid, &badEpoch, &blocked, &readableCount,
+		); err != nil {
 			return err
+		}
+		m := &types.PortalKBManifest{
+			Version:                    types.PortalPublishedManifestVersion,
+			Kind:                       types.PortalEvidencePublishedManifest,
+			UserID:                     req.UserID,
+			KeyID:                      req.KeyID,
+			TenantID:                   req.TenantID,
+			CallerTenantID:             req.CallerTenantID,
+			KBID:                       req.KBID,
+			LiveDocCount:               live,
+			InvalidIdentityCount:       invalid,
+			MissingOrInvalidEpochCount: badEpoch,
+			BlockedDocumentCount:       blocked,
+			ReadableDocCount:           readableCount,
 		}
 		var invalidChunks int64
 		if err := tx.Raw(`SELECT count(*) FROM chunks c LEFT JOIN knowledges k ON k.id=c.knowledge_id
