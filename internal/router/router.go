@@ -103,6 +103,7 @@ type RouterParams struct {
 	WikiPageHandler              *handler.WikiPageHandler
 	MemoryHandler                *handler.MemoryHandler
 	UsageAnalyticsHandler        *handler.UsageAnalyticsHandler
+	BusinessDataAccessHandler    *handler.BusinessDataAccessHandler `optional:"true"`
 	HostSandbox                  service.HostSandboxManager
 }
 
@@ -362,6 +363,7 @@ func NewRouter(params RouterParams) *gin.Engine {
 		params.SystemHandler.BindDeploymentCapabilities(deploymentCapabilitiesFromRouter(params))
 		RegisterSystemRoutes(v1, params.SystemHandler, rbacGuards)
 		RegisterSystemAdminRoutes(v1, params.SystemHandler, params.AuditLogHandler, rbacGuards)
+		RegisterBusinessDataAccessRoutes(v1, params.BusinessDataAccessHandler, rbacGuards)
 		RegisterUsageAnalyticsRoutes(v1, params.UsageAnalyticsHandler, rbacGuards)
 		RegisterMCPServiceRoutes(v1, params.MCPServiceHandler, params.MCPCredentialsHandler, params.MCPOAuthHandler, rbacGuards)
 		RegisterWebSearchRoutes(v1, params.WebSearchHandler, rbacGuards)

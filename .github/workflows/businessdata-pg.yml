@@ -4,7 +4,8 @@ name: Business data PostgreSQL control plane
 # isolated synthetic PostgreSQL service. The database contains only synthetic
 # fixture rows created by the tests; no enterprise schema, real business data,
 # production hosts or credentials are involved. It does not change shared CI
-# guards, timeouts, dependencies or account configuration.
+# guards, timeouts or account configuration. Native SQLite/CGO prerequisites
+# below apply only to these disposable Linux jobs.
 
 on:
   pull_request:
@@ -25,6 +26,12 @@ on:
       - internal/router/personal_next_postgres_test.go
       - internal/router/personal_shared_identity_test.go
       - internal/application/service/personal_request_identity*
+      - internal/handler/business_data_access*
+      - internal/router/*business_data_access*
+      - internal/middleware/logger.go
+      - internal/middleware/logger_test.go
+      - internal/middleware/*log_privacy_test.go
+      - scripts/ci/businessdata_http/**
       - .github/workflows/businessdata-pg.yml
   workflow_dispatch:
 
@@ -37,6 +44,7 @@ permissions:
 
 env:
   GO_VERSION: "1.26.11"
+  CGO_ENABLED: "1"
   BUSINESSDATA_TEST_PG_DSN: postgres://postgres:synthetic-pg-password@127.0.0.1:5432/synthetic_business_data_test?sslmode=disable
 
 jobs:
@@ -56,17 +64,37 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: true
       - name: Install native SQLite headers
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsqlite3-dev
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsqlite3-dev build-essential pkg-config
+      - name: Bind admin HTTP evidence to checkout and source
+        env:
+          ADMIN_HTTP_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          ADMIN_HTTP_BASE_HEAD: ${{ github.event.pull_request.base.sha || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p application-evidence
+          python3 scripts/ci/businessdata_http/check_go_json.py source application-evidence/admin-http-source.json --head "$ADMIN_HTTP_SOURCE_HEAD" --base "$ADMIN_HTTP_BASE_HEAD"
+          python3 -m unittest discover -s scripts/ci/businessdata_http -p 'test_*.py' -v
+          test "$(go env CGO_ENABLED)" = 1
+          command -v gcc
+          pkg-config --exists sqlite3
       - name: Vet and race-test application wiring
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p application-evidence
           git rev-parse HEAD > application-evidence/source-commit.txt
-          go vet ./internal/config ./internal/container
+          go vet ./internal/config ./internal/container ./internal/handler ./internal/router ./internal/middleware
           go test -json -race -count=1 -timeout=10m ./internal/config | tee application-evidence/config.jsonl
           go test -json -race -count=1 -timeout=10m ./internal/container -run 'TestBusinessData|TestBuildContainerDependencyGraph' | tee application-evidence/container.jsonl
           go test -json -race -p 1 -count=1 -timeout=10m ./internal/mcpserver ./internal/router ./internal/application/service -run 'TestPersonalShared|TestPersonalRouting|TestPersonalRequestIdentity' | tee application-evidence/personal.jsonl
+          selector=$(python3 scripts/ci/businessdata_http/check_go_json.py pattern admin-http-unit)
+          set +e
+          go test -json -race -p 1 -count=1 -timeout=4m ./internal/handler ./internal/router ./internal/middleware -run "$selector" > application-evidence/admin-http-unit.jsonl 2> application-evidence/admin-http-unit.stderr
+          code=$?
+          set -e
+          printf '%s\n' "$code" > application-evidence/admin-http-unit.exit-code
+          python3 scripts/ci/businessdata_http/check_go_json.py verify admin-http-unit application-evidence/admin-http-unit.jsonl --exit-code "$code" --summary application-evidence/admin-http-unit-summary.json
       - name: Require assembly execution with no skips
         shell: bash
         run: |
@@ -82,6 +110,8 @@ jobs:
               "container": {
                   "TestBuildContainerDependencyGraph",
                   "TestBusinessDataContainerResolution",
+                  "TestBusinessDataAccessProductionDependencyGraph",
+                  "TestBusinessDataAccessProviderDefaultOff",
                   "TestBusinessDataDisabledDoesNotBuildOrReadKey",
                   "TestBusinessDataCloseBoundsUncooperativeMaintenance",
                   "TestBusinessDataCloseCancelsAndJoinsMaintenance",
@@ -115,6 +145,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: businessdata-application-${{ github.sha }}
+          if-no-files-found: error
           path: application-evidence/
 
   businessdata-pg:
@@ -142,6 +173,15 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
+
+      - name: Bind synthetic PG evidence to checkout and source
+        env:
+          ADMIN_HTTP_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          ADMIN_HTTP_BASE_HEAD: ${{ github.event.pull_request.base.sha || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/businessdata_http/check_go_json.py source admin-http-pg-source.json --head "$ADMIN_HTTP_SOURCE_HEAD" --base "$ADMIN_HTTP_BASE_HEAD"
 
       - name: Wait for synthetic PostgreSQL
         shell: bash
@@ -271,7 +311,7 @@ jobs:
           done
 
       - name: Install SQLite headers for real shared HTTP fixture
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsqlite3-dev
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsqlite3-dev build-essential pkg-config
 
       - name: Test fixture refusal guards with no skips
         shell: bash
@@ -302,14 +342,37 @@ jobs:
           go test -race -json -count=1 -timeout=2m -tags item7_policy_lock_integration ./internal/businessdata -run '^TestPGAdminAccessPolicyPutCrossAdminLockOrdering$' > phase1-management-lock.jsonl
           python3 -c 'import json; e=[json.loads(l) for l in open("phase1-management-lock.jsonl") if l.startswith("{")]; n="TestPGAdminAccessPolicyPutCrossAdminLockOrdering"; assert any(x.get("Test")==n and x.get("Action")=="pass" for x in e); assert not any(x.get("Action") in ("skip","fail","build-fail") for x in e)'
 
+      - name: Require six real admin HTTP PG tests normally and under race
+        env:
+          BUSINESSDATA_PHASE1_FIXTURE_OPT_IN: "1"
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(go env CGO_ENABLED)" = 1
+          command -v gcc
+          pkg-config --exists sqlite3
+          selector=$(python3 scripts/ci/businessdata_http/check_go_json.py pattern admin-http-pg)
+          for mode in normal race; do
+            race_flags=()
+            if [ "$mode" = race ]; then race_flags=(-race); fi
+            set +e
+            go test "${race_flags[@]}" -json -p 1 -count=1 -timeout=3m ./internal/router -run "$selector" > "admin-http-pg-$mode.jsonl" 2> "admin-http-pg-$mode.stderr"
+            code=$?
+            set -e
+            printf '%s\n' "$code" > "admin-http-pg-$mode.exit-code"
+            python3 scripts/ci/businessdata_http/check_go_json.py verify admin-http-pg "admin-http-pg-$mode.jsonl" --exit-code "$code" --summary "admin-http-pg-$mode-summary.json"
+          done
+
       - name: Preserve synthetic PostgreSQL evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: businessdata-pg-${{ github.sha }}
+          if-no-files-found: error
           path: |
             pg-test.log
             pg-race-test.log
             phase1-http.jsonl
             phase1-guard.jsonl
             phase1-management-lock.jsonl
+            admin-http-pg-*
