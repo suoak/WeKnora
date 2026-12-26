@@ -1,0 +1,510 @@
+[
+  {
+    "spec": {
+      "auth": "trust",
+      "user": "root",
+      "mode": "NN",
+      "method": "direct"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": true,
+      "phase": "CLIENT_EXIT",
+      "exit_code": 0,
+      "connection_command_complete": true,
+      "connection_established": "CONFIRMED",
+      "auth_subtype": "UNKNOWN"
+    }
+  },
+  {
+    "spec": {
+      "auth": "trust",
+      "user": "root",
+      "mode": "NN",
+      "method": "protocol"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": true,
+      "phase": "SCHEMA_BEGIN",
+      "echo_confirmed_count": 0,
+      "first_begin_echo_confirmed": false
+    }
+  },
+  {
+    "spec": {
+      "auth": "trust",
+      "user": "root",
+      "mode": "AN",
+      "method": "direct"
+    },
+    "expected": {
+      "status": "observed",
+      "reason": "NONE",
+      "stderr_present": false,
+      "warning_present": false,
+      "phase": "CLIENT_EXIT",
+      "exit_code": 0,
+      "connection_command_complete": true,
+      "connection_established": "CONFIRMED",
+      "auth_subtype": "UNKNOWN"
+    }
+  },
+  {
+    "spec": {
+      "auth": "trust",
+      "user": "root",
+      "mode": "AN",
+      "method": "protocol"
+    },
+    "expected": {
+      "status": "observed",
+      "reason": "NONE",
+      "stderr_present": false,
+      "warning_present": false,
+      "phase": "COMPLETE",
+      "echo_confirmed_count": 5,
+      "first_begin_echo_confirmed": true
+    }
+  },
+  {
+    "spec": {
+      "auth": "trust",
+      "user": "root",
+      "mode": "NA",
+      "method": "direct"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": true,
+      "phase": "CLIENT_EXIT",
+      "exit_code": 0,
+      "connection_command_complete": true,
+      "connection_established": "CONFIRMED",
+      "auth_subtype": "UNKNOWN"
+    }
+  },
+  {
+    "spec": {
+      "auth": "trust",
+      "user": "root",
+      "mode": "NA",
+      "method": "protocol"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": true,
+      "phase": "SCHEMA_BEGIN",
+      "echo_confirmed_count": 0,
+      "first_begin_echo_confirmed": false
+    }
+  },
+  {
+    "spec": {
+      "auth": "trust",
+      "user": "root",
+      "mode": "AA",
+      "method": "direct"
+    },
+    "expected": {
+      "status": "observed",
+      "reason": "NONE",
+      "stderr_present": false,
+      "warning_present": false,
+      "phase": "CLIENT_EXIT",
+      "exit_code": 0,
+      "connection_command_complete": true,
+      "connection_established": "CONFIRMED",
+      "auth_subtype": "UNKNOWN"
+    }
+  },
+  {
+    "spec": {
+      "auth": "trust",
+      "user": "root",
+      "mode": "AA",
+      "method": "protocol"
+    },
+    "expected": {
+      "status": "observed",
+      "reason": "NONE",
+      "stderr_present": false,
+      "warning_present": false,
+      "phase": "COMPLETE",
+      "echo_confirmed_count": 5,
+      "first_begin_echo_confirmed": true
+    }
+  },
+  {
+    "spec": {
+      "auth": "scram-sha-256",
+      "user": "root",
+      "mode": "NN",
+      "method": "direct"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": true,
+      "phase": "CLIENT_EXIT",
+      "exit_code": 2,
+      "connection_command_complete": false,
+      "connection_established": "UNKNOWN",
+      "auth_subtype": "NO_PASSWORD_SUPPLIED"
+    }
+  },
+  {
+    "spec": {
+      "auth": "scram-sha-256",
+      "user": "root",
+      "mode": "NN",
+      "method": "protocol"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": true,
+      "phase": "SCHEMA_BEGIN",
+      "echo_confirmed_count": 0,
+      "first_begin_echo_confirmed": false
+    }
+  },
+  {
+    "spec": {
+      "auth": "scram-sha-256",
+      "user": "root",
+      "mode": "AN",
+      "method": "direct"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": false,
+      "phase": "CLIENT_EXIT",
+      "exit_code": 2,
+      "connection_command_complete": false,
+      "connection_established": "UNKNOWN",
+      "auth_subtype": "NO_PASSWORD_SUPPLIED"
+    }
+  },
+  {
+    "spec": {
+      "auth": "scram-sha-256",
+      "user": "root",
+      "mode": "AN",
+      "method": "protocol"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": false,
+      "phase": "SCHEMA_BEGIN",
+      "echo_confirmed_count": 0,
+      "first_begin_echo_confirmed": false
+    }
+  },
+  {
+    "spec": {
+      "auth": "scram-sha-256",
+      "user": "root",
+      "mode": "DEFAULT_PASS_CANARY",
+      "method": "direct"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": false,
+      "phase": "CLIENT_EXIT",
+      "exit_code": 2,
+      "connection_command_complete": false,
+      "connection_established": "UNKNOWN",
+      "auth_subtype": "PASSWORD_AUTH_FAILED"
+    }
+  },
+  {
+    "spec": {
+      "auth": "scram-sha-256",
+      "user": "root",
+      "mode": "DEFAULT_SERVICE_CANARY",
+      "method": "direct"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": false,
+      "phase": "CLIENT_EXIT",
+      "exit_code": 2,
+      "connection_command_complete": false,
+      "connection_established": "UNKNOWN",
+      "auth_subtype": "SERVICE_FILE_ERROR"
+    }
+  },
+  {
+    "spec": {
+      "auth": "trust",
+      "user": "postgres",
+      "mode": "NN",
+      "method": "direct"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": true,
+      "phase": "CLIENT_EXIT",
+      "exit_code": 0,
+      "connection_command_complete": true,
+      "connection_established": "CONFIRMED",
+      "auth_subtype": "UNKNOWN"
+    }
+  },
+  {
+    "spec": {
+      "auth": "trust",
+      "user": "postgres",
+      "mode": "NN",
+      "method": "protocol"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": true,
+      "phase": "SCHEMA_BEGIN",
+      "echo_confirmed_count": 0,
+      "first_begin_echo_confirmed": false
+    }
+  },
+  {
+    "spec": {
+      "auth": "trust",
+      "user": "postgres",
+      "mode": "AN",
+      "method": "direct"
+    },
+    "expected": {
+      "status": "observed",
+      "reason": "NONE",
+      "stderr_present": false,
+      "warning_present": false,
+      "phase": "CLIENT_EXIT",
+      "exit_code": 0,
+      "connection_command_complete": true,
+      "connection_established": "CONFIRMED",
+      "auth_subtype": "UNKNOWN"
+    }
+  },
+  {
+    "spec": {
+      "auth": "trust",
+      "user": "postgres",
+      "mode": "AN",
+      "method": "protocol"
+    },
+    "expected": {
+      "status": "observed",
+      "reason": "NONE",
+      "stderr_present": false,
+      "warning_present": false,
+      "phase": "COMPLETE",
+      "echo_confirmed_count": 5,
+      "first_begin_echo_confirmed": true
+    }
+  },
+  {
+    "spec": {
+      "auth": "trust",
+      "user": "postgres",
+      "mode": "NA",
+      "method": "direct"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": true,
+      "phase": "CLIENT_EXIT",
+      "exit_code": 0,
+      "connection_command_complete": true,
+      "connection_established": "CONFIRMED",
+      "auth_subtype": "UNKNOWN"
+    }
+  },
+  {
+    "spec": {
+      "auth": "trust",
+      "user": "postgres",
+      "mode": "NA",
+      "method": "protocol"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": true,
+      "phase": "SCHEMA_BEGIN",
+      "echo_confirmed_count": 0,
+      "first_begin_echo_confirmed": false
+    }
+  },
+  {
+    "spec": {
+      "auth": "trust",
+      "user": "postgres",
+      "mode": "AA",
+      "method": "direct"
+    },
+    "expected": {
+      "status": "observed",
+      "reason": "NONE",
+      "stderr_present": false,
+      "warning_present": false,
+      "phase": "CLIENT_EXIT",
+      "exit_code": 0,
+      "connection_command_complete": true,
+      "connection_established": "CONFIRMED",
+      "auth_subtype": "UNKNOWN"
+    }
+  },
+  {
+    "spec": {
+      "auth": "trust",
+      "user": "postgres",
+      "mode": "AA",
+      "method": "protocol"
+    },
+    "expected": {
+      "status": "observed",
+      "reason": "NONE",
+      "stderr_present": false,
+      "warning_present": false,
+      "phase": "COMPLETE",
+      "echo_confirmed_count": 5,
+      "first_begin_echo_confirmed": true
+    }
+  },
+  {
+    "spec": {
+      "auth": "scram-sha-256",
+      "user": "postgres",
+      "mode": "NN",
+      "method": "direct"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": true,
+      "phase": "CLIENT_EXIT",
+      "exit_code": 2,
+      "connection_command_complete": false,
+      "connection_established": "UNKNOWN",
+      "auth_subtype": "NO_PASSWORD_SUPPLIED"
+    }
+  },
+  {
+    "spec": {
+      "auth": "scram-sha-256",
+      "user": "postgres",
+      "mode": "NN",
+      "method": "protocol"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": true,
+      "phase": "SCHEMA_BEGIN",
+      "echo_confirmed_count": 0,
+      "first_begin_echo_confirmed": false
+    }
+  },
+  {
+    "spec": {
+      "auth": "scram-sha-256",
+      "user": "postgres",
+      "mode": "AN",
+      "method": "direct"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": false,
+      "phase": "CLIENT_EXIT",
+      "exit_code": 2,
+      "connection_command_complete": false,
+      "connection_established": "UNKNOWN",
+      "auth_subtype": "NO_PASSWORD_SUPPLIED"
+    }
+  },
+  {
+    "spec": {
+      "auth": "scram-sha-256",
+      "user": "postgres",
+      "mode": "AN",
+      "method": "protocol"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": false,
+      "phase": "SCHEMA_BEGIN",
+      "echo_confirmed_count": 0,
+      "first_begin_echo_confirmed": false
+    }
+  },
+  {
+    "spec": {
+      "auth": "scram-sha-256",
+      "user": "postgres",
+      "mode": "DEFAULT_PASS_CANARY",
+      "method": "direct"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": false,
+      "phase": "CLIENT_EXIT",
+      "exit_code": 2,
+      "connection_command_complete": false,
+      "connection_established": "UNKNOWN",
+      "auth_subtype": "PASSWORD_AUTH_FAILED"
+    }
+  },
+  {
+    "spec": {
+      "auth": "scram-sha-256",
+      "user": "postgres",
+      "mode": "DEFAULT_SERVICE_CANARY",
+      "method": "direct"
+    },
+    "expected": {
+      "status": "stopped",
+      "reason": "NONEMPTY_STDERR",
+      "stderr_present": true,
+      "warning_present": false,
+      "phase": "CLIENT_EXIT",
+      "exit_code": 2,
+      "connection_command_complete": false,
+      "connection_established": "UNKNOWN",
+      "auth_subtype": "SERVICE_FILE_ERROR"
+    }
+  }
+]
