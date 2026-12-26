@@ -1,0 +1,89 @@
+name: Pure proc v5 isolated native verification
+
+on:
+  push:
+    branches: [verify/e2378-proc-v5-isolated-20261227]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pure-proc-v5-one-attempt
+  cancel-in-progress: false
+
+jobs:
+  native:
+    if: github.repository_id == '1341379570' && github.event.created == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      IMAGE: docker.io/library/python@sha256:b22e52bebdec5808415a214c52d9d46018095cdd48f998fb547ff481e5c8bbba
+      EXPECTED_BUNDLE_SUMS: 8b8a523185c0561aeb12f34d7317fea72cb604361f9239345f7c1ebaab37ffb4
+    steps:
+      - name: Checkout exact public commit and synthetic files only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: .ci/pure-proc-v5
+      - name: Check fixed inputs and prepare a fresh allowlisted copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          actual="$(sha256sum .ci/pure-proc-v5/SHA256SUMS.txt | cut -d ' ' -f 1)"
+          test "$actual" = "$EXPECTED_BUNDLE_SUMS"
+          (cd .ci/pure-proc-v5 && sha256sum -c SHA256SUMS.txt)
+          (cd .ci/pure-proc-v5 && python3 -B -m unittest -v test_isolation)
+          stage="$(mktemp -d /tmp/pure-proc-parent.XXXXXX)/bundle"
+          python3 -B .ci/pure-proc-v5/prepare_bundle.py .ci/pure-proc-v5 "$stage"
+          printf 'PURE_PROC_STAGE=%s\n' "$stage" >> "$GITHUB_ENV"
+      - name: Fetch fixed public image in trusted preparation
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull --platform linux/amd64 "$IMAGE"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE")" = linux/amd64
+          printf 'PUBLIC_COMMIT=%s\n' "$GITHUB_SHA"
+          printf 'SANDBOX_IMAGE=%s\n' "$IMAGE"
+      - name: Verify exact container isolation and run native tests once
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="pure-proc-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          docker create --name "$name" \
+            --platform linux/amd64 --pull=never --network=none --ipc=private \
+            --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+            --user 65534:65534 --pids-limit=64 --memory=256m \
+            --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777,size=64m \
+            --mount "type=bind,src=$PURE_PROC_STAGE,dst=/bundle,readonly" \
+            --workdir /bundle --entrypoint /bin/sh "$IMAGE" -ceu '
+              export PATH=/usr/local/bin:/usr/bin:/bin
+              test -x /usr/local/bin/python3
+              command -v gcc >/dev/null
+              env -i PATH=/usr/local/bin:/usr/bin:/bin TMPDIR=/tmp PYTHONDONTWRITEBYTECODE=1 python3 -B verify_isolation.py
+              env -i PATH=/usr/local/bin:/usr/bin:/bin TMPDIR=/tmp PYTHONDONTWRITEBYTECODE=1 python3 -B test_isolation.py
+              env -i PATH=/usr/local/bin:/usr/bin:/bin TMPDIR=/tmp PYTHONDONTWRITEBYTECODE=1 python3 -B test_native.py
+            '
+          docker inspect "$name" | python3 -c '
+          import json, os, sys
+          c = json.load(sys.stdin)[0]; h = c["HostConfig"]; m = c["Mounts"]
+          binds = [x for x in m if x["Type"] == "bind"]
+          assert len(binds) == 1
+          assert binds[0]["Source"] == os.environ["PURE_PROC_STAGE"]
+          assert binds[0]["Destination"] == "/bundle" and binds[0]["RW"] is False
+          assert h["NetworkMode"] == "none" and h["ReadonlyRootfs"] is True
+          assert h["PidsLimit"] == 64 and h["Memory"] == 268435456
+          assert h["Privileged"] is False and not h.get("CapAdd")
+          assert "ALL" in [x.upper() for x in h["CapDrop"]]
+          assert any(x.startswith("no-new-privileges") for x in h["SecurityOpt"])
+          assert h["PidMode"] == "" and h["IpcMode"] == "private"
+          assert c["Config"]["User"] == "65534:65534"
+          assert set(h["Tmpfs"]) == {"/tmp"}
+          assert all(x["Destination"] in ("/bundle", "/tmp") for x in m)
+          print("HOST_CONTAINER_POLICY=PASS")
+          '
+          timeout -k 5 90 docker start --attach "$name"
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$name")" = 0
