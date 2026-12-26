@@ -350,6 +350,8 @@ type ServiceDependencies struct {
 	// SourceID is the server-approved logical source for metadata calls. An
 	// empty value leaves metadata tools fail-closed.
 	SourceID string
+	// Authority resolves server-owned catalog and live grants after BEGIN.
+	Authority AuthorityLoader
 }
 
 // Service is the default-off application service boundary. It owns identity
@@ -357,13 +359,14 @@ type ServiceDependencies struct {
 // reviewed PGExecutor (query) and MetadataExecutor (list/schema). It never
 // auto-enables and never reads real secrets.
 type Service struct {
-	cfg      AssemblyConfig
-	control  *PGBeginAdmission
-	executor *PGExecutor
-	identity PersonalIdentityProvider
-	metadata *MetadataExecutor
-	sourceID string
-	now      NowFunc
+	cfg       AssemblyConfig
+	control   *PGBeginAdmission
+	executor  *PGExecutor
+	identity  PersonalIdentityProvider
+	metadata  *MetadataExecutor
+	sourceID  string
+	authority AuthorityLoader
+	now       NowFunc
 }
 
 // NewService builds the boundary. Invalid configuration, a missing PG control
@@ -373,7 +376,7 @@ type Service struct {
 func NewService(cfg AssemblyConfig, deps ServiceDependencies) *Service {
 	svc := &Service{
 		control: deps.Control, executor: deps.Executor, identity: deps.Identity,
-		metadata: deps.Metadata, sourceID: deps.SourceID,
+		metadata: deps.Metadata, sourceID: deps.SourceID, authority: deps.Authority,
 	}
 	if svc.now == nil {
 		svc.now = defaultNow()
@@ -556,12 +559,31 @@ func (s *Service) Call(ctx context.Context, in ServiceCallInput) (*ServiceCallRe
 	if s.executor == nil || s.executor.Control == nil {
 		return s.finalizeDenied(ctx, inv, in.RequestID, CodeCoordinatorUnavailable)
 	}
+	var attempt AttemptHandle
+	if s.authority != nil {
+		// Production HTTP wiring never accepts catalog/grant from a request.
+		// BEGIN precedes every authority read and all denial paths finalize it.
+		attempt, err = s.control.BeginAttempt(ctx, inv)
+		if err != nil {
+			return nil, fixedPublicError(err, CodeAuditUnavailable)
+		}
+		in.Catalog, in.Grant, err = s.authority.LoadAuthority(ctx, AuthorityRequest{
+			UserID: id.userID, SourceID: s.sourceID, EntryPoint: in.EntryPoint, OriginHeaders: in.OriginHeaders,
+		})
+		if err != nil {
+			return s.finalizeAttemptDenied(ctx, attempt, in.RequestID, CodeOf(err))
+		}
+	}
 	if in.Catalog.SourceID == "" || in.Grant.UserID != id.userID ||
 		!validAuthoritySnapshot(in.Catalog, in.Grant) {
+		if attempt.inv != nil {
+			return s.finalizeAttemptDenied(ctx, attempt, in.RequestID, CodePermissionDenied)
+		}
 		return s.finalizeDenied(ctx, inv, in.RequestID, CodePermissionDenied)
 	}
 	res, err := s.executor.Execute(ctx, PGExecuteRequest{
-		Inv: inv, RequestID: in.RequestID, RawQuery: in.RawQuery, Catalog: in.Catalog, Grant: in.Grant,
+		Attempt: attempt, Inv: inv, RequestID: in.RequestID,
+		RawQuery: in.RawQuery, Catalog: in.Catalog, Grant: in.Grant,
 	})
 	if err != nil {
 		return nil, fixedPublicError(err, CodeOf(err))
@@ -682,6 +704,7 @@ func (s *Service) buildInvocation(id sealedIdentity, in ServiceCallInput) (*Veri
 		ClientName:       in.ClientName,
 		ClientVersion:    in.ClientVersion,
 		ClientSource:     in.ClientSource,
+		OriginHeaders:    in.OriginHeaders,
 	})
 }
 
@@ -699,6 +722,19 @@ func (s *Service) finalizeDenied(
 	started, err := s.control.BeginAttempt(ctx, inv)
 	if err != nil {
 		return nil, fixedPublicError(err, CodeAuditUnavailable)
+	}
+	return s.finalizeAttemptDenied(ctx, started, requestID, code)
+}
+
+func (s *Service) finalizeAttemptDenied(
+	ctx context.Context, started AttemptHandle, requestID RequestID, code Code,
+) (*ServiceCallResult, error) {
+	inv := started.inv
+	if inv == nil {
+		return nil, codeError(CodeAuditUnavailable)
+	}
+	if !code.Valid() {
+		code = CodeCoordinatorUnavailable
 	}
 	cand := FinalizationCandidate{
 		Code: code, Stage: StageEncoded, Disposition: LeaseDispositionTerminal, RequestID: requestID,

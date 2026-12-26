@@ -158,11 +158,19 @@ func fixedCodeToAuditStatus(code Code) string {
 // policyGateCode returns the fixed denial code when the current authoritative
 // policy row denies this authenticated invocation (disabled business data or
 // an isolated entry point without allow_isolated_access).
-func policyGateCode(inv *VerifiedInvocation, enabled, allowIsolated bool) Code {
+func policyGateCode(inv *VerifiedInvocation, enabled, allowIsolated bool, originsJSON string) Code {
 	if !enabled {
 		return CodeBusinessDataDisabled
 	}
 	if inv != nil && inv.EntryPoint() == EntryPointIsolated && !allowIsolated {
+		return CodePermissionDenied
+	}
+	var origins []string
+	if json.Unmarshal([]byte(originsJSON), &origins) != nil || origins == nil ||
+		ValidateAssemblyConfig(AssemblyConfig{AllowedOrigins: origins}) != nil {
+		return CodeCoordinatorUnavailable
+	}
+	if inv != nil && !BusinessOriginAllowed(inv.originHeaders, origins) {
 		return CodePermissionDenied
 	}
 	return ""
@@ -229,16 +237,18 @@ func (a *PGBeginAdmission) Finalize(
 			// would-be success into a fixed denial before commit.
 			var policyVersion int64
 			var auditRequired, policyEnabled, allowIsolated bool
+			var policyOrigins string
 			if err := tx.QueryRowContext(txCtx, `
-SELECT version, enabled, allow_isolated_access, audit_required FROM business_data_policy
+SELECT version, enabled, allow_isolated_access, audit_required, allowed_origins::text FROM business_data_policy
 WHERE namespace = $1 FOR SHARE`, PGNamespaceDefault).
-				Scan(&policyVersion, &policyEnabled, &allowIsolated, &auditRequired); err != nil {
+				Scan(&policyVersion, &policyEnabled, &allowIsolated, &auditRequired, &policyOrigins); err != nil {
 				return classifyPGError(err)
 			}
 			if !auditRequired {
 				return codeError(CodeCoordinatorUnavailable)
 			}
-			if policyDecisionCode := policyGateCode(inv, policyEnabled, allowIsolated); policyDecisionCode != "" {
+			policyDecisionCode := policyGateCode(inv, policyEnabled, allowIsolated, policyOrigins)
+			if policyDecisionCode != "" {
 				// Current authoritative policy denies this invocation: force the
 				// fixed policy denial regardless of candidate outcome, before any
 				// audit/outbox/lease write.
