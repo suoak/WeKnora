@@ -18,7 +18,13 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
+type diagnosticReader func(context.Context, string, repository.WikiSourceDiagnosticScope, time.Duration) (repository.WikiSourceDiagnosticReport, error)
+
 func run(args []string, stdout io.Writer) error {
+	return runWithReader(args, stdout, readDiagnosticDatabase)
+}
+
+func runWithReader(args []string, stdout io.Writer, read diagnosticReader) error {
 	fs := flag.NewFlagSet("wiki-source-diagnose", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	tenant := fs.Uint64("tenant", 0, "exact owning tenant")
@@ -47,14 +53,10 @@ func run(args []string, stdout io.Writer) error {
 	if dsn == "" {
 		return errors.New("diagnostic_database_not_configured")
 	}
-	db, err := sql.Open("pgx", dsn)
+	result, err := read(context.Background(), dsn, scope, *deadline)
 	if err != nil {
 		return errors.New("diagnostic_database_unavailable")
 	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-	result := repository.DiagnoseWikiSource(context.Background(), db, scope, *deadline)
 	result.Runtime = runtime
 	result.SourceSHA = "unknown"
 	if info, ok := debug.ReadBuildInfo(); ok {
@@ -75,6 +77,17 @@ func run(args []string, stdout io.Writer) error {
 		return errors.New("diagnostic_incomplete")
 	}
 	return nil
+}
+
+func readDiagnosticDatabase(ctx context.Context, dsn string, scope repository.WikiSourceDiagnosticScope, deadline time.Duration) (repository.WikiSourceDiagnosticReport, error) {
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return repository.WikiSourceDiagnosticReport{}, errors.New("diagnostic_database_unavailable")
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	return repository.DiagnoseWikiSource(ctx, db, scope, deadline), nil
 }
 
 func main() {

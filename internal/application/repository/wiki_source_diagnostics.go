@@ -116,7 +116,7 @@ func diagnoseWikiSourceTx(ctx context.Context, db *sql.DB) (*sql.Tx, error) {
 func DiagnoseWikiSource(ctx context.Context, db *sql.DB, scope WikiSourceDiagnosticScope, timeout time.Duration) (out WikiSourceDiagnosticReport) {
 	out = WikiSourceDiagnosticReport{SchemaVersion: 1, SourceSHA: "unknown", Scope: scope, ObservedStart: time.Now().UTC(), ReadOnly: true,
 		QueryBounds: WikiSourceDiagnosticBounds{TimeoutMS: timeout.Milliseconds(), StatementMS: 8000, LockMS: 2000, Ops: 32, SpansPerLane: 128},
-		Status:      "unknown", Truncated: map[string]bool{}, Unknowns: []string{"queue_task_state", "generation_lease_ttl", "source_proof_validity", "committed_page_proof", "finalize_internal_phase"}}
+		Status:      "unknown", Truncated: map[string]bool{}, Unknowns: diagnosticBaseUnknowns()}
 	defer func() { out.ObservedEnd = time.Now().UTC() }()
 	if !scope.Valid() || timeout <= 0 || timeout > 8*time.Second || db == nil {
 		// Invalid caller strings never reach a report or a SQL/log parameter.
@@ -143,11 +143,27 @@ func DiagnoseWikiSource(ctx context.Context, db *sql.DB, scope WikiSourceDiagnos
 		out.WikiSpans = nil
 		out.LastCompletedPageSpanAt = nil
 		out.Truncated = map[string]bool{}
-		out.Unknowns = append(out.Unknowns, diagnosticReadReason(ctx, err))
+		out.Unknowns = append(diagnosticBaseUnknowns(), diagnosticReadReason(ctx, err))
 		return
 	}
 	out.Status = "observed"
 	return
+}
+
+func diagnosticBaseUnknowns() []string {
+	return []string{"queue_task_state", "generation_lease_ttl", "source_proof_validity", "committed_page_proof", "finalize_internal_phase"}
+}
+
+// Timestamps are bounded text, never SQL casts of untrusted legacy JSON.
+func diagnosticBlockTime(value string) (*time.Time, bool) {
+	if value == "" {
+		return nil, false
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return nil, false
+	}
+	return &parsed, true
 }
 
 func diagnosticReadReason(ctx context.Context, err error) string {
@@ -193,6 +209,11 @@ func diagnosticFingerprint(value string) string {
 	return value
 }
 
+// predicate is constructed only from the two fixed reader lanes below.
+func wikiDiagnosticSpanQuery(predicate string) string {
+	return `SELECT id,kind,CASE WHEN name IN ('docreader','chunking','embedding','multimodal','postprocess') THEN name WHEN name LIKE 'postprocess.wiki.page[%' THEN 'wiki_page' WHEN name LIKE 'postprocess.wiki%' THEN 'wiki' ELSE 'other' END,status,started_at,finished_at FROM knowledge_processing_spans WHERE knowledge_id=$1 AND attempt=$2 AND ` + predicate + ` ORDER BY id DESC LIMIT 129`
+}
+
 func readWikiSourceDiagnostic(ctx context.Context, tx *sql.Tx, out *WikiSourceDiagnosticReport) error {
 	s := out.Scope
 	d := &WikiSourceDiagnosticDocument{}
@@ -204,7 +225,7 @@ func readWikiSourceDiagnostic(ctx context.Context, tx *sql.Tx, out *WikiSourceDi
 	if err != nil {
 		return err
 	}
-	d.ParseStatus = diagnosticEnum(d.ParseStatus, "pending", "processing", "finalizing", "completed", "failed", "deleting")
+	d.ParseStatus = diagnosticEnum(d.ParseStatus, "pending", "processing", "finalizing", "completed", "failed", "cancelled", "deleting")
 	d.SummaryStatus = diagnosticEnum(d.SummaryStatus, "pending", "processing", "completed", "failed", "none", "")
 	if err = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(attempt),0) FROM knowledge_processing_spans WHERE knowledge_id=$1`, s.Source).Scan(&d.LatestObservedAttempt); err != nil {
 		return err
@@ -236,14 +257,22 @@ func readWikiSourceDiagnostic(ctx context.Context, tx *sql.Tx, out *WikiSourceDi
 		out.Ops = out.Ops[:32]
 	}
 	b := &WikiSourceDiagnosticBlock{}
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(LEFT(payload->>'reason',80),''),NULLIF(payload->>'checked_at','')::timestamptz,NULLIF(payload->>'retry_after','')::timestamptz,COALESCE(LEFT(payload->>'dependency_fingerprint',65),'')
+	var checkedAt, retryAfter string
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(LEFT(payload->>'reason',80),''),LEFT(COALESCE(payload->>'checked_at',''),64),LEFT(COALESCE(payload->>'retry_after',''),64),COALESCE(LEFT(payload->>'dependency_fingerprint',65),'')
  FROM task_pending_ops WHERE tenant_id=$1 AND scope='wiki_processing_state' AND scope_id=$2 AND task_type='wiki:state' ORDER BY id DESC LIMIT 1`, s.Tenant, s.KB).
-		Scan(&b.Reason, &b.CheckedAt, &b.RetryAfter, &b.DependencyFingerprint)
+		Scan(&b.Reason, &checkedAt, &retryAfter, &b.DependencyFingerprint)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	if err == nil {
-		b.Reason = diagnosticEnum(b.Reason, "", "resolved", "source_verification_required", "verified_regeneration_required", "strict_table_review_required")
+		b.Reason = diagnosticEnum(b.Reason, "", "resolved", "source_verification_required", "verified_regeneration_required", "strict_table_review_required", "strict_table_configuration_required")
+		var valid bool
+		if b.CheckedAt, valid = diagnosticBlockTime(checkedAt); !valid {
+			out.Unknowns = append(out.Unknowns, "block_checked_at_unknown")
+		}
+		if b.RetryAfter, valid = diagnosticBlockTime(retryAfter); !valid {
+			out.Unknowns = append(out.Unknowns, "block_retry_after_unknown")
+		}
 		b.DependencyFingerprint = diagnosticFingerprint(b.DependencyFingerprint)
 		out.Block = b
 	} else {
@@ -254,7 +283,7 @@ func readWikiSourceDiagnostic(ctx context.Context, tx *sql.Tx, out *WikiSourceDi
 		if lane == "wiki" {
 			predicate = "name LIKE 'postprocess.wiki%'"
 		}
-		rows, err = tx.QueryContext(ctx, `SELECT id,kind,CASE WHEN name IN ('docreader','chunking','embedding','multimodal','postprocess') THEN name WHEN name LIKE 'postprocess.wiki.page[%]' THEN 'wiki_page' WHEN name LIKE 'postprocess.wiki%' THEN 'wiki' ELSE 'other' END,status,started_at,finished_at FROM knowledge_processing_spans WHERE knowledge_id=$1 AND attempt=$2 AND `+predicate+` ORDER BY id DESC LIMIT 129`, s.Source, d.LatestObservedAttempt)
+		rows, err = tx.QueryContext(ctx, wikiDiagnosticSpanQuery(predicate), s.Source, d.LatestObservedAttempt)
 		if err != nil {
 			return err
 		}
@@ -287,8 +316,11 @@ func readWikiSourceDiagnostic(ctx context.Context, tx *sql.Tx, out *WikiSourceDi
 	}
 	// A completed page span is observed progress, not proof that a page CAS
 	// committed. Neither claim time nor a running span heartbeat advances it.
-	if err = tx.QueryRowContext(ctx, `SELECT MAX(finished_at) FROM knowledge_processing_spans WHERE knowledge_id=$1 AND attempt=$2 AND name LIKE 'postprocess.wiki.page[%]' AND status='done'`, s.Source, d.LatestObservedAttempt).Scan(&out.LastCompletedPageSpanAt); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT MAX(finished_at) FROM knowledge_processing_spans WHERE knowledge_id=$1 AND attempt=$2 AND name LIKE 'postprocess.wiki.page[%' AND status='done'`, s.Source, d.LatestObservedAttempt).Scan(&out.LastCompletedPageSpanAt); err != nil {
 		return err
+	}
+	if out.LastCompletedPageSpanAt == nil {
+		out.Unknowns = append(out.Unknowns, "completed_page_progress_unproven")
 	}
 	verifiedAttempt := d.LatestObservedAttempt > 0 && len(out.Ops) > 0 && !out.Truncated["ops"]
 	for _, op := range out.Ops {

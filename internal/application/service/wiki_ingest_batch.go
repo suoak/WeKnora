@@ -1382,7 +1382,10 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	// written, not after the debounce window. This is a cheap status flip.
 	if len(allPagesAffected) > 0 {
 		logger.Infof(ctx, "wiki ingest: publishing draft pages")
-		if err := s.publishDraftPages(tailCtx, payload.KnowledgeBaseID, allPagesAffected); err != nil {
+		publishDone := wikiBeginPhase(tailCtx, "publish_drafts", "")
+		publishErr := s.publishDraftPages(tailCtx, payload.KnowledgeBaseID, allPagesAffected)
+		publishDone(publishErr)
+		if err := publishErr; err != nil {
 			// Publication is required for every source kind, not only personal
 			// first-add documents. Keep original operations/counter slots until
 			// a bounded retry actually publishes the generated pages.
@@ -3102,7 +3105,10 @@ func (s *wikiIngestService) reduceSlugUpdates(
 		if !rowCorrectionAttempted &&
 			s.canAttemptWikiRowRefusalCorrection(ctx, kbID, tenantID, updates, batchCtx, err) {
 			rowCorrectionAttempted = true
-			if sourceErr := s.checkWikiPageRetrySources(ctx, kbID, updates); sourceErr != nil {
+			correctionProofDone := wikiBeginPhase(ctx, "source_proof", slug)
+			sourceErr := s.checkWikiPageRetrySources(ctx, kbID, updates)
+			correctionProofDone(sourceErr)
+			if sourceErr != nil {
 				return false, affectedType, additionFailed, sourceErr
 			}
 			updates, err = s.filterLiveUpdates(ctx, kbID, updates)
@@ -3159,7 +3165,11 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 	}
 	readDone := wikiBeginPhase(ctx, "generation_read", slug)
 	page, err := s.wikiService.GetPageBySlug(ctx, kbID, slug)
-	readDone(err)
+	if errors.Is(err, apprepo.ErrWikiPageNotFound) {
+		readDone(wikiDiagnosticNotFound)
+	} else {
+		readDone(err)
+	}
 	if err != nil && !errors.Is(err, apprepo.ErrWikiPageNotFound) {
 		return false, "", false, err
 	}
@@ -3261,7 +3271,10 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 		page.ChunkRefs = types.StringArray{}
 		changed = true
 
-		if err = s.checkWikiPageRetrySources(ctx, kbID, updates); err != nil {
+		retrySourcesDone1 := wikiBeginPhase(ctx, "source_proof", slug)
+		err = s.checkWikiPageRetrySources(ctx, kbID, updates)
+		retrySourcesDone1(err)
+		if err != nil {
 			return false, affectedType, false, err
 		}
 		if exists {
@@ -3622,7 +3635,10 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 		// the existing refs; addition rounds append the newly-cited chunks
 		// on top of what was already there, deduplicated.
 		page.ChunkRefs = mergeChunkRefs(page.ChunkRefs, additions)
-		if err = s.checkWikiPageRetrySources(ctx, kbID, updates); err != nil {
+		retrySourcesDone2 := wikiBeginPhase(ctx, "source_proof", slug)
+		err = s.checkWikiPageRetrySources(ctx, kbID, updates)
+		retrySourcesDone2(err)
+		if err != nil {
 			return false, affectedType, false, err
 		}
 		if exists {
