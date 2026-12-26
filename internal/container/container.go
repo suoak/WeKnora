@@ -269,7 +269,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Decorate(service.ConfigureChunkDocumentReads))
 	must(container.Decorate(service.ConfigureKnowledgeBaseDocumentReads))
 	must(container.Provide(middleware.NewDocumentCoreReadBoundary))
-	must(container.Provide(mcpserver.NewConfiguredPersonalServer))
+	must(container.Provide(providePersonalServer))
 	must(container.Provide(provideBusinessDataRuntime))
 	must(container.Provide(service.NewPersonalContent))
 	must(container.Decorate(mcpserver.ConfigurePersonalContentServer))

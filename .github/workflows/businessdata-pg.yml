@@ -16,6 +16,10 @@ on:
       - internal/container/container.go
       - internal/container/container_graph_test.go
       - config/config.yaml
+      - internal/mcpserver/personal*
+      - internal/router/routes_personal_mcp.go
+      - internal/router/personal_shared_identity_test.go
+      - internal/application/service/personal_request_identity*
       - .github/workflows/businessdata-pg.yml
   workflow_dispatch:
 
@@ -34,7 +38,7 @@ jobs:
   businessdata-application:
     name: businessdata application assembly Linux race
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       # This job never runs disposable PG fixtures and needs no database.
       BUSINESSDATA_TEST_PG_DSN: ""
@@ -57,6 +61,7 @@ jobs:
           go vet ./internal/config ./internal/container
           go test -json -race -count=1 -timeout=10m ./internal/config | tee application-evidence/config.jsonl
           go test -json -race -count=1 -timeout=10m ./internal/container -run 'TestBusinessData|TestBuildContainerDependencyGraph' | tee application-evidence/container.jsonl
+          go test -json -race -p 1 -count=1 -timeout=10m ./internal/mcpserver ./internal/router ./internal/application/service -run 'TestPersonalShared|TestPersonalRouting|TestPersonalRequestIdentity' | tee application-evidence/personal.jsonl
       - name: Require assembly execution with no skips
         shell: bash
         run: |
@@ -79,6 +84,14 @@ jobs:
                   "TestBusinessDataEnabledWiringAndFailureRedaction",
                   "TestBusinessDataUsageUsesCommittedAttribution",
                   "TestBusinessDataProviderRejectsUnsupportedAndMissingUsage",
+              },
+              "personal": {
+                  "TestPersonalSharedFamilyDiscoveryCombinations",
+                  "TestPersonalSharedBusinessFrozenRPCAndDenials",
+                  "TestPersonalSharedPreflightHasNoIdentityOrWildcard",
+                  "TestPersonalSharedPureIdentityCannotUseKnowledge",
+                  "TestPersonalRoutingKeepsLargeContentAndBusinessSeparate",
+                  "TestPersonalRequestIdentityLookupIsRequestLocal",
               },
           }
           for name, tests in required.items():
@@ -167,6 +180,8 @@ jobs:
             TestPGMetadataFinalizeFailureReportsAuthoritativeCode TestPGMetadataSecretResolverErrors \
             TestPGMetadataPersonalDiscoveryUsesLiveAuthority TestPGMetadataPersonalAuthorityFailureAuditedBeforeLoad \
             TestPGMetadataPersonalOriginRecheckedAtFinalize TestPGMetadataPersonalOriginDeniedAtAdmission \
+            TestPGMetadataPersonalNeutralAndCanceledAttempts TestPGMetadataPersonalDeliveryIsSeparateAndIdempotent \
+            TestPGMetadataPersonalCancelAfterBeginIsFinalized \
             TestPGSourceLoadGrant TestPGSourceAESCredentialRoundTrip TestPGMetadataOutboxDelivery TestPGMetadataOutboxDeliveryInvalidInputs; do
             grep -q -- "--- PASS: $name " pg-test.log
             if grep -q -- "--- SKIP: $name" pg-test.log; then
@@ -190,6 +205,8 @@ jobs:
             TestPGMetadataFinalizeFailureReportsAuthoritativeCode TestPGMetadataSecretResolverErrors \
             TestPGMetadataPersonalDiscoveryUsesLiveAuthority TestPGMetadataPersonalAuthorityFailureAuditedBeforeLoad \
             TestPGMetadataPersonalOriginRecheckedAtFinalize TestPGMetadataPersonalOriginDeniedAtAdmission \
+            TestPGMetadataPersonalNeutralAndCanceledAttempts TestPGMetadataPersonalDeliveryIsSeparateAndIdempotent \
+            TestPGMetadataPersonalCancelAfterBeginIsFinalized \
             TestPGSourceLoadGrant TestPGSourceAESCredentialRoundTrip TestPGMetadataOutboxDelivery TestPGMetadataOutboxDeliveryInvalidInputs; do
             grep -q -- "--- PASS: $name " pg-race-test.log
             if grep -q -- "--- SKIP: $name" pg-race-test.log; then

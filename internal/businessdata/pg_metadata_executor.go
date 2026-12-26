@@ -10,6 +10,7 @@ import (
 // logical ID; no client connection details, SQL or catalog objects are
 // accepted. TableID is required only for get_data_table_schema.
 type MetadataRequest struct {
+	Attempt   AttemptHandle
 	Inv       *VerifiedInvocation
 	RequestID RequestID
 	SourceID  string
@@ -65,6 +66,17 @@ func (x *MetadataExecutor) Execute(ctx context.Context, req MetadataRequest) (*M
 		return nil, codeError(CodeInvalidArguments)
 	}
 	inv := req.Inv
+	if req.Attempt.inv != nil && (req.Attempt.inv.QueryID() != inv.QueryID() ||
+		req.Attempt.inv.UserID() != inv.UserID() || req.Attempt.inv.KeyID() != inv.KeyID()) {
+		return nil, codeError(CodeInvalidArguments)
+	}
+	earlyFailure := func(code Code) (*MetadataResult, error) {
+		if req.Attempt.inv == nil {
+			return nil, codeError(code)
+		}
+		return x.finalizeMetadataFailure(ctx, req.Attempt, nil,
+			&FinalizationCandidate{RequestID: req.RequestID}, code)
+	}
 	tool := inv.ToolName()
 	if tool != ToolListDataTables && tool != ToolGetTableSchema {
 		return nil, codeError(CodeInvalidArguments)
@@ -74,15 +86,15 @@ func (x *MetadataExecutor) Execute(ctx context.Context, req MetadataRequest) (*M
 	if dl := inv.AbsoluteDeadline(); !dl.IsZero() {
 		budget.Total = dl.Sub(start)
 		if budget.Total <= 0 {
-			return nil, codeError(CodeTimedOut)
+			return earlyFailure(CodeTimedOut)
 		}
 	}
 	if err := budget.CheckContext(ctx, start); err != nil {
-		return nil, err
+		return earlyFailure(CodeOf(err))
 	}
 	remaining := budget.Remaining(x.now())
 	if remaining <= 0 {
-		return nil, codeError(CodeTimedOut)
+		return earlyFailure(CodeTimedOut)
 	}
 	if remaining > MaxAttemptTotal {
 		remaining = MaxAttemptTotal
@@ -90,9 +102,13 @@ func (x *MetadataExecutor) Execute(ctx context.Context, req MetadataRequest) (*M
 	attemptCtx, cancelAttempt := context.WithDeadline(ctx, x.now().Add(remaining))
 	defer cancelAttempt()
 
-	started, berr := x.Control.BeginAttempt(attemptCtx, inv)
-	if berr != nil {
-		return nil, fixedPublicError(berr, CodeAuditUnavailable)
+	started := req.Attempt
+	if started.inv == nil {
+		var berr error
+		started, berr = x.Control.BeginAttempt(attemptCtx, inv)
+		if berr != nil {
+			return nil, fixedPublicError(berr, CodeAuditUnavailable)
+		}
 	}
 	cand := FinalizationCandidate{RequestID: req.RequestID}
 	failFinalize := func(code Code) (*MetadataResult, error) {
@@ -112,7 +128,7 @@ func (x *MetadataExecutor) Execute(ctx context.Context, req MetadataRequest) (*M
 		if res.Code != "" {
 			return nil, &Error{Code: res.Code, QueryID: inv.QueryID()}
 		}
-		return nil, fixedPublicError(codeError(code), code)
+		return nil, &Error{Code: code, QueryID: inv.QueryID()}
 	}
 	if _, perr := ParseRequestID([]byte(idJSON(req.RequestID))); perr != nil {
 		return failFinalize(CodeInvalidArguments)
@@ -254,7 +270,7 @@ func (x *MetadataExecutor) finalizeMetadataFailure(
 	if res.Code != "" {
 		return nil, &Error{Code: res.Code, QueryID: attempt.QueryID()}
 	}
-	return nil, fixedPublicError(codeError(code), code)
+	return nil, &Error{Code: code, QueryID: attempt.QueryID()}
 }
 
 // fixedMetadataCode maps an admission/finalization error to a fixed code. It

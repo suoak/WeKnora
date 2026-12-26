@@ -336,6 +336,11 @@ func IsBusinessToolName(name string) bool {
 	}
 }
 
+// IsAuditedBusinessToolName additionally recognizes the fixed neutral denial.
+func IsAuditedBusinessToolName(name string) bool {
+	return IsBusinessToolName(name) || ToolName(name) == ToolUnknown
+}
+
 // ServiceDependencies carries only server-trusted ports. Nil ports fail
 // closed; credentials are never accepted or resolved here beyond the
 // configured SecretProvider owned by the executor/control plane.
@@ -458,14 +463,17 @@ func (s *Service) Tools() []ToolName {
 // Identity is never accepted from the caller: only the opaque bearer is
 // resolved through the configured PersonalIdentityProvider.
 type ServiceCallInput struct {
-	OpaqueBearer  string
-	EntryPoint    EntryPoint
-	ToolName      ToolName
-	RequestID     RequestID
-	OriginHeaders []string
-	RawQuery      []byte
-	Catalog       Catalog
-	Grant         VerifiedGrant
+	// InvalidRequest is set only by the trusted HTTP adapter after bounded
+	// envelope/schema classification. It forces audited denial, never SQL.
+	InvalidRequest bool
+	OpaqueBearer   string
+	EntryPoint     EntryPoint
+	ToolName       ToolName
+	RequestID      RequestID
+	OriginHeaders  []string
+	RawQuery       []byte
+	Catalog        Catalog
+	Grant          VerifiedGrant
 	// TableID is the bounded owner-provided table identifier for
 	// get_data_table_schema; it is validated against live grants by the
 	// metadata admission transaction, never trusted as authorization.
@@ -502,14 +510,17 @@ func (s *Service) Call(ctx context.Context, in ServiceCallInput) (*ServiceCallRe
 	if err != nil {
 		return nil, err
 	}
-	if !IsBusinessToolName(string(in.ToolName)) {
+	if !IsAuditedBusinessToolName(string(in.ToolName)) {
 		return nil, codeError(CodeInvalidArguments)
 	}
 	if in.EntryPoint != EntryPointExternal && in.EntryPoint != EntryPointIsolated {
 		return nil, codeError(CodeInvalidArguments)
 	}
-	if code := s.validateLiveIdentity(ctx, id); code != "" {
-		return nil, codeError(code)
+	identityCtx, cancelIdentity := context.WithTimeout(context.WithoutCancel(ctx), PGTxBudgetCap)
+	identityCode := s.validateLiveIdentity(identityCtx, id)
+	cancelIdentity()
+	if identityCode != "" {
+		return nil, codeError(identityCode)
 	}
 	if !BusinessFamilyActive(s.cfg) {
 		// Business family is not wired/configured, but the Personal identity
@@ -530,12 +541,22 @@ func (s *Service) Call(ctx context.Context, in ServiceCallInput) (*ServiceCallRe
 	if ierr != nil {
 		return nil, codeError(CodeInvalidArguments)
 	}
+	if ctx.Err() != nil {
+		code := CodeCanceled
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			code = CodeTimedOut
+		}
+		return s.finalizeDenied(ctx, inv, in.RequestID, code)
+	}
 	// Local origin gate: any authenticated call carrying a disallowed Origin
 	// is still persisted as a denied attempt below, never silently dropped.
 	originOK := BusinessOriginAllowed(in.OriginHeaders, s.cfg.AllowedOrigins)
 	isolatedOK := in.EntryPoint != EntryPointIsolated || s.cfg.AllowIsolated
 	if !originOK || !isolatedOK {
 		return s.finalizeDenied(ctx, inv, in.RequestID, CodePermissionDenied)
+	}
+	if in.InvalidRequest || in.ToolName == ToolUnknown {
+		return s.finalizeDenied(ctx, inv, in.RequestID, CodeInvalidArguments)
 	}
 	if in.ToolName != ToolQueryBusinessData {
 		// list_data_tables and get_data_table_schema use the reviewed PG
@@ -545,11 +566,15 @@ func (s *Service) Call(ctx context.Context, in ServiceCallInput) (*ServiceCallRe
 		if !s.metadataReady() {
 			return s.finalizeDenied(ctx, inv, in.RequestID, CodeBusinessDataUnsupported)
 		}
+		attempt, err := s.beginAuditedAttempt(ctx, inv)
+		if err != nil {
+			return nil, fixedPublicError(err, CodeAuditUnavailable)
+		}
 		res, merr := s.metadata.Execute(ctx, MetadataRequest{
-			Inv: inv, RequestID: in.RequestID, SourceID: s.sourceID, TableID: in.TableID,
+			Attempt: attempt, Inv: inv, RequestID: in.RequestID, SourceID: s.sourceID, TableID: in.TableID,
 		})
 		if merr != nil {
-			return nil, fixedPublicError(merr, CodeOf(merr))
+			return nil, serviceCallError(merr)
 		}
 		if res == nil {
 			return nil, codeError(CodeOutputEncodingError)
@@ -563,7 +588,7 @@ func (s *Service) Call(ctx context.Context, in ServiceCallInput) (*ServiceCallRe
 	if s.authority != nil {
 		// Production HTTP wiring never accepts catalog/grant from a request.
 		// BEGIN precedes every authority read and all denial paths finalize it.
-		attempt, err = s.control.BeginAttempt(ctx, inv)
+		attempt, err = s.beginAuditedAttempt(ctx, inv)
 		if err != nil {
 			return nil, fixedPublicError(err, CodeAuditUnavailable)
 		}
@@ -586,12 +611,20 @@ func (s *Service) Call(ctx context.Context, in ServiceCallInput) (*ServiceCallRe
 		RawQuery: in.RawQuery, Catalog: in.Catalog, Grant: in.Grant,
 	})
 	if err != nil {
-		return nil, fixedPublicError(err, CodeOf(err))
+		return nil, serviceCallError(err)
 	}
 	if res == nil {
 		return nil, codeError(CodeOutputEncodingError)
 	}
 	return &ServiceCallResult{QueryID: res.QueryID, Status: res.Status, RPCBytes: res.RPCBytes}, nil
+}
+
+func serviceCallError(err error) error {
+	var fixed *Error
+	if errors.As(err, &fixed) && fixed.Code.Valid() && validQueryID(fixed.QueryID) {
+		return &Error{Code: fixed.Code, QueryID: fixed.QueryID}
+	}
+	return fixedPublicError(err, CodeOf(err))
 }
 
 // resolveIdentity authenticates the opaque bearer through the configured
@@ -719,11 +752,17 @@ func (s *Service) finalizeDenied(
 	requestID RequestID,
 	code Code,
 ) (*ServiceCallResult, error) {
-	started, err := s.control.BeginAttempt(ctx, inv)
+	started, err := s.beginAuditedAttempt(ctx, inv)
 	if err != nil {
 		return nil, fixedPublicError(err, CodeAuditUnavailable)
 	}
 	return s.finalizeAttemptDenied(ctx, started, requestID, code)
+}
+
+func (s *Service) beginAuditedAttempt(ctx context.Context, inv *VerifiedInvocation) (AttemptHandle, error) {
+	auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), PGTxBudgetCap)
+	defer cancel()
+	return s.control.BeginAttempt(auditCtx, inv)
 }
 
 func (s *Service) finalizeAttemptDenied(
@@ -746,7 +785,7 @@ func (s *Service) finalizeAttemptDenied(
 	if res.Code != "" {
 		return nil, &Error{Code: res.Code, QueryID: inv.QueryID()}
 	}
-	return nil, codeError(code)
+	return nil, &Error{Code: code, QueryID: inv.QueryID()}
 }
 
 // DecodeKeyHashHex parses a stored 64-character key hash into its in-memory

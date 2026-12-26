@@ -85,20 +85,38 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 		return nil, codeError(CodeInvalidArguments)
 	}
 	inv := req.Inv
+	earlyFailure := func(code Code) (*PGExecuteResult, error) {
+		if req.Attempt.inv == nil {
+			return nil, codeError(code)
+		}
+		finalized, err := x.Control.Finalize(ctx, req.Attempt, nil, FinalizationCandidate{
+			Code: code, Stage: StageEncoded, RequestID: req.RequestID, Disposition: LeaseDispositionTerminal,
+		})
+		if err != nil {
+			return nil, fixedPublicError(err, code)
+		}
+		if finalized.Code.Valid() {
+			code = finalized.Code
+		}
+		return nil, &Error{Code: code, QueryID: inv.QueryID()}
+	}
+	if inv.ToolName() != ToolQueryBusinessData {
+		return earlyFailure(CodeInvalidArguments)
+	}
 	start := x.now()
 	budget := NewAttemptBudget(start, DefaultQueryTimeoutSeconds)
 	if dl := inv.AbsoluteDeadline(); !dl.IsZero() {
 		budget.Total = dl.Sub(start)
 		if budget.Total <= 0 {
-			return nil, codeError(CodeTimedOut)
+			return earlyFailure(CodeTimedOut)
 		}
 	}
 	if err := budget.CheckContext(ctx, start); err != nil {
-		return nil, err
+		return earlyFailure(CodeOf(err))
 	}
 	remaining := budget.Remaining(x.now())
 	if remaining <= 0 {
-		return nil, codeError(CodeTimedOut)
+		return earlyFailure(CodeTimedOut)
 	}
 	if remaining > MaxAttemptTotal {
 		remaining = MaxAttemptTotal
@@ -162,11 +180,14 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 		} else {
 			cand.Disposition = LeaseDispositionTerminal
 		}
-		_, ferr := x.Control.Finalize(ctx, attemptHandle, lease, cand)
+		finalized, ferr := x.Control.Finalize(ctx, attemptHandle, lease, cand)
 		if ferr != nil {
 			return nil, fixedPublicError(ferr, code)
 		}
-		return nil, fixedPublicError(codeError(code), code)
+		if finalized.Code.Valid() {
+			code = finalized.Code
+		}
+		return nil, &Error{Code: code, QueryID: inv.QueryID()}
 	}
 	// finalize success path (candidate success) -> bytes only after commit.
 	commitSuccess := func(rpcBytes []byte, meta ResultMeta) (*PGExecuteResult, error) {

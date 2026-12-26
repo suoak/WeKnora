@@ -24,6 +24,9 @@ const (
 type ToolName string
 
 const (
+	// ToolUnknown is an authenticated neutral denial, never an executable or
+	// advertised tool. Untrusted routing strings are not copied into audit.
+	ToolUnknown ToolName = "unknown"
 	// ToolListDataTables is the list_data_tables business tool.
 	ToolListDataTables ToolName = "list_data_tables"
 	// ToolGetTableSchema is the get_data_table_schema business tool.
@@ -191,7 +194,7 @@ func sealVerifiedInvocationAt(b PrincipalBinding, now time.Time) (*VerifiedInvoc
 		return nil, codeError(CodeInvalidArguments)
 	}
 	switch b.ToolName {
-	case ToolListDataTables, ToolGetTableSchema, ToolQueryBusinessData:
+	case ToolListDataTables, ToolGetTableSchema, ToolQueryBusinessData, ToolUnknown:
 	default:
 		return nil, codeError(CodeInvalidArguments)
 	}

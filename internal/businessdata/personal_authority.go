@@ -19,6 +19,7 @@ type AuthorityLoader interface {
 	LoadAuthority(context.Context, AuthorityRequest) (Catalog, VerifiedGrant, error)
 }
 
+// PGPersonalAuthority is the server-side Personal catalog/grant/policy loader.
 type PGPersonalAuthority struct{ Configs *PGSourceConfigs }
 
 func (p *PGPersonalAuthority) LoadAuthority(

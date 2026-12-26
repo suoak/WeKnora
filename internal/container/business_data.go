@@ -11,6 +11,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/businessdata"
 	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/Tencent/WeKnora/internal/mcpserver"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	secutils "github.com/Tencent/WeKnora/internal/utils"
@@ -94,6 +95,18 @@ func provideBusinessDataRuntime(
 	}
 	return buildBusinessDataRuntime(cfg, keys, users, businessUsageSink{usage}, cleaner, secutils.GetAESKey,
 		businessdata.BuildRuntimeAssembly)
+}
+
+func providePersonalServer(
+	cfg *config.Config, knowledge *service.PortalMCPKnowledge, runtime *BusinessDataRuntime,
+	keys interfaces.TenantAPIKeyService, users interfaces.UserService,
+) *mcpserver.PersonalServer {
+	var business *businessdata.Service
+	if runtime != nil && runtime.Assembly != nil {
+		business = runtime.Assembly.Service
+	}
+	return mcpserver.ConfigurePersonalFamilies(mcpserver.NewConfiguredPersonalServer(cfg, knowledge),
+		cfg, business, keys != nil && users != nil)
 }
 
 type businessRuntimeBuilder func(
@@ -188,7 +201,7 @@ func (s businessUsageSink) RecordBusinessUsage(ctx context.Context, p businessda
 	if s.usage == nil || p.PrincipalType != "user" || p.PrincipalID == "" || p.APIKeyID <= 0 ||
 		(p.CallerTenantID != nil && *p.CallerTenantID <= 0) ||
 		(p.EntryPoint != "external" && p.EntryPoint != "isolated") ||
-		!businessdata.IsBusinessToolName(p.ToolName) {
+		!businessdata.IsAuditedBusinessToolName(p.ToolName) {
 		return fmt.Errorf("business data usage unavailable")
 	}
 	if ctx == nil {

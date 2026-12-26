@@ -296,7 +296,9 @@ func TestV1NextPostgresAuthenticatedEightToolsDynamicAndHold(t *testing.T) {
 	)
 	g := gin.New()
 	g.Use(legacyReadScopeMiddleware(repository.NewKnowledgeRepository(db)))
-	personal := mcpserver.NewConfiguredPersonalServer(cfg, s)
+	// Exercise the application composition used by the shared Personal route;
+	// all existing real-PG knowledge, space and revocation assertions remain.
+	personal := mcpserver.ConfigurePersonalFamilies(mcpserver.NewConfiguredPersonalServer(cfg, s), cfg, nil, true)
 	usage := &personalConcurrencyUsage{}
 	personal.SetUsageRecorder(usage)
 	RegisterPersonalMCPRoutes(
