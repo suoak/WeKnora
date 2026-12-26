@@ -96,6 +96,11 @@ FROM business_data_sources WHERE source_id = $1`
 	if err != nil {
 		return pgSourceRow{}, err
 	}
+	if boundary := boundaryFromContext(ctx); boundary != nil {
+		if err := boundary.scope.validateSource(row); err != nil {
+			return pgSourceRow{}, err
+		}
+	}
 	return row, nil
 }
 
@@ -257,6 +262,11 @@ func (p *PGSourceCatalog) Load(ctx context.Context, sourceID string) (Catalog, e
 func loadCatalogTx(
 	ctx context.Context, tx *sql.Tx, sourceID string, catalogVersion, sourceVersion int64, lock bool,
 ) (Catalog, error) {
+	if boundary := boundaryFromContext(ctx); boundary != nil {
+		if err := boundary.scope.validateVersions(sourceID, catalogVersion, sourceVersion); err != nil {
+			return Catalog{}, err
+		}
+	}
 	if catalogVersion < 1 || sourceVersion < 1 {
 		return Catalog{}, codeError(CodeSchemaChanged)
 	}
@@ -382,6 +392,11 @@ FROM business_data_fields WHERE source_id = $1 ORDER BY table_id, ordinal` + loc
 	}
 	if err := catalog.Validate(); err != nil {
 		return Catalog{}, codeError(CodeSchemaChanged)
+	}
+	if boundary := boundaryFromContext(ctx); boundary != nil {
+		if err := boundary.scope.validateCatalog(catalog, sourceVersion); err != nil {
+			return Catalog{}, err
+		}
 	}
 	return catalog, nil
 }

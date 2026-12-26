@@ -21,6 +21,10 @@ type RuntimeAssemblyConfig struct {
 	// SourceID is the server-approved logical source for metadata tools.
 	// Empty keeps metadata tools fail-closed.
 	SourceID string
+	// SourceScope is a trusted deployment approval, never request input.
+	// Nil keeps every runtime source/catalog unavailable, including PG rows
+	// marked verified. No production scope is inferred from identifier syntax.
+	SourceScope *TrustedSourceScope
 	// SystemKey overrides the AES-256 key for trusted tests. When nil and the
 	// assembly is enabled, SystemKeyFunc is consulted once. A non-nil invalid
 	// key fails closed with SOURCE_UNAVAILABLE without consulting the func.
@@ -120,6 +124,7 @@ func BuildRuntimeAssembly(ctx context.Context, cfg RuntimeAssemblyConfig) (*Runt
 	if err != nil {
 		return nil, err
 	}
+	pools.sourceBoundary = &sourceBoundary{scope: cfg.SourceScope}
 	control, err := NewPGBeginAdmission(pools, cfg.InstanceID, nil, nil)
 	if err != nil {
 		_ = pools.Close()

@@ -292,7 +292,7 @@ func (a *PGAdminAccess) Get(
 			if err != nil {
 				return codeError(CodePermissionDenied)
 			}
-			if _, err := readSourceRowTx(txCtx, tx, scope.SourceID, true); err != nil {
+			if _, err := readSourceRowTx(managementSourceContext(txCtx), tx, scope.SourceID, true); err != nil {
 				return codeError(CodePermissionDenied)
 			}
 			result, _, err = readAccessGrant(txCtx, tx, scope)
@@ -361,7 +361,12 @@ FROM business_data_admin_audits WHERE operation_id=$1`, change.OperationID).
 			if ownerErr != nil || (!change.Grant.Denied && (!owner.active || owner.deletedAt.Valid)) {
 				return codeError(CodePermissionDenied)
 			}
-			if _, err := readSourceRowTx(txCtx, tx, change.Grant.Scope.SourceID, true); err != nil {
+			sourceCtx := txCtx
+			if change.Grant.Denied {
+				sourceCtx = managementSourceContext(txCtx)
+			}
+			row, sourceErr := readSourceRowTx(sourceCtx, tx, change.Grant.Scope.SourceID, true)
+			if sourceErr != nil {
 				return codeError(CodePermissionDenied)
 			}
 			var state string
@@ -369,6 +374,27 @@ FROM business_data_admin_audits WHERE operation_id=$1`, change.OperationID).
 WHERE source_id=$1 AND table_id=$2 FOR SHARE`, change.Grant.Scope.SourceID,
 				change.Grant.Scope.TableID).Scan(&state); err != nil || (!change.Grant.Denied && state != "verified") {
 				return codeError(CodePermissionDenied)
+			}
+			if !change.Grant.Denied && boundaryFromContext(txCtx) != nil {
+				catalog, err := loadCatalogTx(txCtx, tx, row.SourceID, row.CatalogVersion, row.ConfigVersion, false)
+				if err != nil {
+					return codeError(CodePermissionDenied)
+				}
+				var target *Table
+				for i := range catalog.Tables {
+					if catalog.Tables[i].TableID == change.Grant.Scope.TableID {
+						target = &catalog.Tables[i]
+						break
+					}
+				}
+				if target == nil {
+					return codeError(CodePermissionDenied)
+				}
+				for _, field := range change.Grant.Fields {
+					if _, ok := target.Field(field.FieldID); !ok {
+						return codeError(CodePermissionDenied)
+					}
+				}
 			}
 			before, id, err := readAccessGrant(txCtx, tx, change.Grant.Scope)
 			if err != nil {
