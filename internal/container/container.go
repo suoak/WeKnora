@@ -1108,7 +1108,15 @@ func initDatabase(cfg *config.Config) (*gorm.DB, error) {
 			return nil, err
 		}
 	}
-	return types.EnableEvaluationCorpusGuards(db)
+	db, err = types.EnableEvaluationCorpusGuards(db)
+	if err != nil {
+		return nil, err
+	}
+	// Complete all callback registration before publishing this DB through DI.
+	if err := repository.InitializeWikiSourceGuardTransactions(db); err != nil {
+		return nil, err
+	}
+	return db, nil
 }
 
 // resolveStorageProviderPending replaces the "__pending_env__" sentinel in

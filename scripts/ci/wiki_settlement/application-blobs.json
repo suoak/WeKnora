@@ -1,0 +1,19 @@
+{
+  "cmd/knowledge-delete-recover/lazy_repository_test.go": "472cab0a42f1d0181b95b96c2ca86d4e5b70e1dd",
+  "cmd/knowledge-delete-recover/main_test.go": "36e93c0d90c37fcd16b020109834029c01e7d91a",
+  "internal/application/repository/knowledge.go": "74bfb31b5cf986929baebd0b6d0a6b75f55a2de9",
+  "internal/application/repository/task_queue.go": "58948d27c338e8aebe768d939416a769acf6019d",
+  "internal/application/repository/wiki_failed_settlement.go": "aec6a2ac0e67345efd87e0699c05684650832032",
+  "internal/application/repository/wiki_failed_settlement_postgres_test.go": "b5872afa22a465263ef9f57426859fca561c7bc4",
+  "internal/application/repository/wiki_failed_settlement_test.go": "16176832d308ec1fad2a7153e790ac452a24372f",
+  "internal/application/repository/wiki_failed_sourceguard_pool_test.go": "736fbe554b6266d3169d96091751e4707338e650",
+  "internal/application/repository/wiki_generation_document.go": "f0eb12e48e102548365275238aa04b141f6583a3",
+  "internal/application/repository/wiki_source_guard_p1_test.go": "75c3f41d78981e92137febb423afd0e5e34a47ab",
+  "internal/application/repository/wiki_source_guard_transaction.go": "ce67584358c78f7a4582e5d2918826f2929abc5f",
+  "internal/application/service/feishu_mvp_fault_test.go": "9ca0d5bc156d4acaeb0388ae64a3f896d46b3027",
+  "internal/application/service/wiki_failed_native_service_test.go": "60550d178cc31d045a3ec9fea8f7e207a13d3073",
+  "internal/application/service/wiki_ingest.go": "a2a2f5173043ae724c3eac8f61cd0320c0a8a3fb",
+  "internal/application/service/wiki_ingest_abort_progress_postgres_test.go": "3bc69119115dbbcff62e56017d05ec67a71718a8",
+  "internal/container/container.go": "0c38ce4a642b62b047613cbdb3836a5efb18febc",
+  "internal/container/wiki_finalize_startup_test.go": "d8a3c30d807153d773eb5d4af245c8576f7395dc"
+}

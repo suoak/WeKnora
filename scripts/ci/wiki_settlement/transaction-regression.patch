@@ -1,0 +1,1367 @@
+diff --git a/internal/application/repository/knowledge.go b/internal/application/repository/knowledge.go
+--- a/internal/application/repository/knowledge.go
++++ b/internal/application/repository/knowledge.go
+@@ -50,6 +50,7 @@ var omitFieldsOnUpdate = []string{"DeletedAt", "PendingSubtasksCount", "FolderPa
+ 
+ // knowledgeRepository implements knowledge base and knowledge repository interface
+ type knowledgeRepository struct {
++	sourceGuardInitErr     error
+ 	db                     *gorm.DB
+ 	documentDocuments      bool
+ 	documentContentClocks  bool
+@@ -58,10 +59,12 @@ type knowledgeRepository struct {
+ 
+ // NewKnowledgeRepository creates a new knowledge repository
+ func NewKnowledgeRepository(db *gorm.DB) interfaces.KnowledgeRepository {
++	guardInitErr := installWikiSourceGuardTransaction(db)
+ 	_, documents, entries := detectContentClockFlags(db)
+ 	documents = documents && db.Migrator().HasColumn("knowledge_bases", "tenant_id") &&
+ 		db.Migrator().HasColumn("knowledge_bases", "deleted_at")
+ 	return &knowledgeRepository{
++		sourceGuardInitErr:     guardInitErr,
+ 		db:                     db,
+ 		documentDocuments:      documents,
+ 		documentContentClocks:  documents && entries,
+@@ -82,6 +85,9 @@ func (r *knowledgeRepository) GetKnowledgeByID(
+ 	tenantID uint64,
+ 	id string,
+ ) (*types.Knowledge, error) {
++	if ctx.Value(wikiSourceGuardTransactionKey{}) != nil && r.sourceGuardInitErr != nil {
++		return nil, r.sourceGuardInitErr
++	}
+ 	var knowledge types.Knowledge
+ 	if err := r.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&knowledge).Error; err != nil {
+ 		if errors.Is(err, gorm.ErrRecordNotFound) {
+@@ -94,6 +100,9 @@ func (r *knowledgeRepository) GetKnowledgeByID(
+ 
+ // GetKnowledgeByIDOnly returns knowledge by ID without tenant filter (for permission resolution).
+ func (r *knowledgeRepository) GetKnowledgeByIDOnly(ctx context.Context, id string) (*types.Knowledge, error) {
++	if ctx.Value(wikiSourceGuardTransactionKey{}) != nil && r.sourceGuardInitErr != nil {
++		return nil, r.sourceGuardInitErr
++	}
+ 	var knowledge types.Knowledge
+ 	if err := r.db.WithContext(ctx).Where("id = ?", id).First(&knowledge).Error; err != nil {
+ 		if errors.Is(err, gorm.ErrRecordNotFound) {
+diff --git a/internal/application/repository/task_queue.go b/internal/application/repository/task_queue.go
+--- a/internal/application/repository/task_queue.go
++++ b/internal/application/repository/task_queue.go
+@@ -15,12 +15,13 @@ import (
+ 
+ // taskPendingOpsRepository implements interfaces.TaskPendingOpsRepository.
+ type taskPendingOpsRepository struct {
+-	db *gorm.DB
++	sourceGuardInitErr error
++	db                 *gorm.DB
+ }
+ 
+ // NewTaskPendingOpsRepository constructs a GORM-backed implementation.
+ func NewTaskPendingOpsRepository(db *gorm.DB) interfaces.TaskPendingOpsRepository {
+-	return &taskPendingOpsRepository{db: db}
++	return &taskPendingOpsRepository{db: db, sourceGuardInitErr: installWikiSourceGuardTransaction(db)}
+ }
+ 
+ // Enqueue inserts a single op. Callers must populate TenantID/TaskType/
+diff --git a/internal/application/repository/wiki_failed_settlement.go b/internal/application/repository/wiki_failed_settlement.go
+new file mode 100644
+--- /dev/null
++++ b/internal/application/repository/wiki_failed_settlement.go
+@@ -0,0 +1,207 @@
++package repository
++
++import (
++	"context"
++	"crypto/sha256"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"reflect"
++	"time"
++
++	"github.com/Tencent/WeKnora/internal/types"
++	"github.com/Tencent/WeKnora/internal/types/interfaces"
++	"gorm.io/gorm"
++	"gorm.io/gorm/clause"
++)
++
++// WikiFailedOpSettlement is a closed request for one already-failed original op.
++// It cannot dispatch work, reset budgets, or authorize a source read.
++type WikiFailedOpSettlement struct {
++	TenantID     uint64
++	KBID         string
++	OpID         int64
++	KnowledgeID  string
++	Op           string
++	Attempt      int
++	ReleaseSlot  bool
++	RequireClaim bool
++	RetryLimit   int
++	Archive      *types.TaskDeadLetter
++	SourceGuard  func(context.Context) error
++}
++
++// RequeueFailedWikiPendingOp handles native stores as one transaction. Opaque
++// non-native adapters retain their historical service contract (handled=false).
++// Mixed native/opaque stores, typed nils and differing DB handles fail closed.
++func RequeueFailedWikiPendingOp(ctx context.Context, pending interfaces.TaskPendingOpsRepository,
++	archive interfaces.TaskDeadLetterRepository, knowledge interfaces.KnowledgeRepository,
++	req WikiFailedOpSettlement) (bool, error) {
++	typedNil := func(value interface{}) bool {
++		if value == nil {
++			return false
++		}
++		v := reflect.ValueOf(value)
++		return (v.Kind() == reflect.Ptr || v.Kind() == reflect.Interface) && v.IsNil()
++	}
++	if typedNil(pending) || typedNil(archive) || typedNil(knowledge) {
++		return true, ErrWikiCheckpointUnavailable
++	}
++	p, native := pending.(*taskPendingOpsRepository)
++	a, archiveNative := archive.(*taskDeadLetterRepository)
++	if !native {
++		if archiveNative {
++			return true, ErrWikiCheckpointUnavailable
++		}
++		return false, nil
++	}
++	if p == nil || p.db == nil {
++		return true, ErrWikiCheckpointUnavailable
++	}
++	if archive != nil && (!archiveNative || a == nil || a.db == nil || a.db != p.db) {
++		return true, ErrWikiCheckpointUnavailable
++	}
++	if req.ReleaseSlot {
++		k, ok := knowledge.(*knowledgeRepository)
++		if !ok || k == nil || k.db == nil || k.db != p.db {
++			return true, ErrWikiCheckpointUnavailable
++		}
++	}
++	if req.TenantID == 0 || req.KBID == "" || req.OpID <= 0 || req.Attempt < 0 || req.RetryLimit < 0 {
++		return true, ErrWikiCheckpointConflict
++	}
++	if req.SourceGuard != nil && p.sourceGuardInitErr != nil {
++		return true, p.sourceGuardInitErr
++	}
++	owner, hasOwner := types.WikiClaimOwnerFromContext(ctx)
++	if req.RequireClaim && !hasOwner {
++		return true, types.ErrWikiClaimChanged
++	}
++	var claim time.Time
++	if hasOwner {
++		if owner.TenantID != req.TenantID || owner.KBID != req.KBID {
++			return true, types.ErrWikiClaimChanged
++		}
++		var found bool
++		claim, found = owner.Claims[req.OpID]
++		if !found || claim.IsZero() {
++			return true, types.ErrWikiClaimChanged
++		}
++	}
++	err := privateWikiCheckpointDB(p.db.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
++		if tx.Name() == "postgres" {
++			key := fmt.Sprintf("wiki-conflict-retry:%d:%s:%d", req.TenantID, req.KBID, req.OpID)
++			if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", key).Error; err != nil {
++				return err
++			}
++		}
++		// Reuse this exact CAS for every mutation; an unowned caller must never
++		// archive/release/delete a row currently claimed by another worker.
++		scoped := func() *gorm.DB {
++			q := tx.Model(&types.TaskPendingOp{}).Where("id=? AND tenant_id=? AND scope=? AND scope_id=? AND task_type=?",
++				req.OpID, req.TenantID, types.TaskScopeKnowledgeBase, req.KBID, types.TypeWikiIngest)
++			if hasOwner {
++				return q.Where("claimed_at=?", claim)
++			}
++			return q.Where("claimed_at IS NULL")
++		}
++		var row types.TaskPendingOp
++		q := scoped()
++		if tx.Name() == "postgres" {
++			q = q.Clauses(clause.Locking{Strength: "UPDATE"})
++		}
++		if err := q.Take(&row).Error; err != nil {
++			if errors.Is(err, gorm.ErrRecordNotFound) {
++				return types.ErrWikiClaimChanged
++			}
++			return err
++		}
++		if row.FailCount < 0 {
++			return ErrWikiCheckpointConflict
++		}
++		count := row.FailCount
++		// A retained legacy exhausted row must not accrue new failures merely
++		// because a previous settlement transaction rolled back.
++		if count <= req.RetryLimit {
++			count++
++		}
++		if count <= req.RetryLimit {
++			update := scoped().Updates(map[string]interface{}{"fail_count": count, "claimed_at": nil})
++			if update.Error != nil {
++				return update.Error
++			}
++			if update.RowsAffected != 1 {
++				return types.ErrWikiClaimChanged
++			}
++			return nil
++		}
++		if a == nil || req.Archive == nil {
++			return errors.New("terminal Wiki failure requires durable dead letter")
++		}
++		var stored struct {
++			KnowledgeID        string `json:"knowledge_id"`
++			Attempt            int    `json:"attempt"`
++			Op                 string `json:"op"`
++			DerivedRefreshOnly bool   `json:"derived_refresh_only"`
++		}
++		var decodeErr error
++		if len(row.Payload) > 0 {
++			decodeErr = json.Unmarshal(row.Payload, &stored)
++		}
++		identityValid := decodeErr == nil && req.KnowledgeID != "" && row.DedupKey != "" &&
++			row.DedupKey == req.KnowledgeID && (stored.KnowledgeID == "" || stored.KnowledgeID == req.KnowledgeID) &&
++			row.Op == req.Op && (req.Op == "ingest" || req.Op == "retract") &&
++			stored.Attempt == req.Attempt && (stored.Op == "" || stored.Op == req.Op)
++		if identityValid && req.SourceGuard != nil {
++			if err := withWikiSourceGuardTransaction(ctx, p.db, tx, req.SourceGuard); err != nil {
++				return err
++			}
++		}
++		// Empty/mismatched identities are terminal quarantine, not endlessly
++		// returned claim errors. Archive only the exact owned row; never read or
++		// decrement an unproved source, and never dispatch a replacement task.
++		dl := *req.Archive
++		dl.ID = 0
++		dl.TenantID, dl.Scope, dl.ScopeID, dl.TaskType = req.TenantID, types.TaskScopeKnowledgeBase, req.KBID, types.TypeWikiIngest
++		dl.FailCount, dl.FailedAt = count, time.Now().UTC()
++		if !identityValid {
++			digest := sha256.Sum256(row.Payload)
++			dl.Payload, _ = json.Marshal(map[string]interface{}{
++				"invalid_identity": true, "original_op_id": req.OpID,
++				"payload_sha256": fmt.Sprintf("%x", digest), "payload_bytes": len(row.Payload),
++			})
++			dl.RelatedID = ""
++			dl.LastError = "invalid Wiki operation identity; archived without source settlement"
++		}
++		if len(dl.Payload) == 0 {
++			dl.Payload = []byte("{}")
++		}
++		update := scoped().UpdateColumn("fail_count", count)
++		if update.Error != nil {
++			return update.Error
++		}
++		if update.RowsAffected != 1 {
++			return types.ErrWikiClaimChanged
++		}
++		if err := tx.Create(&dl).Error; err != nil {
++			return err
++		}
++		deleted := scoped().Delete(&types.TaskPendingOp{})
++		if deleted.Error != nil {
++			return deleted.Error
++		}
++		if deleted.RowsAffected != 1 {
++			return types.ErrWikiClaimChanged
++		}
++		if err := tx.Where("tenant_id=? AND task_type=? AND scope=? AND scope_id=? AND op='retry' AND dedup_key=?",
++			req.TenantID, WikiConflictRetryTaskType, WikiConflictRetryScope, req.KBID, wikiConflictDedupKey(req.OpID)).
++			Delete(&types.TaskPendingOp{}).Error; err != nil {
++			return err
++		}
++		if identityValid && req.ReleaseSlot && !stored.DerivedRefreshOnly {
++			return finalizeWikiSubtask(tx, req.TenantID, req.KBID, req.KnowledgeID, req.Attempt)
++		}
++		return nil
++	})
++	return true, err
++}
+diff --git a/internal/application/repository/wiki_failed_settlement_postgres_test.go b/internal/application/repository/wiki_failed_settlement_postgres_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/application/repository/wiki_failed_settlement_postgres_test.go
+@@ -0,0 +1,176 @@
++package repository
++
++import (
++	"context"
++	"fmt"
++	"net/url"
++	"os"
++	"path/filepath"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/Tencent/WeKnora/internal/types"
++	"github.com/stretchr/testify/require"
++	"gorm.io/driver/postgres"
++	"gorm.io/gorm"
++)
++
++// This destructive fixture accepts only an explicitly enabled local CI service.
++// No production or shared test host can be selected by a preexisting DSN.
++func failedPostgresDB(t *testing.T) *gorm.DB {
++	t.Helper()
++	if os.Getenv("WIKI_FAILED_SETTLEMENT_ISOLATED_CI") != "1" {
++		t.Skip("isolated local PostgreSQL CI only")
++	}
++	parsed, err := url.Parse(os.Getenv("WIKI_SETTLEMENT_POSTGRES_DSN"))
++	require.NoError(t, err)
++	require.Contains(t, []string{"127.0.0.1", "localhost", "::1"}, parsed.Hostname())
++	require.Equal(t, "/wiki_settlement_ci", parsed.Path)
++	admin, err := gorm.Open(postgres.Open(parsed.String()), &gorm.Config{})
++	require.NoError(t, err)
++	pool, err := admin.DB()
++	require.NoError(t, err)
++	t.Cleanup(func() { _ = pool.Close() })
++	require.NoError(t, admin.Exec("CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public").Error)
++	schema := fmt.Sprintf("failed_settlement_%d", time.Now().UnixNano())
++	require.NoError(t, admin.Exec("CREATE SCHEMA "+schema).Error)
++	t.Cleanup(func() { require.NoError(t, admin.Exec("DROP SCHEMA "+schema+" CASCADE").Error) })
++	q := parsed.Query()
++	q.Set("search_path", schema+",public")
++	parsed.RawQuery = q.Encode()
++	db, err := gorm.Open(postgres.Open(parsed.String()), &gorm.Config{})
++	require.NoError(t, err)
++	sqlDB, err := db.DB()
++	require.NoError(t, err)
++	sqlDB.SetMaxOpenConns(6)
++	t.Cleanup(func() { _ = sqlDB.Close() })
++	require.NoError(t, db.Exec(`CREATE TABLE knowledges (id TEXT PRIMARY KEY,tenant_id BIGINT,knowledge_base_id TEXT,parse_status TEXT,pending_subtasks_count INT,error_message TEXT,processed_at TIMESTAMPTZ,updated_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ); CREATE TABLE wiki_pages (id TEXT PRIMARY KEY,source_refs JSONB,title TEXT)`).Error)
++	for _, name := range []string{"000041_task_queue_and_wiki_indexes.up.sql", "000055_knowledge_processing_spans.up.sql"} {
++		data, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", "versioned", name))
++		require.NoError(t, err)
++		require.NoError(t, db.Exec(string(data)).Error)
++	}
++	return db
++}
++
++func TestFailedWikiSettlementPostgresRollback(t *testing.T) {
++	failedRollbackMatrix(t, failedPostgresDB)
++}
++
++func TestFailedWikiSettlementPostgresConcurrentReplay(t *testing.T) {
++	db := failedPostgresDB(t)
++	ctx, req := failedFixture(t, db)
++	results := make(chan error, 2)
++	start := make(chan struct{})
++	var wg sync.WaitGroup
++	for i := 0; i < 2; i++ {
++		wg.Add(1)
++		go func() {
++			defer wg.Done()
++			<-start
++			c, cancel := context.WithTimeout(ctx, 10*time.Second)
++			defer cancel()
++			results <- runFailed(db.Session(&gorm.Session{NewDB: true}), c, req)
++		}()
++	}
++	close(start)
++	wg.Wait()
++	close(results)
++	success, rejected := 0, 0
++	for err := range results {
++		if err == nil {
++			success++
++		} else {
++			require.ErrorIs(t, err, types.ErrWikiClaimChanged)
++			rejected++
++		}
++	}
++	require.Equal(t, 1, success)
++	require.Equal(t, 1, rejected)
++	assertFailedRows(t, db, req, 0, 0, 1)
++	assertSettlementKnowledge(t, db, 0, "completed")
++	// A successful commit with its response discarded must remain exactly once.
++	require.ErrorIs(t, runFailed(db.Session(&gorm.Session{NewDB: true}), ctx, req), types.ErrWikiClaimChanged)
++	assertFailedRows(t, db, req, 0, 0, 1)
++}
++
++func TestFailedWikiSettlementPostgresReparseWins(t *testing.T) {
++	db := failedPostgresDB(t)
++	ctx, req := failedFixture(t, db)
++	before, resume := make(chan struct{}), make(chan struct{})
++	var once sync.Once
++	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("failed:reparse", func(tx *gorm.DB) {
++		if tx.Statement.Table == "knowledges" {
++			once.Do(func() { close(before); <-resume })
++		}
++	}))
++	defer db.Callback().Update().Remove("failed:reparse")
++	done := make(chan error, 1)
++	go func() {
++		c, cancel := context.WithTimeout(ctx, 15*time.Second)
++		defer cancel()
++		done <- runFailed(db, c, req)
++	}()
++	select {
++	case <-before:
++	case <-time.After(10 * time.Second):
++		close(resume)
++		t.Fatal("lock not reached")
++	}
++	err := db.Session(&gorm.Session{NewDB: true}).Transaction(func(tx *gorm.DB) error {
++		if err := tx.Exec("UPDATE knowledges SET pending_subtasks_count=2 WHERE id='doc-1'").Error; err != nil {
++			return err
++		}
++		return tx.Exec("INSERT INTO knowledge_processing_spans (knowledge_id,attempt,span_id,name,kind,status) VALUES ('doc-1',2,'root-2','parse','root','running')").Error
++	})
++	close(resume)
++	require.NoError(t, err)
++	require.NoError(t, <-done)
++	assertSettlementKnowledge(t, db, 2, "finalizing")
++	assertFailedRows(t, db, req, 0, 0, 1)
++}
++
++func TestFailedWikiSettlementPostgresClaimPrecision(t *testing.T) {
++	for _, stamp := range []time.Time{time.Now().UTC().Truncate(time.Microsecond), time.Now().UTC()} {
++		t.Run(stamp.Format("150405.000000000"), func(t *testing.T) {
++			db := failedPostgresDB(t)
++			_, req := failedFixture(t, db)
++			require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=?", req.OpID).UpdateColumn("claimed_at", stamp).Error)
++			var stored types.TaskPendingOp
++			require.NoError(t, db.First(&stored, req.OpID).Error)
++			require.NotNil(t, stored.ClaimedAt)
++			require.Zero(t, stored.ClaimedAt.Nanosecond()%1000, "TIMESTAMPTZ round-trip must use persisted microsecond precision")
++			queue := NewTaskPendingOpsRepository(db).(*taskPendingOpsRepository)
++			released, err := queue.ReleaseWikiClaimsIfOwned(context.Background(), 1, "kb-1", map[int64]time.Time{req.OpID: *stored.ClaimedAt})
++			require.NoError(t, err)
++			require.EqualValues(t, 1, released)
++			rows, err := NewTaskPendingOpsRepository(db).ClaimBatch(context.Background(), types.TypeWikiIngest, types.TaskScopeKnowledgeBase, "kb-1", 1, stamp.Add(-time.Hour))
++			require.NoError(t, err)
++			require.Len(t, rows, 1)
++			require.NotNil(t, rows[0].ClaimedAt)
++			require.Zero(t, rows[0].ClaimedAt.Nanosecond()%1000)
++			ctx := types.WithWikiClaimOwner(context.Background(), 1, "kb-1", map[int64]time.Time{req.OpID: *rows[0].ClaimedAt})
++			require.NoError(t, runFailed(db, ctx, req))
++			var dl types.TaskDeadLetter
++			require.NoError(t, db.First(&dl).Error)
++			require.False(t, dl.FailedAt.IsZero())
++		})
++	}
++}
++
++func TestFailedWikiSettlementPostgresCountsAndSidecars(t *testing.T) {
++	failedCountsAndSidecars(t, failedPostgresDB)
++}
++
++func TestFailedWikiSettlementPostgresClaimsAndIdentity(t *testing.T) {
++	failedClaimsAndIdentity(t, failedPostgresDB)
++}
++
++func TestFailedWikiSettlementPostgresTypedNilAndSameDB(t *testing.T) {
++	failedTypedNilAndSameDB(t, failedPostgresDB)
++}
++
++func TestFailedWikiSettlementPostgresBudgetAndSourceGuardRollback(t *testing.T) {
++	failedBudgetAndSourceGuardRollback(t, failedPostgresDB)
++}
+diff --git a/internal/application/repository/wiki_failed_settlement_test.go b/internal/application/repository/wiki_failed_settlement_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/application/repository/wiki_failed_settlement_test.go
+@@ -0,0 +1,345 @@
++package repository
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/Tencent/WeKnora/internal/types"
++	"github.com/Tencent/WeKnora/internal/types/interfaces"
++	"github.com/stretchr/testify/require"
++	"gorm.io/gorm"
++	"gorm.io/gorm/clause"
++)
++
++func failedFixture(t *testing.T, db *gorm.DB) (context.Context, WikiFailedOpSettlement) {
++	t.Helper()
++	var ctx context.Context
++	var id int64
++	if db.Name() == "postgres" {
++		require.NoError(t, db.Exec(`INSERT INTO knowledges (id,tenant_id,knowledge_base_id,parse_status,pending_subtasks_count) VALUES ('doc-1',1,'kb-1','finalizing',1)`).Error)
++		require.NoError(t, db.Exec(`INSERT INTO knowledge_processing_spans (knowledge_id,attempt,span_id,name,kind,status) VALUES ('doc-1',1,'root-1','parse','root','running')`).Error)
++		stamp := time.Now().UTC().Truncate(time.Microsecond)
++		op := makePendingOp(types.TypeWikiIngest, types.TaskScopeKnowledgeBase, "kb-1", "ingest", "doc-1", []byte(`{"knowledge_id":"doc-1","attempt":1}`))
++		op.ClaimedAt = &stamp
++		require.NoError(t, db.Create(op).Error)
++		id = op.ID
++		require.NoError(t, db.Create(&types.TaskPendingOp{TenantID: 1, TaskType: WikiConflictRetryTaskType, Scope: WikiConflictRetryScope, ScopeID: "kb-1", Op: "retry", DedupKey: wikiConflictDedupKey(id), Payload: []byte(`{}`)}).Error)
++		ctx = types.WithWikiClaimOwner(context.Background(), 1, "kb-1", map[int64]time.Time{id: stamp})
++	} else {
++		require.NoError(t, db.AutoMigrate(&types.TaskDeadLetter{}))
++		ctx, id = settlementFixture(t, db)
++	}
++	require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=?", id).UpdateColumn("fail_count", 5).Error)
++	return ctx, WikiFailedOpSettlement{TenantID: 1, KBID: "kb-1", OpID: id, KnowledgeID: "doc-1", Op: "ingest", Attempt: 1,
++		ReleaseSlot: true, RequireClaim: true, RetryLimit: 5, Archive: &types.TaskDeadLetter{RelatedID: "doc-1", Payload: []byte(`{"knowledge_id":"doc-1","attempt":1}`)}}
++}
++
++func runFailed(db *gorm.DB, ctx context.Context, req WikiFailedOpSettlement) error {
++	handled, err := RequeueFailedWikiPendingOp(ctx, NewTaskPendingOpsRepository(db), NewTaskDeadLetterRepository(db), &knowledgeRepository{db: db}, req)
++	if !handled {
++		return errors.New("native request was not handled")
++	}
++	return err
++}
++
++func assertFailedRows(t *testing.T, db *gorm.DB, req WikiFailedOpSettlement, pending, sidecars, letters int64) {
++	t.Helper()
++	var count int64
++	require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=?", req.OpID).Count(&count).Error)
++	require.Equal(t, pending, count)
++	require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("dedup_key=? AND task_type=?", wikiConflictDedupKey(req.OpID), WikiConflictRetryTaskType).Count(&count).Error)
++	require.Equal(t, sidecars, count)
++	require.NoError(t, db.Model(&types.TaskDeadLetter{}).Count(&count).Error)
++	require.Equal(t, letters, count)
++}
++
++func failedRollbackMatrix(t *testing.T, open func(*testing.T) *gorm.DB) {
++	for _, point := range []string{"lock", "decrement", "promote", "op_delete", "sidecar_delete"} {
++		t.Run(point, func(t *testing.T) {
++			db := open(t)
++			ctx, req := failedFixture(t, db)
++			injected := errors.New("injected " + point)
++			hit, insertObserved := false, false
++			require.NoError(t, db.Callback().Create().After("gorm:create").Register("failed:observe", func(tx *gorm.DB) {
++				if tx.Statement.Table == "task_dead_letters" && tx.Error == nil {
++					insertObserved = true
++				}
++			}))
++			require.NoError(t, db.Callback().Update().Before("gorm:update").Register("failed:update", func(tx *gorm.DB) {
++				if tx.Statement.Table != "knowledges" {
++					return
++				}
++				dest, ok := tx.Statement.Dest.(map[string]interface{})
++				if !ok {
++					return
++				}
++				expr, isExpr := dest["pending_subtasks_count"].(clause.Expr)
++				match := point == "lock" && isExpr && expr.SQL == "pending_subtasks_count" || point == "decrement" && isExpr && expr.SQL == "pending_subtasks_count - 1" || point == "promote" && dest["parse_status"] == types.ParseStatusCompleted
++				if match {
++					hit = true
++					tx.AddError(injected)
++				}
++			}))
++			deletes := 0
++			require.NoError(t, db.Callback().Delete().Before("gorm:delete").Register("failed:delete", func(tx *gorm.DB) {
++				if tx.Statement.Table != "task_pending_ops" {
++					return
++				}
++				deletes++
++				if point == "op_delete" && deletes == 1 || point == "sidecar_delete" && deletes == 2 {
++					hit = true
++					tx.AddError(injected)
++				}
++			}))
++			require.ErrorIs(t, runFailed(db, ctx, req), injected)
++			require.True(t, hit, point)
++			require.True(t, insertObserved, "must observe archive before fault")
++			assertFailedRows(t, db, req, 1, 1, 0)
++			assertSettlementKnowledge(t, db, 1, "finalizing")
++			var row types.TaskPendingOp
++			require.NoError(t, db.First(&row, req.OpID).Error)
++			require.Equal(t, 5, row.FailCount)
++			require.NotNil(t, row.ClaimedAt)
++			require.NoError(t, db.Callback().Update().Remove("failed:update"))
++			require.NoError(t, db.Callback().Delete().Remove("failed:delete"))
++			require.NoError(t, db.Callback().Create().Remove("failed:observe"))
++			// New repository objects emulate a restarted service over the durable rows.
++			require.NoError(t, runFailed(db, ctx, req))
++			assertFailedRows(t, db, req, 0, 0, 1)
++			assertSettlementKnowledge(t, db, 0, "completed")
++			require.ErrorIs(t, runFailed(db, ctx, req), types.ErrWikiClaimChanged)
++			assertFailedRows(t, db, req, 0, 0, 1)
++			var dl types.TaskDeadLetter
++			require.NoError(t, db.First(&dl).Error)
++			require.Equal(t, 6, dl.FailCount)
++			require.False(t, dl.FailedAt.IsZero())
++		})
++	}
++}
++
++func TestFailedWikiSettlementRollbackSQLite(t *testing.T) {
++	failedRollbackMatrix(t, setupTaskQueueTestDB)
++}
++
++func failedCountsAndSidecars(t *testing.T, open func(*testing.T) *gorm.DB) {
++	for _, scenario := range []string{"one", "two", "retract", "refresh", "attempt_zero", "old_attempt"} {
++		t.Run(scenario, func(t *testing.T) {
++			db := open(t)
++			ctx, req := failedFixture(t, db)
++			sibling := types.TaskPendingOp{TenantID: 1, TaskType: WikiConflictRetryTaskType, Scope: WikiConflictRetryScope, ScopeID: "kb-1", Op: "retry", DedupKey: wikiConflictDedupKey(req.OpID + 999), Payload: []byte(`{}`)}
++			require.NoError(t, db.Create(&sibling).Error)
++			want, status := 0, "completed"
++			switch scenario {
++			case "two":
++				require.NoError(t, db.Exec("UPDATE knowledges SET pending_subtasks_count=2 WHERE id='doc-1'").Error)
++				want, status = 1, "finalizing"
++			case "retract":
++				req.Op = "retract"
++				req.ReleaseSlot = false
++				require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=?", req.OpID).UpdateColumn("op", "retract").Error)
++				want, status = 1, "finalizing"
++			case "refresh":
++				req.ReleaseSlot = false
++				want, status = 1, "finalizing"
++			case "attempt_zero":
++				req.Attempt = 0
++				require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=?", req.OpID).UpdateColumn("payload", []byte(`{"knowledge_id":"doc-1"}`)).Error)
++			case "old_attempt":
++				if db.Name() == "postgres" {
++					require.NoError(t, db.Exec("INSERT INTO knowledge_processing_spans (knowledge_id,attempt,span_id,name,kind,status) VALUES ('doc-1',2,'root-2','parse','root','running')").Error)
++				} else {
++					require.NoError(t, db.Exec("INSERT INTO knowledge_processing_spans (knowledge_id,attempt) VALUES ('doc-1',2)").Error)
++				}
++				want, status = 1, "finalizing"
++			}
++			require.NoError(t, runFailed(db, ctx, req))
++			assertFailedRows(t, db, req, 0, 0, 1)
++			assertSettlementKnowledge(t, db, want, status)
++			var n int64
++			require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=?", sibling.ID).Count(&n).Error)
++			require.EqualValues(t, 1, n)
++		})
++	}
++}
++
++func TestFailedWikiSettlementCountsAndSidecars(t *testing.T) {
++	failedCountsAndSidecars(t, setupTaskQueueTestDB)
++}
++
++func failedClaimsAndIdentity(t *testing.T, open func(*testing.T) *gorm.DB) {
++	for _, scenario := range []string{"no_owner", "unowned_active", "stale", "missing_stamp", "tenant", "kb", "missing_row", "empty_key", "wrong_key", "wrong_payload", "bad_json", "wrong_op", "wrong_attempt"} {
++		t.Run(scenario, func(t *testing.T) {
++			db := open(t)
++			ctx, req := failedFixture(t, db)
++			poison := false
++			if scenario == "bad_json" && db.Name() == "postgres" {
++				t.Skip("real JSONB migration rejects malformed JSON before it can become a queue row")
++			}
++			switch scenario {
++			case "no_owner":
++				ctx = context.Background()
++			case "unowned_active":
++				ctx = context.Background()
++				req.RequireClaim = false
++			case "stale":
++				ctx = types.WithWikiClaimOwner(context.Background(), 1, "kb-1", map[int64]time.Time{req.OpID: time.Unix(1, 0)})
++			case "missing_stamp":
++				ctx = types.WithWikiClaimOwner(context.Background(), 1, "kb-1", map[int64]time.Time{})
++			case "tenant":
++				req.TenantID = 2
++			case "kb":
++				req.KBID = "other"
++			case "missing_row":
++				req.OpID += 999
++			default:
++				poison = true
++				column, value := "dedup_key", interface{}("")
++				switch scenario {
++				case "wrong_key":
++					value = "other"
++				case "wrong_payload":
++					column, value = "payload", []byte(`{"knowledge_id":"other","attempt":1,"private":"never-copy"}`)
++				case "bad_json":
++					column, value = "payload", []byte(`never-copy`)
++				case "wrong_op":
++					column, value = "op", "bogus"
++				case "wrong_attempt":
++					column, value = "payload", []byte(`{"knowledge_id":"doc-1","attempt":2}`)
++				}
++				require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=?", req.OpID).UpdateColumn(column, value).Error)
++			}
++			guardCalled := false
++			req.SourceGuard = func(context.Context) error { guardCalled = true; return nil }
++			err := runFailed(db, ctx, req)
++			if !poison {
++				require.ErrorIs(t, err, types.ErrWikiClaimChanged)
++				require.False(t, guardCalled)
++				var n int64
++				require.NoError(t, db.Model(&types.TaskDeadLetter{}).Count(&n).Error)
++				require.Zero(t, n)
++				return
++			}
++			require.NoError(t, err)
++			require.False(t, guardCalled)
++			assertFailedRows(t, db, req, 0, 0, 1)
++			assertSettlementKnowledge(t, db, 1, "finalizing")
++			var dl types.TaskDeadLetter
++			require.NoError(t, db.First(&dl).Error)
++			require.Empty(t, dl.RelatedID)
++			require.Contains(t, string(dl.Payload), `"invalid_identity":true`)
++			require.NotContains(t, string(dl.Payload), "never-copy")
++			require.ErrorIs(t, runFailed(db, ctx, req), types.ErrWikiClaimChanged)
++			assertFailedRows(t, db, req, 0, 0, 1)
++		})
++	}
++}
++
++func TestFailedWikiSettlementClaimsAndIdentity(t *testing.T) {
++	failedClaimsAndIdentity(t, setupTaskQueueTestDB)
++}
++
++func failedTypedNilAndSameDB(t *testing.T, open func(*testing.T) *gorm.DB) {
++	db := open(t)
++	ctx, req := failedFixture(t, db)
++	var nilDL *taskDeadLetterRepository
++	var nilPending *taskPendingOpsRepository
++	var nilKnowledge *knowledgeRepository
++	other := open(t)
++	cases := []struct {
++		p *taskPendingOpsRepository
++		a *taskDeadLetterRepository
++		k *knowledgeRepository
++	}{
++		{NewTaskPendingOpsRepository(db).(*taskPendingOpsRepository), nilDL, &knowledgeRepository{db: db}},
++		{nilPending, NewTaskDeadLetterRepository(db).(*taskDeadLetterRepository), &knowledgeRepository{db: db}},
++		{NewTaskPendingOpsRepository(db).(*taskPendingOpsRepository), NewTaskDeadLetterRepository(db).(*taskDeadLetterRepository), nilKnowledge},
++		{NewTaskPendingOpsRepository(db).(*taskPendingOpsRepository), NewTaskDeadLetterRepository(other).(*taskDeadLetterRepository), &knowledgeRepository{db: db}},
++		{NewTaskPendingOpsRepository(db).(*taskPendingOpsRepository), NewTaskDeadLetterRepository(db).(*taskDeadLetterRepository), &knowledgeRepository{db: other}},
++	}
++	for i, c := range cases {
++		t.Run(fmt.Sprint(i), func(t *testing.T) {
++			handled, err := RequeueFailedWikiPendingOp(ctx, c.p, c.a, c.k, req)
++			require.True(t, handled)
++			require.ErrorIs(t, err, ErrWikiCheckpointUnavailable)
++			assertFailedRows(t, db, req, 1, 1, 0)
++		})
++	}
++}
++
++func TestFailedWikiSettlementTypedNilAndSameDB(t *testing.T) {
++	failedTypedNilAndSameDB(t, setupTaskQueueTestDB)
++}
++
++func failedBudgetAndSourceGuardRollback(t *testing.T, open func(*testing.T) *gorm.DB) {
++	db := open(t)
++	ctx, req := failedFixture(t, db)
++	denied := errors.New("source denied")
++	req.SourceGuard = func(context.Context) error { return denied }
++	require.ErrorIs(t, runFailed(db, ctx, req), denied)
++	var row types.TaskPendingOp
++	require.NoError(t, db.First(&row, req.OpID).Error)
++	require.Equal(t, 5, row.FailCount)
++	assertFailedRows(t, db, req, 1, 1, 0)
++	req.SourceGuard = nil
++	require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=?", req.OpID).UpdateColumn("fail_count", 4).Error)
++	require.NoError(t, runFailed(db, ctx, req))
++	// A fresh scan destination must observe SQL NULL rather than retain a
++	// pointer populated by the earlier claim read.
++	row = types.TaskPendingOp{}
++	require.NoError(t, db.First(&row, req.OpID).Error)
++	require.Equal(t, 5, row.FailCount)
++	require.Nil(t, row.ClaimedAt)
++	// A stale owner cannot spend a second retry after the successful release.
++	require.ErrorIs(t, runFailed(db, ctx, req), types.ErrWikiClaimChanged)
++	req.RequireClaim = false
++	require.NoError(t, runFailed(db, context.Background(), req))
++	assertFailedRows(t, db, req, 0, 0, 1)
++	var dl types.TaskDeadLetter
++	require.NoError(t, db.First(&dl).Error)
++	require.False(t, strings.Contains(dl.LastError, "source denied"))
++}
++
++func TestFailedWikiSettlementBudgetAndSourceGuardRollback(t *testing.T) {
++	failedBudgetAndSourceGuardRollback(t, setupTaskQueueTestDB)
++}
++
++type failedOpaquePending struct {
++	interfaces.TaskPendingOpsRepository
++}
++type failedOpaqueArchive struct {
++	interfaces.TaskDeadLetterRepository
++}
++type failedOpaqueKnowledge struct{ interfaces.KnowledgeRepository }
++
++func TestFailedWikiSettlementMixedAdaptersAndStoredRefresh(t *testing.T) {
++	db := setupTaskQueueTestDB(t)
++	ctx, req := failedFixture(t, db)
++	p, a, k := NewTaskPendingOpsRepository(db), NewTaskDeadLetterRepository(db), &knowledgeRepository{db: db}
++	for _, tc := range []struct {
++		name string
++		p    interfaces.TaskPendingOpsRepository
++		a    interfaces.TaskDeadLetterRepository
++		k    interfaces.KnowledgeRepository
++	}{
++		{"opaque_archive", p, failedOpaqueArchive{a}, k},
++		{"opaque_pending", failedOpaquePending{p}, a, k},
++		{"opaque_knowledge", p, a, failedOpaqueKnowledge{k}},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			handled, err := RequeueFailedWikiPendingOp(ctx, tc.p, tc.a, tc.k, req)
++			require.True(t, handled)
++			require.ErrorIs(t, err, ErrWikiCheckpointUnavailable)
++			assertFailedRows(t, db, req, 1, 1, 0)
++		})
++	}
++	require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=?", req.OpID).UpdateColumn("payload", []byte(`{"knowledge_id":"doc-1","attempt":1,"derived_refresh_only":true}`)).Error)
++	// Direct callers cannot override the durable refresh flag with ReleaseSlot.
++	require.True(t, req.ReleaseSlot)
++	require.NoError(t, runFailed(db, ctx, req))
++	assertSettlementKnowledge(t, db, 1, "finalizing")
++	assertFailedRows(t, db, req, 0, 0, 1)
++}
+diff --git a/internal/application/repository/wiki_failed_sourceguard_pool_test.go b/internal/application/repository/wiki_failed_sourceguard_pool_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/application/repository/wiki_failed_sourceguard_pool_test.go
+@@ -0,0 +1,176 @@
++package repository
++
++import (
++	"context"
++	"errors"
++	"path/filepath"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/Tencent/WeKnora/internal/types"
++	"github.com/stretchr/testify/require"
++	"gorm.io/driver/sqlite"
++	"gorm.io/gorm"
++)
++
++func sourceGuardPoolFixture(t *testing.T, n int) (*gorm.DB, []context.Context, []WikiFailedOpSettlement) {
++	t.Helper()
++	db, err := gorm.Open(sqlite.Open(filepath.ToSlash(filepath.Join(t.TempDir(), "pool.db"))+"?_journal_mode=WAL&_busy_timeout=500"), &gorm.Config{})
++	require.NoError(t, err)
++	sqlDB, err := db.DB()
++	require.NoError(t, err)
++	sqlDB.SetMaxOpenConns(n)
++	sqlDB.SetMaxIdleConns(n)
++	t.Cleanup(func() { _ = sqlDB.Close() })
++	require.NoError(t, db.Exec(taskPendingOpsTestDDL).Error)
++	require.NoError(t, db.Exec(taskDeadLettersTestDDL).Error)
++	return sourceGuardPoolFixtureOnDB(t, db, n)
++}
++
++func sourceGuardPoolFixtureOnDB(t *testing.T, db *gorm.DB, n int) (*gorm.DB, []context.Context, []WikiFailedOpSettlement) {
++	t.Helper()
++	pool, err := db.DB()
++	require.NoError(t, err)
++	pool.SetMaxOpenConns(n)
++	pool.SetMaxIdleConns(n)
++	ctx, req := failedFixture(t, db)
++	contexts := []context.Context{ctx}
++	requests := []WikiFailedOpSettlement{req}
++	if n > 1 {
++		stamp := time.Now().UTC().Truncate(time.Microsecond)
++		op := makePendingOp(types.TypeWikiIngest, types.TaskScopeKnowledgeBase, "kb-1", "ingest", "doc-2", []byte(`{"knowledge_id":"doc-2","attempt":1}`))
++		op.ClaimedAt = &stamp
++		op.FailCount = 5
++		require.NoError(t, db.Create(op).Error)
++		r := req
++		r.OpID = op.ID
++		r.KnowledgeID = "doc-2"
++		r.ReleaseSlot = false
++		requests = append(requests, r)
++		contexts = append(contexts, types.WithWikiClaimOwner(context.Background(), 1, "kb-1", map[int64]time.Time{op.ID: stamp}))
++	}
++	return db, contexts, requests
++}
++
++// The original callback chain must read through the already-held transaction,
++// including when every pool connection is occupied by a guard invocation.
++func sourceGuardPoolTransactionMatrix(t *testing.T, open func(*testing.T, int) (*gorm.DB, []context.Context, []WikiFailedOpSettlement)) {
++	for _, n := range []int{1, 2} {
++		t.Run(map[int]string{1: "single", 2: "concurrent_exhausted"}[n], func(t *testing.T) {
++			db, contexts, requests := open(t, n)
++			pool, err := db.DB()
++			require.NoError(t, err)
++			entered := make(chan struct{}, n)
++			release := make(chan struct{})
++			results := make(chan error, n)
++			var wg sync.WaitGroup
++			denied := errors.New("source permission denied after native read")
++			for i := range requests {
++				wg.Add(1)
++				go func(i int) {
++					defer wg.Done()
++					ctx, cancel := context.WithTimeout(contexts[i], 700*time.Millisecond)
++					defer cancel()
++					req := requests[i]
++					req.SourceGuard = func(c context.Context) error {
++						entered <- struct{}{}
++						select {
++						case <-release:
++						case <-c.Done():
++							return c.Err()
++						}
++						_, err := (&knowledgeRepository{db: db}).GetKnowledgeByIDOnly(c, "doc-1")
++						if err != nil {
++							return err
++						}
++						return denied
++					}
++					results <- runFailed(db, ctx, req)
++				}(i)
++			}
++			for i := 0; i < n; i++ {
++				select {
++				case <-entered:
++				case <-time.After(2 * time.Second):
++					t.Fatal("guard not reached")
++				}
++			}
++			close(release)
++			wg.Wait()
++			close(results)
++			for err := range results {
++				require.ErrorIs(t, err, denied)
++			}
++			require.Zero(t, pool.Stats().WaitCount, "guard must not borrow an additional connection")
++			var dl int64
++			require.NoError(t, db.Model(&types.TaskDeadLetter{}).Count(&dl).Error)
++			require.Zero(t, dl)
++			for _, req := range requests {
++				var row types.TaskPendingOp
++				require.NoError(t, db.First(&row, req.OpID).Error)
++				require.Equal(t, 5, row.FailCount)
++			}
++		})
++	}
++}
++
++func TestFailedWikiSourceGuardCommitReplayAndScope(t *testing.T) {
++	db, contexts, requests := sourceGuardPoolFixture(t, 1)
++	req := requests[0]
++	var leaked context.Context
++	req.SourceGuard = func(c context.Context) error {
++		leaked = c
++		_, err := (&knowledgeRepository{db: db}).GetKnowledgeByID(c, 1, "doc-1")
++		return err
++	}
++	ctx, cancel := context.WithTimeout(contexts[0], 2*time.Second)
++	defer cancel()
++	require.NoError(t, runFailed(db, ctx, req))
++	assertSettlementKnowledge(t, db, 0, "completed")
++	assertFailedRows(t, db, req, 0, 0, 1)
++	require.ErrorIs(t, runFailed(db, ctx, req), types.ErrWikiClaimChanged)
++	var count int64
++	require.ErrorIs(t, db.WithContext(leaked).Table("knowledges").Count(&count).Error, ErrWikiCheckpointUnavailable)
++	require.NoError(t, db.Table("knowledges").Count(&count).Error)
++	require.EqualValues(t, 1, count)
++}
++
++func TestFailedWikiSourceGuardRejectsWritesAndOtherDB(t *testing.T) {
++	for _, kind := range []string{"write", "raw_write", "other_db", "no_read"} {
++		t.Run(kind, func(t *testing.T) {
++			db, contexts, requests := sourceGuardPoolFixture(t, 1)
++			req := requests[0]
++			other, _, _ := sourceGuardPoolFixture(t, 1)
++			_ = NewTaskPendingOpsRepository(other)
++			req.SourceGuard = func(c context.Context) error {
++				switch kind {
++				case "no_read":
++					return nil
++				case "write":
++					return db.WithContext(c).Model(&types.TaskPendingOp{}).Where("id=?", req.OpID).UpdateColumn("fail_count", 99).Error
++				case "raw_write":
++					return db.WithContext(c).Exec("UPDATE task_pending_ops SET fail_count=99").Error
++				default:
++					var n int64
++					return other.WithContext(c).Table("knowledges").Count(&n).Error
++				}
++			}
++			require.ErrorIs(t, runFailed(db, contexts[0], req), ErrWikiCheckpointUnavailable)
++			assertFailedRows(t, db, req, 1, 1, 0)
++			var row types.TaskPendingOp
++			require.NoError(t, db.First(&row, req.OpID).Error)
++			require.Equal(t, 5, row.FailCount)
++		})
++	}
++}
++
++func TestFailedWikiSourceGuardPoolTransaction(t *testing.T) {
++	sourceGuardPoolTransactionMatrix(t, sourceGuardPoolFixture)
++}
++
++func TestFailedWikiSourceGuardPostgresPoolTransaction(t *testing.T) {
++	sourceGuardPoolTransactionMatrix(t, func(t *testing.T, n int) (*gorm.DB, []context.Context, []WikiFailedOpSettlement) {
++		return sourceGuardPoolFixtureOnDB(t, failedPostgresDB(t), n)
++	})
++}
+diff --git a/internal/application/repository/wiki_source_guard_transaction.go b/internal/application/repository/wiki_source_guard_transaction.go
+new file mode 100644
+--- /dev/null
++++ b/internal/application/repository/wiki_source_guard_transaction.go
+@@ -0,0 +1,131 @@
++package repository
++
++import (
++	"context"
++	"reflect"
++	"strings"
++	"sync"
++	"sync/atomic"
++
++	"gorm.io/gorm"
++)
++
++type wikiSourceGuardTransactionKey struct{}
++type wikiSourceGuardTransaction struct {
++	root   gorm.ConnPool
++	tx     gorm.ConnPool
++	active atomic.Bool
++	reads  atomic.Int64
++}
++
++var wikiSourceGuardInstallMu sync.Mutex
++
++const wikiSourceGuardCallback = "wiki:source_guard_transaction"
++
++// Install once while constructing native repositories, before they are served.
++// The callback changes only the connection for a private, live guard context;
++// ordinary SQL, tenant/ACL/native guards and the root connection pool remain
++// unchanged. The callback registry is shared by sessions on this database root.
++func installWikiSourceGuardTransaction(db *gorm.DB) error {
++	if db == nil {
++		return ErrWikiCheckpointUnavailable
++	}
++	wikiSourceGuardInstallMu.Lock()
++	defer wikiSourceGuardInstallMu.Unlock()
++	route := func(frame *gorm.DB) {
++		if frame.Statement == nil || frame.Statement.Context == nil {
++			return
++		}
++		bound, ok := frame.Statement.Context.Value(wikiSourceGuardTransactionKey{}).(*wikiSourceGuardTransaction)
++		if !ok {
++			return
++		}
++		if !bound.active.Load() || frame.Statement.Context.Err() != nil {
++			if err := frame.Statement.Context.Err(); err != nil {
++				frame.AddError(err)
++			} else {
++				frame.AddError(ErrWikiCheckpointUnavailable)
++			}
++			return
++		}
++		if !sameWikiSourceGuardPool(frame.Config.ConnPool, bound.root) {
++			frame.AddError(ErrWikiCheckpointUnavailable)
++			return
++		}
++		// Only server-owned read statements belong to SourceGuard. Explicit raw
++		// writes, batches and unknown statement kinds fail closed before execution.
++		if sql := strings.TrimSpace(frame.Statement.SQL.String()); sql != "" {
++			sql = strings.TrimSuffix(sql, ";")
++			words := strings.Fields(sql)
++			if len(words) == 0 || !strings.EqualFold(words[0], "SELECT") || strings.Contains(sql, ";") {
++				frame.AddError(ErrWikiCheckpointUnavailable)
++				return
++			}
++		}
++		frame.Statement.ConnPool = bound.tx
++		bound.reads.Add(1)
++	}
++	denyWrite := func(frame *gorm.DB) {
++		if frame.Statement != nil && frame.Statement.Context != nil && frame.Statement.Context.Value(wikiSourceGuardTransactionKey{}) != nil {
++			frame.AddError(ErrWikiCheckpointUnavailable)
++		}
++	}
++	if db.Callback().Query().Get(wikiSourceGuardCallback) == nil {
++		if err := db.Callback().Query().Before("*").Register(wikiSourceGuardCallback, route); err != nil {
++			return err
++		}
++	}
++	if db.Callback().Row().Get(wikiSourceGuardCallback) == nil {
++		if err := db.Callback().Row().Before("*").Register(wikiSourceGuardCallback, route); err != nil {
++			return err
++		}
++	}
++	if db.Callback().Raw().Get(wikiSourceGuardCallback) == nil {
++		if err := db.Callback().Raw().Before("*").Register(wikiSourceGuardCallback, route); err != nil {
++			return err
++		}
++	}
++	if db.Callback().Create().Get(wikiSourceGuardCallback) == nil {
++		if err := db.Callback().Create().Before("*").Register(wikiSourceGuardCallback, denyWrite); err != nil {
++			return err
++		}
++	}
++	if db.Callback().Update().Get(wikiSourceGuardCallback) == nil {
++		if err := db.Callback().Update().Before("*").Register(wikiSourceGuardCallback, denyWrite); err != nil {
++			return err
++		}
++	}
++	if db.Callback().Delete().Get(wikiSourceGuardCallback) == nil {
++		if err := db.Callback().Delete().Before("*").Register(wikiSourceGuardCallback, denyWrite); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++func withWikiSourceGuardTransaction(ctx context.Context, root, tx *gorm.DB, guard func(context.Context) error) error {
++	if root == nil || tx == nil || root.Config == nil || tx.Statement == nil || guard == nil || root.Callback().Query().Get(wikiSourceGuardCallback) == nil {
++		return ErrWikiCheckpointUnavailable
++	}
++	if _, ok := tx.Statement.ConnPool.(gorm.TxCommitter); !ok {
++		return ErrWikiCheckpointUnavailable
++	}
++	bound := &wikiSourceGuardTransaction{root: root.Config.ConnPool, tx: tx.Statement.ConnPool}
++	bound.active.Store(true)
++	defer bound.active.Store(false)
++	if err := guard(context.WithValue(ctx, wikiSourceGuardTransactionKey{}, bound)); err != nil {
++		return err
++	}
++	if bound.reads.Load() == 0 {
++		return ErrWikiCheckpointUnavailable
++	}
++	return nil
++}
++
++func sameWikiSourceGuardPool(a, b gorm.ConnPool) bool {
++	if a == nil || b == nil {
++		return false
++	}
++	t := reflect.TypeOf(a)
++	return t == reflect.TypeOf(b) && t.Comparable() && a == b
++}
+diff --git a/internal/application/service/wiki_failed_native_service_test.go b/internal/application/service/wiki_failed_native_service_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/application/service/wiki_failed_native_service_test.go
+@@ -0,0 +1,196 @@
++package service
++
++import (
++	"context"
++	"errors"
++	"testing"
++	"time"
++
++	"github.com/Tencent/WeKnora/internal/application/repository"
++	"github.com/Tencent/WeKnora/internal/testutil/syncdb"
++	"github.com/Tencent/WeKnora/internal/types"
++	"github.com/stretchr/testify/require"
++	"gorm.io/gorm"
++)
++
++func TestFailedWikiNativeServiceAbortRestart(t *testing.T) {
++	for _, dialect := range []string{"sqlite", "postgres"} {
++		t.Run(dialect, func(t *testing.T) {
++			db := syncdb.Open(t, dialect)
++			pool, err := db.DB()
++			require.NoError(t, err)
++			pool.SetMaxOpenConns(1)
++			pool.SetMaxIdleConns(1)
++			require.NoError(t, db.AutoMigrate(&types.TaskPendingOp{}, &types.TaskDeadLetter{}))
++			require.NoError(t, db.Exec(`CREATE TABLE knowledges (id TEXT PRIMARY KEY,tenant_id BIGINT,knowledge_base_id TEXT,parse_status TEXT,pending_subtasks_count INTEGER,error_message TEXT,processed_at TIMESTAMP,updated_at TIMESTAMP,deleted_at TIMESTAMP)`).Error)
++			require.NoError(t, db.Exec(`CREATE TABLE knowledge_processing_spans (knowledge_id TEXT,attempt INTEGER)`).Error)
++			require.NoError(t, db.Exec(`INSERT INTO knowledges (id,tenant_id,knowledge_base_id,parse_status,pending_subtasks_count) VALUES ('doc-1',1,'kb-1','finalizing',1)`).Error)
++			require.NoError(t, db.Exec(`INSERT INTO knowledge_processing_spans (knowledge_id,attempt) VALUES ('doc-1',1)`).Error)
++			p := repository.NewTaskPendingOpsRepository(db)
++			op := &types.TaskPendingOp{TenantID: 1, TaskType: wikiTaskType, Scope: wikiTaskScope, ScopeID: "kb-1", Op: WikiOpIngest, DedupKey: "doc-1", Payload: []byte(`{"knowledge_id":"doc-1","attempt":1}`), FailCount: wikiMaxFailRetries}
++			require.NoError(t, p.Enqueue(context.Background(), op))
++			payload := WikiIngestPayload{TenantID: 1, KnowledgeBaseID: "kb-1", KnowledgeID: "doc-1"}
++			claim := func() (context.Context, map[int64]time.Time) {
++				rows, err := p.ClaimBatch(context.Background(), wikiTaskType, wikiTaskScope, "kb-1", 1, time.Now().Add(-time.Hour))
++				require.NoError(t, err)
++				require.Len(t, rows, 1)
++				require.NotNil(t, rows[0].ClaimedAt)
++				owner := map[int64]time.Time{rows[0].ID: *rows[0].ClaimedAt}
++				bounded, cancel := context.WithTimeout(context.Background(), 3*time.Second)
++				t.Cleanup(cancel)
++				return types.WithWikiClaimOwner(bounded, 1, "kb-1", owner), owner
++			}
++			ctx, claims := claim()
++			injected := errors.New("terminal delete unavailable")
++			require.NoError(t, db.Callback().Delete().Before("gorm:delete").Register("native:delete", func(tx *gorm.DB) {
++				if tx.Statement.Table == "task_pending_ops" {
++					tx.AddError(injected)
++				}
++			}))
++			makeService := func() *wikiIngestService {
++				knowledge := repository.NewKnowledgeRepository(db)
++				return &wikiIngestService{pendingRepo: repository.NewTaskPendingOpsRepository(db), deadLetterRepo: repository.NewTaskDeadLetterRepository(db), knowledgeRepo: knowledge, knowledgeSvc: &knowledgeService{repo: knowledge}}
++			}
++			ops := []WikiPendingOp{{Op: WikiOpIngest, KnowledgeID: "doc-1", Attempt: 1, dbID: op.ID}}
++			// Exercise the real service settlement, then the real detached CAS cleanup
++			// used by ProcessWikiIngest's claimsSettled=false defer on returned errors.
++			require.ErrorIs(t, makeService().requeueFailedOps(ctx, payload, ops), injected)
++			var saved types.TaskPendingOp
++			require.NoError(t, db.First(&saved, op.ID).Error)
++			require.Equal(t, wikiMaxFailRetries, saved.FailCount, "failed settlement consumed retry budget before commit")
++			require.NotNil(t, saved.ClaimedAt)
++			var letters int64
++			require.NoError(t, db.Model(&types.TaskDeadLetter{}).Count(&letters).Error)
++			require.Zero(t, letters)
++			canceled, cancel := context.WithCancel(ctx)
++			cancel()
++			released, err := releaseAbortedWikiClaims(canceled, p.(wikiOwnedClaimReleaser), payload, claims)
++			require.NoError(t, err)
++			require.EqualValues(t, 1, released)
++			require.NoError(t, db.Callback().Delete().Remove("native:delete"))
++			ctx, _ = claim()
++			// Rebuild every repository and service object; nil wikiService remains valid.
++			require.NoError(t, makeService().requeueFailedOps(ctx, payload, ops))
++			var pending int64
++			require.NoError(t, db.Model(&types.TaskPendingOp{}).Count(&pending).Error)
++			require.Zero(t, pending)
++			var dl types.TaskDeadLetter
++			require.NoError(t, db.First(&dl).Error)
++			require.Equal(t, wikiMaxFailRetries+1, dl.FailCount)
++			require.False(t, dl.FailedAt.IsZero())
++			var result struct {
++				PendingSubtasksCount int
++				ParseStatus          string
++			}
++			require.NoError(t, db.Table("knowledges").Where("id='doc-1'").Take(&result).Error)
++			require.Zero(t, result.PendingSubtasksCount)
++			require.Equal(t, "completed", result.ParseStatus)
++			require.ErrorIs(t, makeService().requeueFailedOps(ctx, payload, ops), types.ErrWikiClaimChanged)
++			require.Zero(t, pool.Stats().WaitCount, "non-nil native knowledge service must reuse the held transaction")
++		})
++	}
++}
++
++func TestFailedWikiNativeServiceLegacyEmptyPayloadAndNilServices(t *testing.T) {
++	db := syncdb.Open(t, "sqlite")
++	require.NoError(t, db.AutoMigrate(&types.TaskPendingOp{}, &types.TaskDeadLetter{}))
++	p := repository.NewTaskPendingOpsRepository(db)
++	op := &types.TaskPendingOp{TenantID: 1, TaskType: wikiTaskType, Scope: wikiTaskScope, ScopeID: "kb-1", Op: WikiOpIngest, DedupKey: "doc-1", FailCount: wikiMaxFailRetries}
++	require.NoError(t, p.Enqueue(context.Background(), op))
++	s := &wikiIngestService{pendingRepo: p, deadLetterRepo: repository.NewTaskDeadLetterRepository(db)}
++	require.NoError(t, s.requeueFailedOps(context.Background(), WikiIngestPayload{TenantID: 1, KnowledgeBaseID: "kb-1"}, []WikiPendingOp{{Op: WikiOpIngest, KnowledgeID: "doc-1", dbID: op.ID}}))
++	var dl types.TaskDeadLetter
++	require.NoError(t, db.First(&dl).Error)
++	require.Equal(t, "doc-1", dl.RelatedID)
++	require.Equal(t, wikiMaxFailRetries+1, dl.FailCount)
++}
++
++func TestFailedWikiNativeServiceRefreshRetractAndRecovery(t *testing.T) {
++	for _, kind := range []string{"refresh", "retract", "recovery_missing_owner"} {
++		t.Run(kind, func(t *testing.T) {
++			db := syncdb.Open(t, "sqlite")
++			require.NoError(t, db.AutoMigrate(&types.TaskPendingOp{}, &types.TaskDeadLetter{}))
++			require.NoError(t, db.Exec(`CREATE TABLE knowledges (id TEXT PRIMARY KEY,tenant_id BIGINT,knowledge_base_id TEXT,parse_status TEXT,pending_subtasks_count INT)`).Error)
++			require.NoError(t, db.Exec(`INSERT INTO knowledges VALUES ('doc-1',1,'kb-1','finalizing',1)`).Error)
++			opKind := WikiOpIngest
++			if kind == "retract" {
++				opKind = WikiOpRetract
++			}
++			p := repository.NewTaskPendingOpsRepository(db)
++			op := &types.TaskPendingOp{TenantID: 1, TaskType: wikiTaskType, Scope: wikiTaskScope, ScopeID: "kb-1", Op: opKind, DedupKey: "doc-1", Payload: []byte(`{"knowledge_id":"doc-1","attempt":1}`), FailCount: wikiMaxFailRetries}
++			require.NoError(t, p.Enqueue(context.Background(), op))
++			s := &wikiIngestService{pendingRepo: p, deadLetterRepo: repository.NewTaskDeadLetterRepository(db), knowledgeRepo: repository.NewKnowledgeRepository(db)}
++			payload := WikiIngestPayload{TenantID: 1, KnowledgeBaseID: "kb-1"}
++			if kind == "recovery_missing_owner" {
++				payload.RecoveryPlanID = "plan-1"
++			}
++			err := s.requeueFailedOps(context.Background(), payload, []WikiPendingOp{{Op: opKind, KnowledgeID: "doc-1", Attempt: 1, DerivedRefreshOnly: kind == "refresh", dbID: op.ID}})
++			var letters int64
++			require.NoError(t, db.Model(&types.TaskDeadLetter{}).Count(&letters).Error)
++			if kind == "recovery_missing_owner" {
++				require.ErrorIs(t, err, types.ErrWikiClaimChanged)
++				require.Zero(t, letters)
++			} else {
++				require.NoError(t, err)
++				require.EqualValues(t, 1, letters)
++			}
++			var result struct {
++				PendingSubtasksCount int
++				ParseStatus          string
++			}
++			require.NoError(t, db.Table("knowledges").Take(&result).Error)
++			require.Equal(t, 1, result.PendingSubtasksCount)
++			require.Equal(t, "finalizing", result.ParseStatus)
++		})
++	}
++}
++
++func TestFailedWikiNativeServiceSelectedSourceGuard(t *testing.T) {
++	for _, dialect := range []string{"sqlite", "postgres"} {
++		for _, outcome := range []string{"allow", "revoked"} {
++			t.Run(dialect+"/"+outcome, func(t *testing.T) {
++				if dialect == "postgres" {
++					t.Setenv("WIKI_SELECTION_NATIVE_TEST", "true")
++				} else {
++					t.Setenv("WIKI_SELECTION_NATIVE_TEST", "false")
++				}
++				f := prepareWikiSelectionFixture(t)
++				db := f.DB
++				require.NoError(t, db.AutoMigrate(&types.TaskDeadLetter{}))
++				addWikiSelectionDocument(t, db, "settlement-source", "web", "finalizing", "enabled")
++				require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", "settlement-source").UpdateColumn("pending_subtasks_count", 1).Error)
++				ctx, _, err := repository.BeginWikiDocumentGeneration(types.WithExecutionTenant(context.Background(), 1), repository.NewWikiPageRepository(db), "public-two")
++				require.NoError(t, err)
++				pending := repository.NewTaskPendingOpsRepository(db)
++				op := &types.TaskPendingOp{TenantID: 1, TaskType: wikiTaskType, Scope: wikiTaskScope, ScopeID: "public-two", Op: WikiOpIngest, DedupKey: "settlement-source", Payload: []byte(`{"knowledge_id":"settlement-source"}`), FailCount: wikiMaxFailRetries}
++				require.NoError(t, pending.Enqueue(context.Background(), op))
++				if outcome == "revoked" {
++					require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", "settlement-source").UpdateColumn("enable_status", "disabled").Error)
++				}
++				knowledge := repository.NewKnowledgeRepository(db)
++				s := &wikiIngestService{pendingRepo: pending, deadLetterRepo: repository.NewTaskDeadLetterRepository(db), knowledgeRepo: knowledge, knowledgeSvc: &knowledgeService{repo: knowledge}}
++				pool, err := db.DB()
++				require.NoError(t, err)
++				pool.SetMaxOpenConns(1)
++				pool.SetMaxIdleConns(1)
++				bounded, cancel := context.WithTimeout(ctx, 3*time.Second)
++				defer cancel()
++				err = s.requeueFailedOps(bounded, WikiIngestPayload{TenantID: 1, KnowledgeBaseID: "public-two"}, []WikiPendingOp{{Op: WikiOpIngest, KnowledgeID: "settlement-source", dbID: op.ID}})
++				var dl int64
++				require.NoError(t, db.Model(&types.TaskDeadLetter{}).Count(&dl).Error)
++				if outcome == "allow" {
++					require.NoError(t, err)
++					require.EqualValues(t, 1, dl)
++				} else {
++					require.Error(t, err)
++					require.NotErrorIs(t, err, context.DeadlineExceeded)
++					require.Zero(t, dl)
++					var saved types.TaskPendingOp
++					require.NoError(t, db.First(&saved, op.ID).Error)
++					require.Equal(t, wikiMaxFailRetries, saved.FailCount)
++				}
++				require.Zero(t, pool.Stats().WaitCount, "native generation permission checks must stay on the transaction connection")
++			})
++		}
++	}
++}
+diff --git a/internal/application/service/wiki_ingest.go b/internal/application/service/wiki_ingest.go
+--- a/internal/application/service/wiki_ingest.go
++++ b/internal/application/service/wiki_ingest.go
+@@ -1566,6 +1566,39 @@ func (s *wikiIngestService) requeueFailedOps(
+ 			// retry against.
+ 			continue
+ 		}
++		// Native SQL stores settle failure count, retry release or terminal
++		// archive/delete/slot atomically. Keep opaque adapter event semantics
++		// below; a nil wikiService is not a reason to abandon native settlement.
++		archivePayload, marshalErr := json.Marshal(op)
++		if marshalErr != nil {
++			settleErrs = append(settleErrs, marshalErr)
++			continue
++		}
++		req := repository.WikiFailedOpSettlement{
++			TenantID: payload.TenantID, KBID: payload.KnowledgeBaseID, OpID: op.dbID,
++			KnowledgeID: op.KnowledgeID, Op: op.Op, Attempt: op.Attempt,
++			ReleaseSlot:  s.knowledgeRepo != nil && op.Op == WikiOpIngest && !op.DerivedRefreshOnly,
++			RequireClaim: s.redisClient != nil || payload.KnowledgeID != "" || payload.RecoveryPlanID != "",
++			RetryLimit:   wikiMaxFailRetries,
++			Archive: &types.TaskDeadLetter{
++				TenantID: payload.TenantID, TaskType: wikiTaskType, Scope: wikiTaskScope,
++				ScopeID: payload.KnowledgeBaseID, RelatedID: op.KnowledgeID, Payload: archivePayload,
++				LastError: fmt.Sprintf("exceeded wikiMaxFailRetries=%d (in-batch retries)", wikiMaxFailRetries),
++			},
++		}
++		if op.Op == WikiOpIngest && s.knowledgeSvc != nil {
++			req.SourceGuard = func(guardCtx context.Context) error {
++				_, err := s.generationKnowledge(guardCtx, op.KnowledgeID)
++				return err
++			}
++		}
++		if handled, settleErr := repository.RequeueFailedWikiPendingOp(ctx, s.pendingRepo,
++			s.deadLetterRepo, s.knowledgeRepo, req); handled {
++			if settleErr != nil {
++				settleErrs = append(settleErrs, fmt.Errorf("settle failed Wiki op id=%d: %w", op.dbID, settleErr))
++			}
++			continue
++		}
+ 		count, err := s.pendingRepo.IncrFailCount(ctx, op.dbID)
+ 		if err != nil {
+ 			logger.Warnf(

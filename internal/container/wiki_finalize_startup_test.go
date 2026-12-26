@@ -80,9 +80,11 @@ func testStartupWikiFinalize(t *testing.T, addr string) {
 			require.NoError(t, err)
 			original, err := inspector.GetTaskInfo(types.QueueWiki, canonical)
 			require.NoError(t, err)
+			require.Nil(t, db.Callback().Query().Get("wiki:source_guard_transaction"))
 			for range 3 {
 				recoverPendingWikiTasksWithRedis(db, client, rc)
 			}
+			require.Nil(t, db.Callback().Query().Get("wiki:source_guard_transaction"), "recovery must not lazily register callbacks")
 			scheduled, err := inspector.ListScheduledTasks(types.QueueWiki)
 			require.NoError(t, err)
 			var successors []*asynq.TaskInfo
