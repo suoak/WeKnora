@@ -195,6 +195,12 @@ const manifestReadable = `k.type IN ('file','manual') AND k.parse_status='comple
 const manifestBlockedPolicy = `(p.state='revoked' OR p.policy IN ('restricted','mcp_blocked','deny') OR p.content_class='mixed' OR p.source_acl_state='revoked')`
 
 func (r *PortalPublishedManifestRepository) read(ctx context.Context, req types.PortalManifestRequest, ids []string) (*types.PortalManifestDocumentCheck, error) {
+	return r.readAndConsume(ctx, req, ids, nil)
+}
+
+// consume is repository-owned and runs only after the complete preflight/fence
+// in this same transaction. It must never call a network/model adapter.
+func (r *PortalPublishedManifestRepository) readAndConsume(ctx context.Context, req types.PortalManifestRequest, ids []string, consume func(*gorm.DB, *types.PortalKBManifest) error) (*types.PortalManifestDocumentCheck, error) {
 	if r == nil || !req.Valid() {
 		return nil, types.ErrPortalManifestUnavailable
 	}
@@ -300,6 +306,9 @@ func (r *PortalPublishedManifestRepository) read(ctx context.Context, req types.
 			return access.ErrForbidden
 		}
 		result.Manifest = m
+		if consume != nil {
+			return consume(tx, m)
+		}
 		return nil
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {

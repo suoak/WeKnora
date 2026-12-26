@@ -69,11 +69,13 @@ type PortalMCPResolver struct {
 	Public            *EnterprisePublicReader
 	Documents         *DocumentReader
 	Employees         EnterpriseEmployeeVerifier
+	Manifest          *PortalManifestReader
 }
 type PortalKBTarget struct {
 	descriptor       PortalKBDescriptor
 	resolver         *PortalMCPResolver
 	public           *EnterpriseReadGrant
+	manifest         *PortalManifestGrant
 	searches, reads  []*DocumentReadGrant
 	principal        types.Principal
 	caller           types.Caller
@@ -84,7 +86,7 @@ type PortalKBTarget struct {
 }
 
 func (t *PortalKBTarget) Descriptor() PortalKBDescriptor { return t.descriptor }
-func (t *PortalKBTarget) Public() bool                   { return t.public != nil }
+func (t *PortalKBTarget) Public() bool                   { return t.public != nil || t.manifest != nil }
 func (t *PortalKBTarget) DocumentIDs() []string {
 	if t.public != nil {
 		return t.public.KnowledgeIDs()
@@ -187,6 +189,15 @@ candidateLoop:
 		kb.SpaceName, err = SanitizePortalText(kb.SpaceName)
 		if err != nil {
 			return nil, err
+		}
+		if target, handled, e := r.resolveManifestCandidate(ctx, kb); handled {
+			if e != nil {
+				return nil, e
+			}
+			if target != nil {
+				out = append(out, target)
+			}
+			continue candidateLoop
 		}
 		snapshot, err := loadPortalDocumentSnapshot(ctx, r.Store, r.PublishedDefaults, p.ID, key.KeyID, kb.ID)
 		if err != nil {
@@ -365,6 +376,12 @@ func (t *PortalKBTarget) Revalidate(ctx context.Context) error {
 		!reflect.DeepEqual(normalizedReadCredential(ctx), t.credential) {
 		return ErrUnauthorized
 	}
+	if t.manifest != nil {
+		if !t.resolver.PublishedDefaults || t.resolver.Manifest != t.manifest.reader {
+			return ErrForbidden
+		}
+		return t.manifest.Revalidate(ctx)
+	}
 	employee, err := t.resolver.Employees.IsEnterpriseEmployee(ctx, p.ID)
 	if err != nil {
 		return err
@@ -537,6 +554,14 @@ func GuardPortalRetrieval(
 		params.AdditionalParams != nil {
 		return types.RetrieveParams{}, ErrDocumentFilterDenied
 	}
+	// Manifest metadata support does not certify the old chunk relation. Until
+	// the independent ordinary pre-TopK capability is connected, reject rather
+	// than passing an empty document list to that adapter (including mixed groups).
+	for _, target := range append([]*PortalKBTarget{s.target}, s.others...) {
+		if target == nil || target.manifest != nil {
+			return types.RetrieveParams{}, ErrDocumentFilterDenied
+		}
+	}
 	tenant, ok := types.TenantIDFromContext(ctx)
 	if !ok || tenant != s.target.descriptor.TenantID {
 		return types.RetrieveParams{}, ErrDocumentFilterDenied
@@ -624,7 +649,7 @@ func PortalRetrievalKBHasDocuments(ctx context.Context, kb string) bool {
 	}
 	for _, target := range append([]*PortalKBTarget{scope.target}, scope.others...) {
 		if target.descriptor.ID == kb {
-			return len(target.DocumentIDs()) > 0
+			return target.HasReadableDocuments()
 		}
 	}
 	return false
@@ -643,7 +668,7 @@ func PortalRetrievalPublic(ctx context.Context) bool {
 	if !ok || s.target == nil {
 		return webPortalRetrievalPublic(ctx)
 	}
-	return s.target.public != nil
+	return s.target.Public()
 }
 
 func PortalRetrievalHasDocuments(ctx context.Context) bool {
@@ -651,7 +676,7 @@ func PortalRetrievalHasDocuments(ctx context.Context) bool {
 	if !ok || s.target == nil {
 		return webPortalRetrievalHasDocuments(ctx)
 	}
-	return len(s.target.DocumentIDs()) > 0
+	return s.target.HasReadableDocuments()
 }
 
 func PortalRetrievalPublishedDefaults(ctx context.Context) bool {

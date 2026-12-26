@@ -82,3 +82,9 @@ type PortalPublishedManifestStore interface {
 	LoadPortalPublishedManifest(context.Context, PortalManifestRequest) (*PortalKBManifest, error)
 	CheckPortalManifestDocuments(context.Context, PortalManifestRequest, []string) (*PortalManifestDocumentCheck, error)
 }
+
+// Size is a bounded inventory hint, never authority. The probe returns at most
+// 2049, sufficient to select the old <=2048 path without loading a big snapshot.
+type PortalPublishedManifestSizeStore interface {
+	ProbePortalManifestSize(context.Context, PortalManifestRequest) (int64, error)
+}

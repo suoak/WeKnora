@@ -71,7 +71,9 @@ func portalCandidateIdentity(ctx context.Context, targets []*PortalKBTarget, phy
 	}
 	ordered := append([]*PortalKBTarget(nil), targets...)
 	for _, t := range ordered {
-		if t == nil {
+		if t == nil || t.manifest != nil {
+			// No manifest computation discriminator has been certified yet. A
+			// matching digest alone must not enable shared work or Wiki cursors.
 			return zero, false
 		}
 	}

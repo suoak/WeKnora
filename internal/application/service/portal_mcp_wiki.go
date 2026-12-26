@@ -153,6 +153,10 @@ func (s *PortalMCPKnowledge) personalWiki(ctx context.Context, operation, query,
 		repository.RecordWikiReadFailure(ctx, "authority", "verification_required")
 		return nil, e
 	}
+	// Empty manifest IDs are never a Wiki whole-KB scope.
+	if hasPortalManifest(targets) {
+		return nil, access.ErrForbidden
+	}
 	// Each target keeps its complete source proof. Bound parallel reads rather
 	// than spending the entire unchanged deadline on an early serial prefix.
 	candidates := make([]portalWikiCandidate, len(targets))

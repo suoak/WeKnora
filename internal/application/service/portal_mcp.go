@@ -169,6 +169,9 @@ func (s *PortalMCPKnowledge) ListDocuments(ctx context.Context, kb string) ([]Po
 	}
 	out := []PortalMCPHit{}
 	for _, t := range targets {
+		if t.ManifestGrant() != nil {
+			return nil, access.ErrForbidden
+		} // Whole-library materialization remains unsupported; use the bounded page capability.
 		for _, id := range t.DocumentIDs() {
 			row, e := s.document(ctx, t, id)
 			if e != nil {
@@ -792,6 +795,9 @@ func (s *PortalMCPKnowledge) search(
 	}
 	result.ResultCount = len(result.Results)
 	for _, consumer := range s.Consumers {
+		if e := validatePortalManifestHits(ctx, targets, result.Results); e != nil {
+			return nil, e
+		}
 		if e := s.validatePublishedPortalHits(ctx, result.Results); e != nil {
 			return nil, e
 		}
@@ -806,6 +812,9 @@ func (s *PortalMCPKnowledge) search(
 		}
 	}
 	if e := validatePortalTargets(ctx, targets); e != nil {
+		return nil, e
+	}
+	if e := validatePortalManifestHits(ctx, targets, result.Results); e != nil {
 		return nil, e
 	}
 	if e := s.validatePublishedPortalHits(ctx, result.Results); e != nil {

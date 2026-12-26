@@ -51,6 +51,12 @@ func (g *PortalManifestGrant) ReadableCount() int64 {
 func (g *PortalManifestGrant) HasReadableDocuments() bool { return g.ReadableCount() > 0 }
 
 func (r *PortalManifestReader) admission(ctx context.Context) (types.Principal, types.Caller, types.TenantAPIKeyScope, error) {
+	if ctx == nil {
+		return types.Principal{}, types.Caller{}, types.TenantAPIKeyScope{}, ErrForbidden
+	}
+	if err := ctx.Err(); err != nil {
+		return types.Principal{}, types.Caller{}, types.TenantAPIKeyScope{}, err
+	}
 	p, present := ctx.Value(types.PrincipalContextKey).(types.Principal)
 	c := types.CallerFromContext(ctx)
 	s, scoped := types.TenantAPIKeyScopeFromContext(ctx)
@@ -76,6 +82,9 @@ func (r *PortalManifestReader) admission(ctx context.Context) (types.Principal, 
 }
 
 func (r *PortalManifestReader) Authorize(ctx context.Context, tenant uint64, kb string) (*PortalManifestGrant, error) {
+	if ctx == nil {
+		return nil, ErrForbidden
+	}
 	ctx = WithoutPortalSnapshotReads(ctx)
 	p, c, s, err := r.admission(ctx)
 	if err != nil {
@@ -124,6 +133,9 @@ func (g *PortalManifestGrant) freshIdentity(ctx context.Context) error {
 }
 
 func (g *PortalManifestGrant) Revalidate(ctx context.Context) error {
+	if ctx == nil {
+		return ErrForbidden
+	}
 	ctx = WithoutPortalSnapshotReads(ctx)
 	if err := g.freshIdentity(ctx); err != nil {
 		return err
@@ -149,7 +161,7 @@ func (g *PortalManifestGrant) MatchesDocument(ctx context.Context, id string) (b
 
 func (g *PortalManifestGrant) MatchesDocuments(ctx context.Context, ids []string) error {
 	// Bound raw input too, so duplicates cannot evade the resource guard.
-	if len(ids) == 0 || len(ids) > MaxDocumentAllowSet {
+	if ctx == nil || len(ids) == 0 || len(ids) > MaxDocumentAllowSet {
 		return ErrForbidden
 	}
 	unique := make([]string, 0, len(ids))
