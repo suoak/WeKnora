@@ -19,7 +19,15 @@ const wikiGenerationWaitInterval = 30 * time.Second
 // enqueue failure or a terminal TaskID collision must never acknowledge work.
 func (s *wikiIngestService) coalesceWikiGenerationWait(
 	ctx context.Context, task *asynq.Task, payload WikiIngestPayload, now time.Time,
-) bool {
+) (coalesced bool) {
+	phaseDone := wikiBeginPhase(ctx, "generation_wait_successor", "")
+	defer func() {
+		if coalesced {
+			phaseDone(nil)
+		} else {
+			phaseDone(errWikiDiagnosticNotCoalesced)
+		}
+	}()
 	if ctx.Err() != nil || s.redisClient == nil || s.task == nil ||
 		payload.TenantID == 0 || payload.KnowledgeBaseID == "" {
 		return false

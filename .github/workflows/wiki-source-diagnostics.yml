@@ -1,0 +1,71 @@
+name: Wiki source diagnostic gates
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "cmd/wiki-source-diagnose/**"
+      - "internal/application/repository/wiki_source_diagnostics*"
+      - "internal/application/service/wiki_phase*"
+      - "internal/application/service/wiki_generation_lease.go"
+      - "internal/application/service/wiki_generation_wait.go"
+      - "internal/application/service/wiki_ingest_batch.go"
+      - "internal/application/service/wiki_derived_refresh.go"
+      - "scripts/ci/wiki_source_diagnostics/**"
+      - ".github/workflows/wiki-source-diagnostics.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wiki-source-diagnostics-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  diagnostic-gates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-wiki-ci-only
+          POSTGRES_DB: wiki_source_diagnostics_test
+        ports: ['5432/tcp']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d wiki_source_diagnostics_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: '1'
+      GOMAXPROCS: '2'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.8'
+          cache: true
+      - name: Prepare existing SQLite and native build dependencies
+        run: |
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y build-essential libsqlite3-dev
+      - name: Run exact-head diagnostic gates on synthetic CI PostgreSQL
+        env:
+          WIKI_DIAG_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+          WIKI_DIAG_EVIDENCE_DIR: ${{ runner.temp }}/wiki-source-diagnostics
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-wiki-ci-only
+          PGDATABASE: wiki_source_diagnostics_test
+        run: bash scripts/ci/wiki_source_diagnostics/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wiki-source-diagnostics-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/wiki-source-diagnostics/
+          if-no-files-found: error

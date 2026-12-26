@@ -188,7 +188,9 @@ func wikiOnlyRetryContributions(ctx context.Context, page *types.WikiPage, updat
 func (s *wikiIngestService) refreshDerivedWikiPage(
 	ctx context.Context, model chat.Chat, kb, slug string, updates []SlugUpdate, tenant uint64,
 	_ *WikiBatchContext, result **types.WikiPage,
-) (bool, string, bool, error) {
+) (changed bool, affected string, additionFailed bool, retErr error) {
+	derivedDone := wikiBeginPhase(ctx, "derived_refresh", slug)
+	defer func() { derivedDone(retErr) }()
 	var target *repository.WikiDerivedRefreshTarget
 	for _, u := range updates {
 		for _, t := range repository.WikiDerivedRefreshTargets(ctx, u.KnowledgeID) {
@@ -203,7 +205,9 @@ func (s *wikiIngestService) refreshDerivedWikiPage(
 		return false, "", false, nil
 	} // already valid; never call a model again
 	if target.AlreadyProduced {
+		readDone := wikiBeginPhase(ctx, "generation_read", slug)
 		page, err := s.wikiService.GetPageBySlug(ctx, kb, slug)
+		readDone(err)
 		if err != nil {
 			return false, "", false, err
 		}
@@ -216,6 +220,8 @@ func (s *wikiIngestService) refreshDerivedWikiPage(
 	ctx, _ = repository.StartWikiInputTrace(ctx, target.Sources...)
 	var sources strings.Builder
 	var chunkIDs types.StringArray
+	sourceDone := wikiBeginPhase(ctx, "source_proof", slug)
+	defer func() { sourceDone(retErr) }()
 	for _, id := range target.Sources {
 		knowledge, err := s.generationKnowledge(ctx, id)
 		if err != nil {
@@ -241,6 +247,7 @@ func (s *wikiIngestService) refreshDerivedWikiPage(
 			chunkIDs = appendUnique(chunkIDs, c.ID)
 		}
 	}
+	sourceDone(nil)
 	// The old row identity/etag is server-captured; no old body is read here.
 	page := &types.WikiPage{
 		ID: target.PageID, TenantID: tenant, KnowledgeBaseID: kb, Slug: slug, Title: target.Title,
@@ -272,14 +279,19 @@ func (s *wikiIngestService) refreshDerivedWikiPage(
 		}
 		page.Title = "" // No retained display text may be used as a generation fallback.
 	}
+	generationDone := wikiBeginPhase(ctx, "page_generation", slug)
 	answer, err := s.generateWithTemplate(ctx, model, prompt, values)
+	generationDone(err)
 	if wikiCheckpointAlreadyPersisted(err) {
 		return false, "", false, nil
 	}
 	if err != nil {
 		return false, "", true, err
 	}
-	if err = s.checkWikiPageRetrySources(ctx, kb, updates); err != nil {
+	retryDone := wikiBeginPhase(ctx, "source_proof", slug)
+	err = s.checkWikiPageRetrySources(ctx, kb, updates)
+	retryDone(err)
+	if err != nil {
 		return false, "", false, err
 	}
 	var supported bool
@@ -323,6 +335,8 @@ func (s *wikiIngestService) refreshDerivedWikiPage(
 			return false, "", false, err
 		}
 	}
+	commitDone := wikiBeginPhase(ctx, "commit_proof_cas", slug)
 	_, err = s.wikiService.CreatePage(ctx, page) // guarded exact-row CAS retains ID, slug and revision
+	commitDone(err)
 	return err == nil, "ingest", false, err
 }

@@ -17,8 +17,17 @@ type CleanupResult struct {
 	AlreadyDone bool
 }
 
+// CleanupQueryLogsWithPolicy uses the current authoritative PG retention in
+// the same transaction as cleanup. A missing/invalid policy deletes nothing.
+func (a *PGBeginAdmission) CleanupQueryLogsWithPolicy(
+	ctx context.Context, operationID string, batchLimit int,
+) (CleanupResult, error) {
+	return a.CleanupQueryLogs(ctx, operationID, 1, batchLimit)
+}
+
 // CleanupQueryLogs deletes at most batchLimit terminal query-log rows older
-// than the fixed PG-clock cutoff (retainDays days), excluding rows with an
+// than the fixed PG-clock cutoff (at least retainDays and the current PG
+// policy retention, whichever is longer), excluding rows with an
 // active (non-terminal) lease or a pending/conflicting outbox reference.
 // The delete, cursor, counts and run record commit in one maintenance-pool
 // transaction; operation_id makes a retry idempotent and a crash rolls back
@@ -48,19 +57,25 @@ func (a *PGBeginAdmission) CleanupQueryLogs(
 	deadline := a.now().Add(PGTxBudgetCap)
 	var out CleanupResult
 	err := a.pools.withMaintenanceTx(ctx, deadline, "", func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
-		var cutoff time.Time
-		if err := tx.QueryRowContext(txCtx, `
-SELECT date_trunc('second', clock_timestamp()) - ($1::int * INTERVAL '1 day')`,
-			retainDays).Scan(&cutoff); err != nil {
-			return classifyPGError(err)
-		}
 		// Read the authoritative policy version (FOR SHARE, policy before log
 		// rows per the normative lock order) so the run record states the
 		// policy version retention executed under, never a literal.
 		var policyVersion int64
+		var policyRetainDays int
 		if err := tx.QueryRowContext(txCtx, `
-SELECT version FROM business_data_policy WHERE namespace = $1 FOR SHARE`,
-			PGNamespaceDefault).Scan(&policyVersion); err != nil {
+SELECT version, retain_days FROM business_data_policy WHERE namespace = $1 FOR SHARE`,
+			PGNamespaceDefault).Scan(&policyVersion, &policyRetainDays); err != nil {
+			return classifyPGError(err)
+		}
+		if policyVersion < 1 || policyRetainDays < 1 || policyRetainDays > DefaultRetainDays {
+			return codeError(CodeCoordinatorUnavailable)
+		}
+		// Explicit callers may retain longer, never delete earlier than policy.
+		effectiveRetainDays := max(retainDays, policyRetainDays)
+		var cutoff time.Time
+		if err := tx.QueryRowContext(txCtx, `
+SELECT date_trunc('second', clock_timestamp()) - ($1::int * INTERVAL '1 day')`,
+			effectiveRetainDays).Scan(&cutoff); err != nil {
 			return classifyPGError(err)
 		}
 		// Record the run first (idempotent by operation_id). If it already

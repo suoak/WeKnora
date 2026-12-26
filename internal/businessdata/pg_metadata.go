@@ -185,18 +185,19 @@ FROM tenant_api_keys WHERE id = $1 FOR UPDATE`,
 			var policyVersion int64
 			var globalQPS, maxConcurrent, perUser int
 			var auditRequired, policyEnabled, allowIsolated bool
+			var policyOrigins string
 			if err := tx.QueryRowContext(txCtx, `
 SELECT version, enabled, allow_isolated_access, global_qps, max_concurrent_queries,
-       per_user_max_concurrent_queries, audit_required
+       per_user_max_concurrent_queries, audit_required, allowed_origins::text
 FROM business_data_policy WHERE namespace = $1 FOR SHARE`, namespace).
 				Scan(&policyVersion, &policyEnabled, &allowIsolated, &globalQPS,
-					&maxConcurrent, &perUser, &auditRequired); err != nil {
+					&maxConcurrent, &perUser, &auditRequired, &policyOrigins); err != nil {
 				return codeError(CodeCoordinatorUnavailable)
 			}
 			if !auditRequired {
 				return codeError(CodeCoordinatorUnavailable)
 			}
-			if gate := policyGateCode(inv, policyEnabled, allowIsolated); gate != "" {
+			if gate := policyGateCode(inv, policyEnabled, allowIsolated, policyOrigins); gate != "" {
 				return codeError(gate)
 			}
 			if globalQPS < 1 || maxConcurrent < 1 || perUser < 1 {

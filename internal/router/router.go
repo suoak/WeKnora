@@ -138,7 +138,7 @@ func NewRouter(params RouterParams) *gin.Engine {
 	// 实际只对未来改为回显具体 Origin 时才生效；当前认证全部走显式的
 	// Authorization / X-API-Key 头，不依赖 ambient 凭据。若引入 cookie
 	// 认证，必须先把 AllowOrigins 换成受控清单。
-	r.Use(cors.New(cors.Config{
+	globalCORS := cors.New(cors.Config{
 		AllowOrigins: []string{"*"},
 		AllowMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowHeaders: []string{
@@ -151,7 +151,18 @@ func NewRouter(params RouterParams) *gin.Engine {
 		ExposeHeaders:    []string{"Content-Length", "Access-Control-Allow-Origin", "Mcp-Session-Id"},
 		AllowCredentials: true,
 		MaxAge:           12 * time.Hour,
-	}))
+	})
+	r.Use(func(c *gin.Context) {
+		path := c.Request.URL.EscapedPath()
+		if params.PersonalMCPServer != nil && params.PersonalMCPServer.SharedRoutesEnabled() &&
+			(path == "/api/v1/mcp/personal" || path == "/internal/mcp/isolated/personal") {
+			// The shared Personal handler performs exact-origin family CORS,
+			// including anonymous preflight; global wildcard CORS cannot grant it.
+			c.Next()
+			return
+		}
+		globalCORS(c)
+	})
 
 	// 基础中间件（不需要认证）
 	r.Use(middleware.RequestID())

@@ -24,6 +24,9 @@ const (
 type ToolName string
 
 const (
+	// ToolUnknown is an authenticated neutral denial, never an executable or
+	// advertised tool. Untrusted routing strings are not copied into audit.
+	ToolUnknown ToolName = "unknown"
 	// ToolListDataTables is the list_data_tables business tool.
 	ToolListDataTables ToolName = "list_data_tables"
 	// ToolGetTableSchema is the get_data_table_schema business tool.
@@ -50,6 +53,9 @@ type PrincipalBinding struct {
 	ClientName       string
 	ClientVersion    string
 	ClientSource     string
+	// OriginHeaders is classified by the trusted HTTP adapter, never a claim
+	// of authorization. Malformed/present origins remain available for denial.
+	OriginHeaders []string
 }
 
 // VerifiedInvocation is immutable and sealed. Fields are unexported and no
@@ -69,6 +75,7 @@ type VerifiedInvocation struct {
 	clientName       string
 	clientVersion    string
 	clientSource     string
+	originHeaders    []string
 }
 
 // QueryID returns the server-issued query identifier.
@@ -187,7 +194,7 @@ func sealVerifiedInvocationAt(b PrincipalBinding, now time.Time) (*VerifiedInvoc
 		return nil, codeError(CodeInvalidArguments)
 	}
 	switch b.ToolName {
-	case ToolListDataTables, ToolGetTableSchema, ToolQueryBusinessData:
+	case ToolListDataTables, ToolGetTableSchema, ToolQueryBusinessData, ToolUnknown:
 	default:
 		return nil, codeError(CodeInvalidArguments)
 	}
@@ -222,6 +229,7 @@ func sealVerifiedInvocationAt(b PrincipalBinding, now time.Time) (*VerifiedInvoc
 		clientName:       b.ClientName,
 		clientVersion:    b.ClientVersion,
 		clientSource:     b.ClientSource,
+		originHeaders:    append([]string(nil), b.OriginHeaders...),
 	}, nil
 }
 
