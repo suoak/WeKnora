@@ -15,6 +15,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/Tencent/WeKnora/internal/utils"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -84,6 +85,9 @@ func isNoAuthAPI(path string, method string) bool {
 // route remains tenant-scoped and returns TENANT_REQUIRED when the JWT and
 // request headers do not resolve a tenant.
 func isTenantOptionalAPI(path, method string) bool {
+	if utils.IsPersonalKeyIdentityAPI(path, method) {
+		return true
+	}
 	// Platform administration is identity-scoped. The downstream SystemAdmin
 	// guard still authorizes every route; membership is not an administrator role.
 	if path == "/api/v1/system/admin" || strings.HasPrefix(path, "/api/v1/system/admin/") {

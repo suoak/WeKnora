@@ -157,7 +157,8 @@ func RequestID() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Get request ID from header or generate a new one
 		requestID := c.GetHeader("X-Request-ID")
-		if secutils.IsPersonalMCPPath(c.Request.URL.Path) || isEvaluationPayloadPath(c.Request.URL.Path) {
+		if secutils.IsPersonalMCPPath(c.Request.URL.Path) || secutils.IsPersonalKeyPayloadPath(c.Request.URL.Path) ||
+			isEvaluationPayloadPath(c.Request.URL.Path) {
 			requestID = ""
 			c.Request = c.Request.WithContext(logger.WithPrivatePayload(c.Request.Context()))
 		}
@@ -209,13 +210,17 @@ func Logger() gin.HandlerFunc {
 			}).Info("evaluation request")
 			return
 		}
-		if secutils.IsPersonalMCPPath(path) {
+		if secutils.IsPersonalMCPPath(path) || secutils.IsPersonalKeyPayloadPath(path) {
+			entryPoint := "go_personal"
+			if secutils.IsPersonalKeyPayloadPath(path) {
+				entryPoint = "personal_key_management"
+			}
 			// Never inspect bodies, queries, headers, error strings or arbitrary
 			// path suffixes, including failed authentication and unknown routes.
 			c.Request = c.Request.WithContext(logger.WithPrivatePayload(c.Request.Context()))
 			c.Next()
 			logger.GetLogger(context.Background()).WithFields(map[string]interface{}{
-				"entry_point": "go_personal", "status": c.Writer.Status(),
+				"entry_point": entryPoint, "status": c.Writer.Status(),
 				"duration_ms": time.Since(start).Milliseconds(),
 			}).Info("personal MCP request")
 			return
