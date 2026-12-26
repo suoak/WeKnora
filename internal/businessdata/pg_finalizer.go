@@ -558,6 +558,9 @@ func revalidateCompiledAuthority(
 ) (bool, error) {
 	_ = inv
 	src := cand.Snapshot
+	if err := validateTrustedSourceTx(ctx, tx, src.SourceID, src.CatalogVersion, src.SourceVersion); err != nil {
+		return true, nil
+	}
 	// source FOR SHARE.
 	var enabled bool
 	var catalogVersion, configVersion int64

@@ -98,6 +98,11 @@ func BuildRuntimeAssembly(ctx context.Context, cfg RuntimeAssemblyConfig) (*Runt
 	if cfg.SourceID != "" && (len(cfg.SourceID) > 128 || containsControl(cfg.SourceID)) {
 		return nil, codeError(CodeInvalidArguments)
 	}
+	// Phase one approves exactly nine mappings. Generic compiler/engine tests
+	// may use smaller manifests; only the application deployment has this cap.
+	if cfg.SourceScope != nil && (len(cfg.SourceScope.tables) != 9 || cfg.SourceID != cfg.SourceScope.binding.SourceID) {
+		return nil, codeError(CodeSourceUnavailable)
+	}
 	now := cfg.Now
 	if now == nil {
 		now = time.Now

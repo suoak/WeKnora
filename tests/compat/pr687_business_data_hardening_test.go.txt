@@ -1,0 +1,137 @@
+// Copy to internal/router/pr685_hardening_compat_test.go only when the
+// separately reviewed PR687 HTTP adapter and its guarded fixture are present.
+package router
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/Tencent/WeKnora/internal/businessdata"
+	"github.com/Tencent/WeKnora/internal/handler"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func hardeningAccessHTTP(t *testing.T, approved bool) *accessPGHTTP {
+	t.Helper()
+	return newAccessPGHTTP(t, func(db *gorm.DB, _ *businessdata.PGAdminAccess) handler.BusinessDataAccessAdmin {
+		// The opt-in guarded fixture has already authenticated and created its
+		// private schema. Reuse that schema; never open an unguarded target.
+		var schema string
+		require.NoError(t, db.Raw("SELECT current_schema()").Scan(&schema).Error)
+		require.Regexp(t, regexp.MustCompile(`^[a-z][a-z0-9_]+$`), schema)
+		dsn, err := url.Parse(os.Getenv("BUSINESSDATA_TEST_PG_DSN"))
+		require.NoError(t, err)
+		require.Contains(t, []string{"postgres", "postgresql"}, dsn.Scheme)
+		params := dsn.Query()
+		params.Set("options", "-csearch_path="+schema)
+		dsn.RawQuery = params.Encode()
+		migration, err := os.ReadFile(filepath.Join("..", "..", "migrations", "versioned", "003076_business_data_cost_metadata.up.sql"))
+		require.NoError(t, err)
+		require.NoError(t, db.Exec(string(migration)).Error)
+		require.NoError(t, db.Exec(`UPDATE business_data_sources SET tls_mode='false', credential_key_id='synthetic-approval', credential_version=1`).Error)
+		maps := []businessdata.SourceTableMapping{{TableID: "sample", PhysicalName: "sample", Fields: map[string]string{"id": "id"}}}
+		for i := 0; i < 8; i++ {
+			name := fmt.Sprintf("synthetic_aux_%d", i)
+			require.NoError(t, db.Exec(`INSERT INTO business_data_tables
+(source_id,table_id,physical_name,catalog_version,query_enabled,stable_sort_key)
+VALUES ('access-http',?,?,1,true,'["id"]')`, name, name).Error)
+			require.NoError(t, db.Exec(`INSERT INTO business_data_fields
+(source_id,table_id,field_id,ordinal,physical_name,mysql_type,nullable,encoding)
+VALUES ('access-http',?,'id',1,'id','bigint',false,'string')`, name).Error)
+			maps = append(maps, businessdata.SourceTableMapping{TableID: name, PhysicalName: name, Fields: map[string]string{"id": "id"}})
+		}
+		var scope *businessdata.TrustedSourceScope
+		if approved {
+			scope, err = businessdata.NewTrustedSourceScope(businessdata.SourceScopeBinding{
+				SourceID: "access-http", Host: "127.0.0.1", Port: 3306, Database: "synthetic", TLSMode: "false",
+				ConfigVersion: 1, CatalogVersion: 1, CredentialKeyID: "synthetic-approval", CredentialVersion: 1,
+			}, strings.Repeat("1", 64), maps)
+			require.NoError(t, err)
+		}
+		runtime, err := businessdata.BuildRuntimeAssembly(context.Background(), businessdata.RuntimeAssemblyConfig{
+			Assembly: businessdata.AssemblyConfig{PersonalMCPEnabled: true, BusinessFamilyConfigured: true, IdentityAvailable: true},
+			PGDSN:    dsn.String(), InstanceID: "synthetic-hardening-http", SourceID: "access-http", SourceScope: scope,
+			SystemKey: []byte("0123456789abcdef0123456789abcdef"),
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, runtime.Close()) })
+		return businessdata.NewPGAdminAccess(runtime.Pools)
+	})
+}
+
+func TestPGAdminAccessHTTPHardening(t *testing.T) {
+	for _, op := range []string{businessdata.AggMin, businessdata.AggMax, businessdata.AggCount} {
+		t.Run("aggregate/"+op, func(t *testing.T) {
+			f := hardeningAccessHTTP(t, true)
+			change := accessPGChange()
+			change.Grant.Fields[0].Project = false
+			change.Grant.Fields[0].Aggregate = []string{op}
+			want := http.StatusBadRequest
+			if op == businessdata.AggCount {
+				want = http.StatusOK
+			}
+			w := f.request(http.MethodPut, accessHTTPRoot, f.token(accessHTTPAdmin), change)
+			require.Equal(t, want, w.Code)
+			if want != http.StatusOK {
+				var writes int64
+				require.NoError(t, f.db.Table("business_data_grants").Count(&writes).Error)
+				require.Zero(t, writes)
+				change.Grant.Fields[0].Project = true
+				w = f.request(http.MethodPut, accessHTTPRoot, f.token(accessHTTPAdmin), change)
+				require.Equal(t, http.StatusOK, w.Code)
+			}
+			require.Contains(t, w.Body.String(), `"subject_live_system_admin":false`)
+		})
+	}
+	for _, state := range []string{"inactive", "deleted"} {
+		t.Run(state, func(t *testing.T) {
+			f := hardeningAccessHTTP(t, true)
+			token := f.token(accessHTTPAdmin)
+			query := "UPDATE users SET is_active=false WHERE id=?"
+			if state == "deleted" {
+				query = "UPDATE users SET deleted_at=clock_timestamp() WHERE id=?"
+			}
+			require.NoError(t, f.db.Exec(query, accessHTTPSubject).Error)
+			change := accessPGChange()
+			require.Equal(t, 403, f.request(http.MethodPut, accessHTTPRoot, token, change).Code)
+			change.Grant.Denied, change.Grant.Actions, change.Grant.Fields = true, businessdata.AccessGrantActions{}, nil
+			for i := 0; i < 2; i++ {
+				require.Equal(t, 200, f.request(http.MethodPut, accessHTTPRoot, token, change).Code)
+			}
+			require.Equal(t, 200, f.request(http.MethodGet, accessHTTPRoot+accessHTTPQuery, token, nil).Code)
+			var audits int64
+			require.NoError(t, f.db.Table("business_data_admin_audits").Count(&audits).Error)
+			require.Equal(t, int64(1), audits)
+		})
+	}
+	for _, approved := range []bool{false, true} {
+		t.Run(fmt.Sprintf("boundary/%v", approved), func(t *testing.T) {
+			f := hardeningAccessHTTP(t, approved)
+			token := f.token(accessHTTPAdmin)
+			change := accessPGChange()
+			want := 403
+			if approved {
+				want = 200
+			}
+			require.Equal(t, want, f.request(http.MethodPut, accessHTTPRoot, token, change).Code)
+			if approved {
+				change.ExpectedVersion = 1
+				change.OperationID = uuid.NewString()
+				require.NoError(t, f.db.Exec("UPDATE business_data_tables SET physical_name='outside_valid_table' WHERE table_id='sample'").Error)
+				require.Equal(t, 403, f.request(http.MethodPut, accessHTTPRoot, token, change).Code)
+			}
+			require.Equal(t, 200, f.request(http.MethodGet, accessHTTPRoot+accessHTTPQuery, token, nil).Code)
+			change.Grant.Denied, change.Grant.Actions, change.Grant.Fields = true, businessdata.AccessGrantActions{}, nil
+			require.Equal(t, 200, f.request(http.MethodPut, accessHTTPRoot, token, change).Code)
+		})
+	}
+}

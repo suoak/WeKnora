@@ -2,6 +2,7 @@ package businessdata
 
 import (
 	"context"
+	"database/sql"
 	"encoding/hex"
 	"strings"
 )
@@ -103,23 +104,31 @@ func (s *TrustedSourceScope) validateCatalog(c Catalog, sourceVersion int64) err
 	if err := s.validateVersions(c.SourceID, c.Version, sourceVersion); err != nil {
 		return err
 	}
+	if len(c.Tables) != len(s.tables) {
+		return codeError(CodeSourceUnavailable)
+	}
+	seenTables := make(map[string]bool, len(c.Tables))
 	for _, table := range c.Tables {
 		approved, ok := s.tables[table.TableID]
-		if !ok || table.EffectivePhysical() != approved.PhysicalName {
+		if !ok || seenTables[table.TableID] || table.EffectivePhysical() != approved.PhysicalName || len(table.Fields) != len(approved.Fields) {
 			return codeError(CodeSourceUnavailable)
 		}
+		seenTables[table.TableID] = true
+		seenFields := make(map[string]bool, len(table.Fields))
 		for _, field := range table.Fields {
-			if approved.Fields[field.FieldID] != field.EffectivePhysical() {
+			if seenFields[field.FieldID] || approved.Fields[field.FieldID] != field.EffectivePhysical() {
 				return codeError(CodeSourceUnavailable)
 			}
+			seenFields[field.FieldID] = true
 		}
 	}
 	return nil
 }
 
 type (
-	sourceBoundary    struct{ scope *TrustedSourceScope }
-	sourceBoundaryKey struct{}
+	sourceBoundary      struct{ scope *TrustedSourceScope }
+	sourceBoundaryKey   struct{}
+	managementSourceKey struct{}
 )
 
 func boundaryFromContext(ctx context.Context) *sourceBoundary {
@@ -130,5 +139,26 @@ func boundaryFromContext(ctx context.Context) *sourceBoundary {
 // Management history and deny/revoke may read a source row without authorizing
 // that source for data access. This private exception never wraps catalog load.
 func managementSourceContext(ctx context.Context) context.Context {
-	return context.WithValue(ctx, sourceBoundaryKey{}, (*sourceBoundary)(nil))
+	return context.WithValue(ctx, managementSourceKey{}, true)
+}
+
+// Recheck the complete live mapping under shared locks at admission and output.
+// Generic engine fixtures have no deployment boundary; runtime pools always do.
+func validateTrustedSourceTx(ctx context.Context, tx *sql.Tx, sourceID string, catalogVersion, sourceVersion int64) error {
+	boundary := boundaryFromContext(ctx)
+	if boundary == nil {
+		return nil
+	}
+	if err := boundary.scope.validateVersions(sourceID, catalogVersion, sourceVersion); err != nil {
+		return err
+	}
+	row, err := readSourceRowTx(ctx, tx, sourceID, true)
+	if err != nil {
+		return err
+	}
+	if err := boundary.scope.validateSource(row); err != nil {
+		return err
+	}
+	_, err = loadCatalogTx(ctx, tx, sourceID, catalogVersion, sourceVersion, true)
+	return err
 }

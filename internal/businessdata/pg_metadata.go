@@ -344,7 +344,7 @@ func revalidateMetadataAuthority(
 	}
 	row, err := readSourceRowTx(ctx, tx, src.SourceID, true)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) || CodeOf(err) == CodeSourceUnavailable {
 			return true, nil
 		}
 		return false, classifyPGError(err)

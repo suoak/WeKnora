@@ -3,12 +3,113 @@ package businessdata
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 )
+
+func TestRuntimeTrustedSourceScopeRequiresNineTables(t *testing.T) {
+	for _, count := range []int{1, 8, 9, 10} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			seed, _, _ := syntheticSourceScope(t)
+			var mappings []SourceTableMapping
+			for i := 0; i < count; i++ {
+				name := fmt.Sprintf("synthetic_%d", i)
+				mappings = append(mappings, SourceTableMapping{TableID: name, PhysicalName: name, Fields: map[string]string{"id": "id"}})
+			}
+			scope, err := NewTrustedSourceScope(seed.binding, strings.Repeat("1", 64), mappings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			_, err = BuildRuntimeAssembly(context.Background(), RuntimeAssemblyConfig{
+				Assembly: AssemblyConfig{PersonalMCPEnabled: true, BusinessFamilyConfigured: true, IdentityAvailable: true},
+				PGDSN:    "postgres://synthetic@127.0.0.1:1/synthetic", InstanceID: "synthetic", SourceID: seed.binding.SourceID,
+				SourceScope: scope, SystemKeyFunc: func() []byte { calls++; return nil },
+			})
+			if CodeOf(err) != CodeSourceUnavailable || (calls == 1) != (count == 9) {
+				t.Fatalf("count=%d key reads=%d code=%s", count, calls, CodeOf(err))
+			}
+		})
+	}
+}
+
+func TestTrustedSourceScopeUnboundCompiledOutputRefusedBeforeSQL(t *testing.T) {
+	ctx := context.WithValue(context.Background(), sourceBoundaryKey{}, &sourceBoundary{})
+	denied, err := revalidateCompiledAuthority(ctx, nil, nil, FinalizationCandidate{
+		Snapshot: AuthoritySnapshot{SourceID: "synthetic", CatalogVersion: 1, SourceVersion: 1},
+	})
+	if !denied || err != nil {
+		t.Fatal("unbound query output bypassed source boundary")
+	}
+}
+
+func TestTrustedSourceScopeNineTableExactSet(t *testing.T) {
+	for _, mutate := range []struct {
+		name   string
+		change func(*Catalog)
+	}{
+		{"approved", func(*Catalog) {}},
+		{"missing_table", func(c *Catalog) { c.Tables = c.Tables[:8] }},
+		{"extra_table", func(c *Catalog) { c.Tables = append(c.Tables, Table{TableID: "outside"}) }},
+		{"duplicate_table", func(c *Catalog) { c.Tables[8] = c.Tables[0] }},
+		{"missing_field", func(c *Catalog) { c.Tables[8].Fields = c.Tables[8].Fields[:1] }},
+		{"duplicate_field", func(c *Catalog) { c.Tables[8].Fields[1] = c.Tables[8].Fields[0] }},
+		{"physical_table", func(c *Catalog) { c.Tables[8].PhysicalName = "outside" }},
+		{"physical_field", func(c *Catalog) { c.Tables[8].Fields[1].PhysicalName = "outside" }},
+	} {
+		t.Run(mutate.name, func(t *testing.T) {
+			seed, _, _ := syntheticSourceScope(t)
+			var mappings []SourceTableMapping
+			catalog := Catalog{SourceID: seed.binding.SourceID, Version: 1}
+			for i := 0; i < 9; i++ {
+				name := fmt.Sprintf("synthetic_%d", i)
+				mappings = append(mappings, SourceTableMapping{TableID: name, PhysicalName: name, Fields: map[string]string{"id": "id", "label": "label"}})
+				catalog.Tables = append(catalog.Tables, Table{TableID: name, PhysicalName: name, Fields: []Field{{FieldID: "id"}, {FieldID: "label"}}})
+			}
+			scope, err := NewTrustedSourceScope(seed.binding, strings.Repeat("1", 64), mappings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mutate.change(&catalog)
+			err = scope.validateCatalog(catalog, 1)
+			if (err == nil) != (mutate.name == "approved") {
+				t.Fatalf("code=%s", CodeOf(err))
+			}
+		})
+	}
+}
+
+func TestTrustedSourceScopeEmptyLiveCatalogRejected(t *testing.T) {
+	scope, _, _ := syntheticSourceScope(t)
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	mock.ExpectBegin()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock.ExpectQuery("SELECT table_id, physical_name, catalog_version, query_enabled").WillReturnRows(sqlmock.NewRows([]string{
+		"id", "physical", "version", "query", "semantics", "stable", "rows", "primary", "indexes", "cost_version", "verified_at", "provenance", "kind", "source_version",
+	}))
+	ctx := context.WithValue(context.Background(), sourceBoundaryKey{}, &sourceBoundary{scope: scope})
+	if _, err := loadCatalogTx(ctx, tx, scope.binding.SourceID, 1, 1, false); CodeOf(err) != CodeSourceUnavailable {
+		t.Fatal("empty live mapping admitted")
+	}
+	mock.ExpectRollback()
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func syntheticSourceScope(t *testing.T) (*TrustedSourceScope, pgSourceRow, Catalog) {
 	t.Helper()
@@ -72,6 +173,8 @@ func TestTrustedSourceScopeRequiresExactPhysicalAndSourceBinding(t *testing.T) {
 		func(c *Catalog) { c.Tables[0].Fields[0].PhysicalName = "other_valid_column" },
 		func(c *Catalog) { c.Tables[0].Fields[0].FieldID = "other_valid_field" },
 		func(c *Catalog) { c.Tables[0].Fields = append(c.Tables[0].Fields, Field{FieldID: "unapproved"}) },
+		func(c *Catalog) { c.Tables = nil },
+		func(c *Catalog) { c.Tables[0].Fields = nil },
 	} {
 		_, _, bad := syntheticSourceScope(t)
 		mutate(&bad)
@@ -94,8 +197,15 @@ func TestTrustedSourceScopeMissingBindingRejectsBeforeCatalogSQL(t *testing.T) {
 	if CodeOf(err) != CodeSourceUnavailable || len(result.Tables) != 0 {
 		t.Fatal("unbound catalog not closed")
 	}
-	if boundaryFromContext(managementSourceContext(ctx)) != nil {
-		t.Fatal("history context still authorizes source")
+	historyCtx := managementSourceContext(ctx)
+	if boundaryFromContext(historyCtx) != boundaryFromContext(ctx) {
+		t.Fatal("history exception removed deployment boundary")
+	}
+	if _, err := loadCatalogTx(historyCtx, nil, "synthetic-source", 1, 1, false); CodeOf(err) != CodeSourceUnavailable {
+		t.Fatal("history exception escaped into catalog")
+	}
+	if err := validateTrustedSourceTx(historyCtx, nil, "synthetic-source", 1, 1); CodeOf(err) != CodeSourceUnavailable {
+		t.Fatal("history exception escaped into admission/finalization")
 	}
 }
 

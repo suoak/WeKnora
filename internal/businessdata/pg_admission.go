@@ -140,6 +140,9 @@ FROM tenant_api_keys WHERE id = $1 FOR UPDATE`,
 			}
 
 			// 3. source row (FOR SHARE): enabled, live, versions.
+			if err := validateTrustedSourceTx(txCtx, tx, in.SourceID, in.CatalogVersion, in.SourceVersion); err != nil {
+				return codeError(CodePermissionDenied)
+			}
 			var sourceEnabled bool
 			var tombstone sql.NullTime
 			var catalogVersion, configVersion int64

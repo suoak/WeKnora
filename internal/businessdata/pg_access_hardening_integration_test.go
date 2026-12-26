@@ -4,7 +4,129 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 )
+
+// Capture only synthetic fixture rows before installing an immutable approval.
+// Production approval must come from independent reviewed deployment evidence.
+func bindSyntheticPGScope(t *testing.T, f *pgFixture) {
+	t.Helper()
+	if _, err := f.admin.Exec(`UPDATE business_data_sources SET tls_mode='false' WHERE source_id=$1`, f.sourceID); err != nil {
+		t.Fatal(err)
+	}
+	configs := NewPGSourceConfigs(f.control)
+	row, err := configs.readSource(context.Background(), f.sourceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := NewPGSourceCatalog(configs).Load(context.Background(), f.sourceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mappings []SourceTableMapping
+	for _, table := range catalog.Tables {
+		mapping := SourceTableMapping{TableID: table.TableID, PhysicalName: table.EffectivePhysical(), Fields: map[string]string{}}
+		for _, field := range table.Fields {
+			mapping.Fields[field.FieldID] = field.EffectivePhysical()
+		}
+		mappings = append(mappings, mapping)
+	}
+	scope, err := NewTrustedSourceScope(SourceScopeBinding{
+		SourceID: row.SourceID, Host: row.Host, Port: row.Port, Database: row.Database, TLSMode: row.TLSMode,
+		ConfigVersion: row.ConfigVersion, CatalogVersion: row.CatalogVersion,
+		CredentialKeyID: row.CredentialKeyID, CredentialVersion: row.CredentialVersion,
+	}, strings.Repeat("1", 64), mappings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.pools.sourceBoundary = &sourceBoundary{scope: scope}
+}
+
+func TestPGTrustedSourceScopeAdmissionAndOutputRecheck(t *testing.T) {
+	for _, drift := range []struct{ name, sql string }{
+		{"endpoint", `UPDATE business_data_sources SET database_name='other_valid_database'`},
+		{"credential", `UPDATE business_data_sources SET credential_version=credential_version+1`},
+		{"table", `UPDATE business_data_tables SET physical_name='other_valid_table'`},
+		{"column", `UPDATE business_data_fields SET physical_name='other_valid_column'`},
+		{"missing", `UPDATE business_data_tables SET semantics_state='unverified'`},
+	} {
+		for _, stage := range []string{"load", "admission", "output"} {
+			t.Run(drift.name+"/"+stage, func(t *testing.T) {
+				f, executor, sessions, _ := newPGExecutorFixture(t)
+				bindSyntheticPGScope(t, f)
+				svc := phase1Service(t, f, executor)
+				mutate := func() {
+					if _, err := f.admin.Exec(drift.sql); err != nil {
+						t.Fatal(err)
+					}
+				}
+				want := CodeSourceUnavailable
+				switch stage {
+				case "load":
+					mutate()
+				case "admission":
+					want = CodePermissionDenied
+					loader := svc.authority
+					svc.authority = personalAuthorityFunc(func(ctx context.Context, in AuthorityRequest) (Catalog, VerifiedGrant, error) {
+						catalog, grant, err := loader.LoadAuthority(ctx, in)
+						if err == nil {
+							mutate()
+						}
+						return catalog, grant, err
+					})
+				case "output":
+					want = CodeRevokedBeforeReturn
+					sessions.session.onQuery = mutate
+				}
+				result, err := svc.Call(context.Background(), assemblyQueryInput(ToolQueryBusinessData))
+				if result != nil || CodeOf(err) != want {
+					t.Fatalf("result=%v code=%s want=%s", result, CodeOf(err), want)
+				}
+				if stage != "output" && sessions.session.querySQL != "" {
+					t.Fatal("pre-SQL drift reached source query")
+				}
+				row := assemblyReadAudit(t, f, phase1QueryID(err))
+				if !row.ended.Valid || row.code != string(want) {
+					t.Fatal("drift denial lost terminal audit")
+				}
+			})
+		}
+	}
+}
+
+func TestPGTrustedSourceScopeMetadataOutputRecheck(t *testing.T) {
+	for _, tool := range []ToolName{ToolListDataTables, ToolGetTableSchema} {
+		t.Run(string(tool), func(t *testing.T) {
+			f := newPGFixture(t)
+			bindSyntheticPGScope(t, f)
+			inv := sealMetadataInvocation(t, f, tool, uuid.NewString(), "scope-meta-"+uuid.NewString())
+			attempt, err := f.control.BeginAttempt(context.Background(), inv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			input := MetadataAdmissionInput{SourceID: f.sourceID}
+			if tool == ToolGetTableSchema {
+				input.TableID = "sample_table"
+			}
+			lease, authority, err := f.control.AdmitMetadata(context.Background(), attempt, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.admin.Exec(`UPDATE business_data_sources SET credential_version=credential_version+1`); err != nil {
+				t.Fatal(err)
+			}
+			result, err := f.control.Finalize(context.Background(), attempt, &lease, FinalizationCandidate{
+				Stage: StageEncoded, CandidateRPC: []byte(`{"jsonrpc":"2.0","id":1}`),
+				Snapshot: authority.Snapshot, TableID: input.TableID, MetadataHash: authority.VisibilityHash,
+				Disposition: LeaseDispositionTerminal, RequestID: RequestID{Int: 1},
+			})
+			if err != nil || result.Code != CodeRevokedBeforeReturn || len(result.RPCBytes) != 0 {
+				t.Fatalf("metadata scope drift code=%s bytes=%d err=%v", result.Code, len(result.RPCBytes), err)
+			}
+		})
+	}
+}
 
 func TestPGAdminAccessInactiveAllowRefusalAndAuditedRevoke(t *testing.T) {
 	f := newPGFixture(t)

@@ -96,7 +96,8 @@ FROM business_data_sources WHERE source_id = $1`
 	if err != nil {
 		return pgSourceRow{}, err
 	}
-	if boundary := boundaryFromContext(ctx); boundary != nil {
+	management, _ := ctx.Value(managementSourceKey{}).(bool)
+	if boundary := boundaryFromContext(ctx); boundary != nil && !management {
 		if err := boundary.scope.validateSource(row); err != nil {
 			return pgSourceRow{}, err
 		}
@@ -321,6 +322,9 @@ FROM business_data_tables WHERE source_id = $1 ORDER BY table_id` + lockSQL
 	}
 	_ = tRows.Close()
 	if len(catalog.Tables) == 0 {
+		if boundary := boundaryFromContext(ctx); boundary != nil {
+			return Catalog{}, boundary.scope.validateCatalog(catalog, sourceVersion)
+		}
 		// Validate still requires a positive version; no tables means the
 		// catalog exposes nothing and callers deny on empty visibility.
 		return catalog, nil
