@@ -51,8 +51,9 @@ type Config struct {
 }
 
 type PersonalMCPConfig struct {
-	CompatibleGlobalRanks bool `yaml:"compatible_global_ranks" json:"compatible_global_ranks"`
-	TechnicalAPIRoutes    bool `yaml:"technical_api_routes" json:"technical_api_routes"`
+	BusinessData          *BusinessDataConfig `yaml:"business_data" json:"business_data,omitempty"`
+	CompatibleGlobalRanks bool                `yaml:"compatible_global_ranks" json:"compatible_global_ranks"`
+	TechnicalAPIRoutes    bool                `yaml:"technical_api_routes" json:"technical_api_routes"`
 
 	UploadScannerAddress string                       `yaml:"upload_scanner_address" json:"-"`
 	Concurrency          PersonalMCPConcurrencyConfig `yaml:"concurrency" json:"concurrency"`
@@ -591,6 +592,7 @@ func LoadConfig() (*Config, error) {
 
 	// 启用环境变量替换
 	registerPersonalMCPRanking(viper.GetViper())
+	registerBusinessData(viper.GetViper())
 	viper.AutomaticEnv()
 	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 
@@ -737,6 +739,9 @@ func ValidateApplicationConfig(cfg *Config) error {
 
 func validateConfig(cfg *Config, includeOIDC bool) error {
 	var errs []string
+	if err := ValidateBusinessData(cfg.PersonalMCP); err != nil {
+		errs = append(errs, err.Error())
+	}
 	if includeOIDC {
 		if err := ValidateOIDCProviderConfig(cfg.OIDCAuth); err != nil {
 			errs = append(errs, err.Error())

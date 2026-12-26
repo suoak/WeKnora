@@ -11,6 +11,20 @@ personal_mcp:
   review_enabled: false
   system_admin_review: false
   exceptions_enabled: false
+  # Optional PG-only business family; grants and query policy remain in PG.
+  # Configure credentials through the approved deployment secret mechanism.
+  # business_data:
+  #   enabled: false
+  #   pg_dsn: ""
+  #   instance_id: ""
+  #   source_id: ""
+  #   allowed_origins: []
+  #   allow_isolated: false
+  #   outbox_interval_seconds: 10
+  #   outbox_batch_size: 100
+  #   cleanup_interval_seconds: 3600
+  #   cleanup_batch_size: 100
+  #   retain_days: 90
   # Operator-controlled ClamAV endpoint (host:port or unix:/path). Optional; empty skips antivirus scanning.
   upload_scanner_address: ""
   concurrency:

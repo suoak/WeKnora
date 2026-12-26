@@ -1,0 +1,144 @@
+package container
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/businessdata"
+	"github.com/Tencent/WeKnora/internal/config"
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/stretchr/testify/require"
+)
+
+func TestBusinessDataDisabledDoesNotBuildOrReadKey(t *testing.T) {
+	for _, cfg := range []*config.Config{
+		nil,
+		{},
+		{PersonalMCP: &config.PersonalMCPConfig{Enabled: true}},
+		{PersonalMCP: &config.PersonalMCPConfig{BusinessData: &config.BusinessDataConfig{Enabled: true}}},
+	} {
+		keyCalls, buildCalls := 0, 0
+		r, err := buildBusinessDataRuntime(cfg, nil, nil, nil, nil, func() []byte {
+			keyCalls++
+			return nil
+		}, func(context.Context, businessdata.RuntimeAssemblyConfig) (*businessdata.RuntimeAssembly, error) {
+			buildCalls++
+			return nil, nil
+		})
+		require.NoError(t, err)
+		require.False(t, r.Enabled())
+		require.Zero(t, keyCalls)
+		require.Zero(t, buildCalls)
+		require.Nil(t, r.Assembly)
+		require.Nil(t, r.cancel)
+		require.NoError(t, r.Close())
+		require.NoError(t, r.Close())
+	}
+}
+
+func TestBusinessDataCloseCancelsAndJoinsMaintenance(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &BusinessDataRuntime{cancel: cancel}
+	started, stopped := make(chan struct{}), make(chan struct{})
+	r.startMaintenance(ctx, time.Millisecond, func(ctx context.Context) {
+		close(started)
+		<-ctx.Done()
+		close(stopped)
+	})
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("maintenance did not start")
+	}
+	require.NoError(t, r.Close())
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("close returned before maintenance stopped")
+	}
+	require.NoError(t, r.Close())
+}
+
+func TestBusinessDataUsageRejectsInvalidAttribution(t *testing.T) {
+	for _, p := range []businessdata.OutboxProjection{
+		{}, {PrincipalType: "user", PrincipalID: "reader", APIKeyID: -1},
+	} {
+		require.Error(t, (businessUsageSink{}).RecordBusinessUsage(context.Background(), p))
+	}
+}
+
+type (
+	businessTestKeys  struct{ interfaces.TenantAPIKeyService }
+	businessTestUsers struct{ interfaces.UserService }
+	businessTestUsage struct {
+		interfaces.UsageAnalyticsService
+		ctx    context.Context
+		report types.MCPUsageReport
+	}
+)
+
+func (u *businessTestUsage) RecordInboundMCP(ctx context.Context, report types.MCPUsageReport) error {
+	u.ctx, u.report = ctx, report
+	return nil
+}
+
+func TestBusinessDataEnabledWiringAndFailureRedaction(t *testing.T) {
+	cfg := &config.Config{PersonalMCP: &config.PersonalMCPConfig{
+		Enabled: true, BusinessData: &config.BusinessDataConfig{
+			Enabled: true, PGDSN: "postgres://user:secret-canary@localhost/test",
+			InstanceID: "instance", SourceID: "source",
+			OutboxIntervalSeconds: 3600, CleanupIntervalSeconds: 3600,
+			OutboxBatchSize: 100, CleanupBatchSize: 100, RetainDays: 90,
+		},
+	}}
+	keys, users, usage := &businessTestKeys{}, &businessTestUsers{}, &businessTestUsage{}
+	keyCalls := 0
+	key := func() []byte { keyCalls++; return make([]byte, 32) }
+	cleaner := NewResourceCleaner()
+	r, err := buildBusinessDataRuntime(cfg, keys, users, businessUsageSink{usage}, cleaner, key,
+		func(_ context.Context, c businessdata.RuntimeAssemblyConfig) (*businessdata.RuntimeAssembly, error) {
+			require.Zero(t, keyCalls)
+			require.Len(t, c.SystemKeyFunc(), 32)
+			require.NotNil(t, c.Identity)
+			control := &businessdata.PGBeginAdmission{}
+			return &businessdata.RuntimeAssembly{Control: control, Service: businessdata.NewService(c.Assembly,
+				businessdata.ServiceDependencies{
+					Control: control, Metadata: &businessdata.MetadataExecutor{Control: control},
+					SourceID: c.SourceID, Identity: c.Identity,
+				})}, nil
+		})
+	require.NoError(t, err)
+	require.True(t, r.Enabled())
+	require.Equal(t, 1, keyCalls)
+	require.Len(t, cleaner.(*ResourceCleaner).cleanups, 1)
+	require.Empty(t, cleaner.Cleanup(context.Background()))
+	require.NoError(t, r.Close())
+	_, err = buildBusinessDataRuntime(cfg, keys, users, businessUsageSink{usage}, cleaner, key,
+		func(context.Context, businessdata.RuntimeAssemblyConfig) (*businessdata.RuntimeAssembly, error) {
+			return nil, errors.New("secret-canary")
+		})
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "secret-canary")
+}
+
+func TestBusinessDataUsageUsesCommittedAttribution(t *testing.T) {
+	u := &businessTestUsage{}
+	tenant := int64(7)
+	p := businessdata.OutboxProjection{
+		PrincipalType: "user", PrincipalID: "reader", APIKeyID: 9,
+		CallerTenantID: &tenant, EntryPoint: "external", ToolName: "query_business_data", EventKey: "bd:event",
+	}
+	require.NoError(t, (businessUsageSink{u}).RecordBusinessUsage(context.Background(), p))
+	require.Equal(t, uint64(7), types.CallerFromContext(u.ctx).TenantID)
+	principal, ok := types.PrincipalFromContext(u.ctx)
+	require.True(t, ok)
+	require.Equal(t, "reader", principal.ID)
+	scope, ok := types.TenantAPIKeyScopeFromContext(u.ctx)
+	require.True(t, ok)
+	require.Equal(t, uint64(9), scope.KeyID)
+	require.Equal(t, "go_personal", u.report.EntryPoint)
+	require.Equal(t, p.EventKey, u.report.EventKey)
+}
