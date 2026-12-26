@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	apprepo "github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
@@ -74,4 +75,41 @@ func TestPersonalIdentityKeyMetadataWaitsForAudit(t *testing.T) {
 	require.ErrorIs(t, err, types.ErrPersonalIdentityUnavailable)
 	require.NotContains(t, err.Error(), "CANARY")
 	require.Equal(t, 1, repo.accessAudits)
+}
+
+type identityMetadataFailureRepository struct {
+	*fakeTenantAPIKeyRepo
+	err error
+}
+
+func (r *identityMetadataFailureRepository) ListUserMCPAPIKeys(context.Context, string) ([]*types.TenantAPIKey, error) {
+	return nil, r.err
+}
+
+func (r *identityMetadataFailureRepository) GetUserMCPAPIKey(
+	context.Context, string, uint64,
+) (*types.TenantAPIKey, error) {
+	return nil, r.err
+}
+
+func TestPersonalIdentityKeyMetadataStorageErrorsAreFixed(t *testing.T) {
+	repo := &identityMetadataFailureRepository{
+		fakeTenantAPIKeyRepo: newFakeTenantAPIKeyRepo(),
+		err:                  errors.New("SYNTHETIC_PRIVATE_STORAGE_DSN_CANARY"),
+	}
+	personal := NewTenantAPIKeyService(repo).(interfaces.UserMCPAPIKeyService)
+	rows, err := personal.ListUserMCPAPIKeys(context.Background(), "owner")
+	require.Nil(t, rows)
+	require.ErrorIs(t, err, types.ErrPersonalIdentityUnavailable)
+	require.NotContains(t, err.Error(), "CANARY")
+	key, err := personal.GetUserMCPAPIKey(context.Background(), "owner", 1)
+	require.Nil(t, key)
+	require.ErrorIs(t, err, types.ErrPersonalIdentityUnavailable)
+	require.NotContains(t, err.Error(), "CANARY")
+	repo.err = apprepo.ErrTenantAPIKeyNotFound
+	_, err = personal.GetUserMCPAPIKey(context.Background(), "owner", 1)
+	require.ErrorIs(t, err, apprepo.ErrTenantAPIKeyNotFound)
+	repo.err = nil
+	_, err = personal.GetUserMCPAPIKey(context.Background(), "owner", 1)
+	require.ErrorIs(t, err, apprepo.ErrTenantAPIKeyNotFound, "nil metadata may not escape as a successful response")
 }

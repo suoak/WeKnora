@@ -184,7 +184,7 @@ func (s *tenantAPIKeyService) CreateAPIKey(
 func (s *tenantAPIKeyService) ListUserMCPAPIKeys(ctx context.Context, userID string) ([]*types.TenantAPIKey, error) {
 	keys, err := s.repo.(interfaces.UserMCPAPIKeyRepository).ListUserMCPAPIKeys(ctx, userID)
 	if err != nil {
-		return nil, err
+		return nil, types.ErrPersonalIdentityUnavailable
 	}
 	for _, key := range keys {
 		if key.IdentityOnly && key.ValidatePersonalIdentityKey() != nil {
@@ -202,8 +202,11 @@ func (s *tenantAPIKeyService) ListUserMCPAPIKeys(ctx context.Context, userID str
 
 func (s *tenantAPIKeyService) GetUserMCPAPIKey(ctx context.Context, userID string, id uint64) (*types.TenantAPIKey, error) {
 	key, err := s.repo.(interfaces.UserMCPAPIKeyRepository).GetUserMCPAPIKey(ctx, userID, id)
-	if err != nil || key == nil {
-		return key, err
+	if errors.Is(err, apprepo.ErrTenantAPIKeyNotFound) || (err == nil && key == nil) {
+		return nil, apprepo.ErrTenantAPIKeyNotFound
+	}
+	if err != nil {
+		return nil, types.ErrPersonalIdentityUnavailable
 	}
 	if key.IdentityOnly && key.ValidatePersonalIdentityKey() != nil {
 		return nil, types.ErrPersonalIdentityUnavailable
