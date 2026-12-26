@@ -29,6 +29,7 @@ type BusinessDataRuntime struct {
 	err      error
 }
 
+// Enabled reports whether the optional business assembly is active.
 func (r *BusinessDataRuntime) Enabled() bool {
 	return r != nil && r.Assembly.Enabled()
 }

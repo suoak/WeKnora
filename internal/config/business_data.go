@@ -29,7 +29,9 @@ type BusinessDataConfig struct {
 }
 
 // String and GoString keep accidental formatted config logs credential-free.
-func (BusinessDataConfig) String() string   { return "business data configuration (redacted)" }
+func (BusinessDataConfig) String() string { return "business data configuration (redacted)" }
+
+// GoString keeps Go-syntax formatted configuration logs credential-free.
 func (BusinessDataConfig) GoString() string { return "business data configuration (redacted)" }
 
 func registerBusinessData(v *viper.Viper) {
