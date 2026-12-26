@@ -90,12 +90,17 @@ func TestPGPhase1SystemAdminDoesNotBorrowAnotherUsersGrant(t *testing.T) {
 	if _, err := f.admin.Exec(`INSERT INTO users(id,username,email,is_active,is_system_admin)
 VALUES ('other-admin','other','other@example.invalid',true,true);
 INSERT INTO tenant_api_keys(id,owner_user_id,scope_type,name,key_hash)
-VALUES (43,'other-admin','user_mcp','other',repeat('a',64))`); err != nil {
+VALUES (43,'other-admin','user_mcp','other',repeat('b',64))`); err != nil {
 		t.Fatal(err)
 	}
 	svc := phase1Service(t, f, executor)
 	identity := assemblyIdentityFor(t, f)
 	identity.UserID, identity.KeyID = "other-admin", 43
+	// Match this distinct synthetic credential so the no-grant assertion reaches
+	// authorization rather than failing the credential hash check first.
+	for i := range identity.ExpectedKeyHash {
+		identity.ExpectedKeyHash[i] = 0xbb
+	}
 	svc.identity = &assemblyFakeIdentity{identity: identity}
 	tools, err := svc.VisibleTools(context.Background(), "opaque", EntryPointExternal, nil)
 	if err != nil || len(tools) != 0 {
@@ -108,6 +113,8 @@ VALUES (43,'other-admin','user_mcp','other',repeat('a',64))`); err != nil {
 	// A provider cannot bind another owner's key to the caller, even if both
 	// users are admins and one of them has source grants.
 	identity.KeyID = f.keyID
+	identity.ExpectedKeyHash = assemblyIdentityFor(t, f).ExpectedKeyHash
+	svc.identity = &assemblyFakeIdentity{identity: identity}
 	res, err = svc.Call(context.Background(), assemblyQueryInput(ToolQueryBusinessData))
 	if res != nil || CodeOf(err) != CodePermissionDenied {
 		t.Fatalf("cross-owner key accepted %v %v", res, err)

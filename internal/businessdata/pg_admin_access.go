@@ -430,8 +430,8 @@ version=EXCLUDED.version,actor=EXCLUDED.actor,updated_at=clock_timestamp()`,
 		encoded, _ := json.Marshal(ops)
 		written, err := tx.ExecContext(ctx, `INSERT INTO business_data_field_grants
 (grant_id,source_id,table_id,field_id,discover,schema,project,filter,"order","group","join",aggregate_ops)
-SELECT $1::uuid,$2,$3,field_id,$5,$6,$7,$8,$9,$10,$11,$12::jsonb FROM business_data_fields
-WHERE source_id=$2 AND table_id=$3 AND field_id=$4`, id, g.Scope.SourceID, g.Scope.TableID,
+SELECT $1::uuid,$2,$3::varchar(64),field_id,$5,$6,$7,$8,$9,$10,$11,$12::jsonb FROM business_data_fields
+WHERE source_id=$2 AND table_id=$3::varchar(64) AND field_id=$4`, id, g.Scope.SourceID, g.Scope.TableID,
 			f.FieldID, f.Discover, f.Schema, f.Project, f.Filter, f.Order, f.Group, f.Join, string(encoded))
 		if err != nil {
 			return codeError(CodeCoordinatorUnavailable)
