@@ -145,7 +145,8 @@ func TestPersonalSharedDiscoveryOriginFamilyIsolation(t *testing.T) {
 								body = `{"jsonrpc":"2.0","id":1,"method":"tools/call",` +
 									`"params":{"name":"read_document","arguments":{}}}`
 							}
-							r := httptest.NewRequest(http.MethodPost, "https://"+origin.host+path, strings.NewReader(body))
+							address := "https://" + origin.host + path
+							r := httptest.NewRequest(http.MethodPost, address, strings.NewReader(body))
 							r.Header.Set("Authorization", "Bearer "+bearer)
 							r.Header.Set("Content-Type", "application/json")
 							for _, value := range origin.values {
