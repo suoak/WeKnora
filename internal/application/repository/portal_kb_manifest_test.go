@@ -87,6 +87,20 @@ func TestPortalManifestDocumentIntegrityAndReadableRelations(t *testing.T) {
 	}
 }
 
+func TestPortalManifestCredentialFence(t *testing.T) {
+	digest := func(fields string) string {
+		var a manifestAnchor
+		require.NoError(t, json.Unmarshal([]byte(`{"Credential":{`+fields+`}}`), &a))
+		h := sha256.New()
+		require.NoError(t, encodeManifestFact(json.NewEncoder(h), &a))
+		return hex.EncodeToString(h.Sum(nil))
+	}
+	base := digest(`"KeyFingerprint":"original"`)
+	require.Equal(t, base, digest(`"KeyFingerprint":"original","LastUsedAt":"later","UpdatedAt":"later"`))
+	require.NotEqual(t, base, digest(`"KeyFingerprint":"rotated"`))
+	require.NotEqual(t, base, digest(`"KeyFingerprint":"original","KnowledgeBaseIDs":["other"]`))
+}
+
 func TestPortalManifestTypedDigest(t *testing.T) {
 	digest := func(v any) string {
 		h := sha256.New()

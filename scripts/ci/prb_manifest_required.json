@@ -1,12 +1,75 @@
 {
-  "access": ["TestPortalManifestCandidateTimeoutIsolation/probe", "TestPortalManifestCandidateTimeoutIsolation/manifest", "TestPortalManifestContentFinalRevocationBarrier", "TestPortalManifestRetrievalRequiresLiveIDsAndFreshFinal"],
-  "repository": ["TestPRBManifestPostgresResourceContract", "TestPRBManifestPostgresBoundaryDifferential/2048", "TestPRBManifestPostgresBoundaryDifferential/2049", "TestPRBManifestPostgresBoundaryDifferential/9886", "TestPRBManifestPostgresPagingAndMatches", "TestPRBManifestPostgresIntegrityAndOrdinaryNegatives", "TestPRBManifestPostgresFreshFinalCommitBarrier"],
-  "repository_extensions": ["TestPRBManifestPostgresExtensionCapabilities/halfvec", "TestPRBManifestPostgresExtensionCapabilities/bm25", "TestPRBManifestPostgresExtensionCapabilities/chinese_lindera", "TestPRBManifestPostgresOrdinaryPreTopK/keywords", "TestPRBManifestPostgresOrdinaryPreTopK/vector"],
-  "postgres": ["TestPortalManifestOrdinarySQLParses/keywords", "TestPortalManifestOrdinarySQLParses/vector", "TestPortalManifestOrdinaryPolicyPrecedesOnlyTopK"],
-  "service": ["TestPortalManifestBodyConsumersAndFinalRevocation", "TestPortalManifestEachBodyConsumerAndFinalBoundaryIsFresh"],
-  "router": ["TestPRBManifestPostgresAuthenticatedHTTPAndRace"],
-  "router_native": ["TestPRBManifestPostgresNativeHTTPAndRace"],
-  "guard": ["TestPRBManifestDSNGuard", "TestPRBManifestCIContract"],
-  "config": ["TestPersonalMCPManifestSettings", "TestPersonalMCPManifestDecodeAndEnvironment"],
-  "types": ["TestPortalManifestEvidenceAndIntegrity"]
+  "access": [
+    "TestPortalManifestCandidateTimeoutIsolation/probe",
+    "TestPortalManifestCandidateTimeoutIsolation/manifest",
+    "TestPortalManifestContentFinalRevocationBarrier",
+    "TestPortalManifestRetrievalRequiresLiveIDsAndFreshFinal",
+    "TestPortalManifestAssetReads"
+  ],
+  "repository": [
+    "TestPRBManifestPostgresResourceContract",
+    "TestPRBManifestPostgresBoundaryDifferential/2048",
+    "TestPRBManifestPostgresBoundaryDifferential/2049",
+    "TestPRBManifestPostgresBoundaryDifferential/9886",
+    "TestPRBManifestPostgresPagingAndMatches",
+    "TestPRBManifestPostgresIntegrityAndOrdinaryNegatives",
+    "TestPRBManifestPostgresFreshFinalCommitBarrier",
+    "TestPortalManifestCredentialFence",
+    "TestPRBManifestPostgresGuardedDifferential",
+    "TestPRBManifestPostgresCancellationReleasesConnection",
+    "TestPRBManifestPostgresFreshFinalCommitBarrier/touch",
+    "TestPRBManifestPostgresFreshFinalCommitBarrier/maintenance",
+    "TestPRBManifestPostgresFreshFinalCommitBarrier/rotate",
+    "TestPRBManifestPostgresFreshFinalCommitBarrier/revoke",
+    "TestPRBManifestPostgresFreshFinalCommitBarrier/expire",
+    "TestPRBManifestPostgresFreshFinalCommitBarrier/permissions",
+    "TestPRBManifestPostgresFreshFinalCommitBarrier/scope",
+    "TestPRBManifestPostgresFreshFinalCommitBarrier/mode",
+    "TestPRBManifestPostgresFreshFinalCommitBarrier/member",
+    "TestPRBManifestPostgresFreshFinalCommitBarrier/unpublish",
+    "TestPRBManifestPostgresFreshFinalCommitBarrier/source",
+    "TestPRBManifestPostgresFreshFinalCommitBarrier/archive",
+    "TestPRBManifestPostgresFreshFinalCommitBarrier/policy",
+    "TestPRBManifestPostgresFreshFinalCommitBarrier/epoch",
+    "TestPRBManifestPostgresFreshFinalCommitBarrier/replace",
+    "TestPRBManifestPostgresFreshFinalCommitBarrier/recreate",
+    "TestPRBManifestPostgresIntegrityAndOrdinaryNegatives/missing_epoch",
+    "TestPRBManifestPostgresIntegrityAndOrdinaryNegatives/tenant",
+    "TestPRBManifestPostgresIntegrityAndOrdinaryNegatives/disabled_deny",
+    "TestPRBManifestPostgresIntegrityAndOrdinaryNegatives/mixed_ids"
+  ],
+  "repository_extensions": [
+    "TestPRBManifestPostgresExtensionCapabilities/halfvec",
+    "TestPRBManifestPostgresExtensionCapabilities/bm25",
+    "TestPRBManifestPostgresExtensionCapabilities/chinese_lindera",
+    "TestPRBManifestPostgresOrdinaryPreTopK/keywords",
+    "TestPRBManifestPostgresOrdinaryPreTopK/vector"
+  ],
+  "postgres": [
+    "TestPortalManifestOrdinarySQLParses/keywords",
+    "TestPortalManifestOrdinarySQLParses/vector",
+    "TestPortalManifestOrdinaryPolicyPrecedesOnlyTopK"
+  ],
+  "service": [
+    "TestPortalManifestBodyConsumersAndFinalRevocation",
+    "TestPortalManifestEachBodyConsumerAndFinalBoundaryIsFresh"
+  ],
+  "router": [
+    "TestPRBManifestPostgresAuthenticatedHTTPAndRace"
+  ],
+  "router_native": [
+    "TestPRBManifestPostgresNativeHTTPAndRace",
+    "TestPRBManifestPostgresNativeHTTPAndRace/asset_reads"
+  ],
+  "guard": [
+    "TestPRBManifestDSNGuard",
+    "TestPRBManifestCIContract"
+  ],
+  "config": [
+    "TestPersonalMCPManifestSettings",
+    "TestPersonalMCPManifestDecodeAndEnvironment"
+  ],
+  "types": [
+    "TestPortalManifestEvidenceAndIntegrity"
+  ]
 }

@@ -5,8 +5,9 @@ umask 077
 [[ "${SOURCE_SHA:-}" =~ ^[0-9a-f]{40}$ ]]
 test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
 test -z "$(git status --porcelain --untracked-files=no)"
+git cat-file -e HEAD^1
 recipe=docker/Dockerfile.app.knowhub-release
-echo '5f8ec2998cb89ae6d8b6b5f9960fbd9153269ac73c55eb741d8e8edd142cedf4  docker/Dockerfile.app.knowhub-release' | sha256sum -c --strict
+echo '539762700d42e3a2bb3128aabbb3dc4a35a3e87ff9402821fe9cd13fcbd73302  docker/Dockerfile.app.knowhub-release' | sha256sum -c --strict
 readonly extension_image='docker.io/paradedb/paradedb:v0.22.2-pg17@sha256:cb2af8cbafea8c41cde450b7be845abfd74c014cb13e35e06677aad8aed0eba0'
 bash scripts/ci/prb_manifest_pull_pg.sh native
 work="$(mktemp -d "${RUNNER_TEMP:?}/prb-manifest.XXXXXXXX")"
@@ -71,7 +72,11 @@ RUN sha256sum /prb-tests/* > /prb-tests/SHA256SUMS && useradd -m -u 10001 prbtes
 ENV HOME=/home/prbtest
 USER prbtest
 DOCKERFILE
-docker build --platform linux/amd64 --target prb-manifest-validation -f "$work/Dockerfile" -t "$test_image" . > "$work/build.log" 2>&1
+if ! docker build --platform linux/amd64 --target prb-manifest-validation -f "$work/Dockerfile" -t "$test_image" . > "$work/build.log" 2>&1; then
+  echo FAILED > prb-evidence/native-build.txt
+  exit 1
+fi
+echo READY > prb-evidence/native-build.txt
 docker run --rm "$test_image" cat /prb-tests/SHA256SUMS > prb-evidence/test-binaries.sha256
 docker image inspect --format '{{.Id}}' "$test_image" > prb-evidence/test-image.txt
 failed=0
@@ -87,7 +92,7 @@ run_suite() {
 }
 # Native PG17 and offline checks must produce evidence even without extensions.
 start_pg "$PRB_PG_IMAGE" native
-run_suite repository repository '^TestPortalManifest|^TestPRBManifestPostgres(ResourceContract|BoundaryDifferential|PagingAndMatches|IntegrityAndOrdinaryNegatives|FreshFinalCommitBarrier)$'
+run_suite repository repository '^TestPortalManifest|^TestPRBManifestPostgres(ResourceContract|GuardedDifferential|CancellationReleasesConnection|BoundaryDifferential|PagingAndMatches|IntegrityAndOrdinaryNegatives|FreshFinalCommitBarrier)$'
 run_suite router_native router '^TestPRBManifestPostgresNativeHTTPAndRace$'
 for suite in access postgres service config types guard; do
   run_suite "$suite" "$suite" 'TestPortalManifest|TestPRBManifest|TestPersonalMCPManifest'

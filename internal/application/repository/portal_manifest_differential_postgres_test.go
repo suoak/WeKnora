@@ -4,7 +4,6 @@ package repository_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -192,11 +191,54 @@ func TestPRBManifestPostgresPagingAndMatches(t *testing.T) {
 	require.Equal(t, oldIDs, got)
 }
 
+func TestPRBManifestPostgresGuardedDifferential(t *testing.T) {
+	f := fixture.Open(t)
+	f.SeedKB(t, "kb", 4)
+	ctx, req := f.Context(), manifestRequest("kb")
+	old := repository.NewEnterpriseAccessRepository(f.DB)
+	reader := access.NewEnterprisePublicReader(access.EnterprisePublicOptions{Enabled: true, PortalPublishedDefault: true}, old, &repository.KnowHubPersonalUserVerifier{DB: f.DB}, repository.NewChunkRepository(f.DB))
+	store := manifestRepo(t, f)
+	f.Exec(t, "UPDATE knowledges SET enable_status='disabled' WHERE id=?", fixture.Doc("kb", 2))
+	f.Exec(t, "UPDATE knowledges SET parse_status='failed' WHERE id=?", fixture.Doc("kb", 3))
+	f.Exec(t, "INSERT INTO knowledge_asset_lifecycles(tenant_id,knowledge_id,state) VALUES(99,?,'archived')", fixture.Doc("kb", 4))
+	before, err := reader.Authorize(ctx, "kb")
+	require.NoError(t, err)
+	// Legacy public IDs also require the existing source and asset checks.
+	var visible []string
+	for _, id := range before.KnowledgeIDs() {
+		if types.CheckAssetDocumentRead(f.DB.WithContext(ctx), id, "kb") == nil && types.CheckKnowledgeSourceAuthority(f.DB.WithContext(ctx), id, "kb") == nil {
+			visible = append(visible, id)
+		}
+	}
+	require.Equal(t, []string{fixture.Doc("kb", 1)}, visible)
+	checked, err := store.CheckPortalManifestDocuments(ctx, req, visible)
+	require.NoError(t, err)
+	require.EqualValues(t, 4, checked.Manifest.LiveDocCount)
+	require.EqualValues(t, len(visible), checked.Manifest.ReadableDocCount)
+	require.Equal(t, visible, checked.MatchedIDs)
+	for n := 2; n <= 4; n++ {
+		partial, err := store.CheckPortalManifestDocuments(ctx, req, []string{visible[0], fixture.Doc("kb", n)})
+		require.ErrorIs(t, err, access.ErrForbidden)
+		require.Nil(t, partial)
+	}
+	f.Exec(t, "INSERT INTO knowledge_access_policies(knowledge_id,policy) VALUES(?,'deny')", fixture.Doc("kb", 2))
+	_, err = reader.Authorize(ctx, "kb")
+	require.ErrorIs(t, err, access.ErrForbidden)
+	_, err = store.LoadPortalPublishedManifest(ctx, req)
+	require.ErrorIs(t, err, access.ErrForbidden)
+	f.Exec(t, "DELETE FROM knowledge_access_policies")
+	f.Exec(t, `UPDATE knowledges SET metadata='{"datasource_id":"source"}' WHERE id=?`, visible[0])
+	f.Exec(t, "INSERT INTO data_sources(id,tenant_id,knowledge_base_id,legacy_access_state) VALUES('source',99,'kb','revoked')")
+	require.ErrorIs(t, types.CheckKnowledgeSourceAuthority(f.DB.WithContext(ctx), visible[0], "kb"), types.ErrLegacySourceRestricted)
+	_, err = store.CheckPortalManifestDocuments(ctx, req, visible)
+	require.ErrorIs(t, err, access.ErrForbidden)
+}
+
 func TestPRBManifestPostgresIntegrityAndOrdinaryNegatives(t *testing.T) {
 	for _, scenario := range []string{"missing_epoch", "bad_epoch", "tenant", "chunk_owner", "disabled_deny", "failed_deny", "nonordinary_deny", "archived", "source_revoked", "private", "evaluation", "exact_without_receipt", "mixed_ids", "empty_ids"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := fixture.Open(t)
-			f.SeedKB(t, "kb", 1)
+			f.SeedKB(t, "kb", 2049)
 			doc := fixture.Doc("kb", 1)
 			store := manifestRepo(t, f)
 			req := manifestRequest("kb")
@@ -231,7 +273,7 @@ func TestPRBManifestPostgresIntegrityAndOrdinaryNegatives(t *testing.T) {
 			case "exact_without_receipt":
 				f.Exec(t, "INSERT INTO task_pending_ops(scope,scope_id) VALUES('personal_exact_receipt_v1',?)", doc)
 			}
-			ids := []string{doc}
+			ids := []string{fixture.Doc("kb", 2049), doc}
 			if scenario == "mixed_ids" {
 				ids = append(ids, "foreign")
 			}
@@ -239,7 +281,7 @@ func TestPRBManifestPostgresIntegrityAndOrdinaryNegatives(t *testing.T) {
 				ids = nil
 			}
 			checked, err := store.CheckPortalManifestDocuments(ctx, req, ids)
-			require.Error(t, err)
+			require.ErrorIs(t, err, access.ErrForbidden)
 			require.Nil(t, checked)
 		})
 	}
@@ -270,8 +312,33 @@ func (m manifestFixtureMembers) GetMembership(ctx context.Context, user string, 
 }
 
 func TestPRBManifestPostgresFreshFinalCommitBarrier(t *testing.T) {
+	for _, tc := range []struct{ name, change string }{
+		{"touch", "UPDATE tenant_api_keys SET last_used_at=now(),updated_at=now(),name='renamed' WHERE id=1"},
+		{"maintenance", "UPDATE tenant_members SET updated_at=now(); UPDATE users SET updated_at=now(); UPDATE api_key_tenant_scopes SET kb_scope_mode=kb_scope_mode"},
+		{"rotate", "UPDATE tenant_api_keys SET key_hash=repeat('b',64) WHERE id=1"},
+		{"revoke", "UPDATE tenant_api_keys SET revoked_at=now() WHERE id=1"},
+		{"expire", "UPDATE tenant_api_keys SET expires_at=now()-interval '1 second' WHERE id=1"},
+		{"permissions", `UPDATE tenant_api_keys SET capabilities='["retrieve"]' WHERE id=1`},
+		{"scope", "UPDATE api_key_tenant_scopes SET kb_scope_mode='selected' WHERE api_key_id=1"},
+		{"mode", "UPDATE tenant_api_keys SET personal_scope_mode='fixed' WHERE id=1"},
+		{"member", "DELETE FROM tenant_members WHERE user_id='alice'"},
+		{"unpublish", "UPDATE tenant_portal_configs SET status='draft' WHERE tenant_id=99"},
+		{"source", "INSERT INTO data_sources(id,tenant_id,knowledge_base_id,legacy_access_state) VALUES('s',99,'kb','revoked')"},
+		{"archive", "INSERT INTO knowledge_asset_lifecycles(tenant_id,knowledge_id,state) VALUES(99,'kb-d-00001','archived')"},
+		{"policy", "INSERT INTO knowledge_access_policies(knowledge_id,policy) VALUES('kb-d-00001','deny')"},
+		{"epoch", "UPDATE document_access_epochs SET generation=generation+1"},
+		{"replace", "DELETE FROM knowledges WHERE id='kb-d-00002'; INSERT INTO knowledges(id,tenant_id,knowledge_base_id) VALUES('new',99,'kb')"},
+		{"recreate", "CREATE TEMP TABLE saved AS SELECT * FROM knowledges WHERE id='kb-d-00002'; DELETE FROM knowledges WHERE id='kb-d-00002'; INSERT INTO knowledges SELECT * FROM saved; DROP TABLE saved"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testManifestFinalCommit(t, tc.change, tc.name == "touch" || tc.name == "maintenance")
+		})
+	}
+}
+
+func testManifestFinalCommit(t *testing.T, change string, benign bool) {
 	f := fixture.Open(t)
-	f.SeedKB(t, "kb", 1)
+	f.SeedKB(t, "kb", 2)
 	doc := fixture.Doc("kb", 1)
 	f.Exec(t, "INSERT INTO chunks(id,tenant_id,knowledge_base_id,knowledge_id) VALUES('chunk',99,'kb',?)", doc)
 	store := &manifestFinalBarrier{PortalPublishedManifestRepository: manifestRepo(t, f), read: make(chan struct{}), committed: make(chan struct{})}
@@ -289,21 +356,71 @@ func TestPRBManifestPostgresFreshFinalCommitBarrier(t *testing.T) {
 	writer, err := pool.Conn(ctx)
 	require.NoError(t, err)
 	defer writer.Close()
-	done := make(chan error, 1)
-	go func() { _, err := grant.ReadDocumentPage(ctx, doc, 0, 20); done <- err }()
+	type result struct {
+		page *types.PortalManifestContentPageResult
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() { page, err := grant.ReadDocumentPage(ctx, doc, 0, 20); done <- result{page, err} }()
 	select {
 	case <-store.read:
-	case err := <-done:
-		t.Fatalf("content read failed before commit barrier: %T", err)
+	case got := <-done:
+		t.Fatalf("content read failed before commit barrier: %T", got.err)
 	case <-ctx.Done():
 		t.Fatal("content read barrier timed out")
 	}
-	// The content transaction is already closed. A second pooled connection
-	// commits revocation before the grant's new final transaction can start.
-	_, err = writer.ExecContext(ctx, "INSERT INTO knowledge_access_policies(knowledge_id,policy) VALUES($1,'deny')", doc)
-	require.NoError(t, err)
+	// The reserved connection cannot also have served the content transaction.
+	// Commit the change before allowing the final transaction to start.
+	_, err = writer.ExecContext(ctx, change)
 	close(store.committed)
-	err = <-done
-	require.Error(t, err)
-	require.True(t, errors.Is(err, access.ErrForbidden))
+	require.NoError(t, err)
+	got := <-done
+	require.NoError(t, ctx.Err())
+	if benign {
+		require.NoError(t, got.err)
+		require.Len(t, got.page.Chunks, 1)
+		require.NoError(t, grant.Revalidate(ctx))
+		require.NoError(t, grant.MatchesDocuments(ctx, []string{doc}))
+	} else {
+		require.Error(t, got.err)
+		require.Nil(t, got.page)
+		require.Error(t, grant.Revalidate(ctx))
+		require.Error(t, grant.MatchesDocuments(ctx, []string{doc}))
+	}
+}
+
+func TestPRBManifestPostgresCancellationReleasesConnection(t *testing.T) {
+	f := fixture.Open(t)
+	f.SeedKB(t, "kb", 1)
+	store := manifestRepo(t, f)
+	pool, err := f.DB.DB()
+	require.NoError(t, err)
+	ctx, stop := context.WithTimeout(f.Context(), 5*time.Second)
+	defer stop()
+	tx, err := pool.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, "LOCK TABLE tenant_api_keys IN ACCESS EXCLUSIVE MODE")
+	require.NoError(t, err)
+	read, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := store.LoadPortalPublishedManifest(read, manifestRequest("kb")); done <- err }()
+	// Wait for the actual blocked statement, never a guessed sleep.
+	require.Eventually(t, func() bool {
+		var blocked bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_locks WHERE relation='tenant_api_keys'::regclass AND NOT granted)`).Scan(&blocked)
+		return err == nil && blocked
+	}, 800*time.Millisecond, 5*time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		require.Error(t, err)
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("canceled query did not return")
+	}
+	require.Eventually(t, func() bool { return pool.Stats().InUse == 1 }, time.Second, 5*time.Millisecond)
+	require.NoError(t, tx.Rollback())
+	_, err = store.LoadPortalPublishedManifest(ctx, manifestRequest("kb"))
+	require.NoError(t, err)
 }

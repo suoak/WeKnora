@@ -13,7 +13,7 @@ type PortalEvidenceKind string
 const (
 	PortalEvidenceFullSnapshot      PortalEvidenceKind = "full_snapshot"
 	PortalEvidencePublishedManifest PortalEvidenceKind = "published_manifest"
-	PortalPublishedManifestVersion                     = "published-manifest-knowhub-account-v2"
+	PortalPublishedManifestVersion                     = "published-manifest-knowhub-account-v3"
 )
 
 var ErrPortalManifestUnavailable = errors.New("portal manifest unavailable")

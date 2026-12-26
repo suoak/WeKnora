@@ -101,32 +101,48 @@ func manifestPolicyJSON(alias, column string) string {
  'ResourceVersion',` + alias + `.resource_version) END`
 }
 
-type manifestPhysical struct{ ID, Epoch string }
+type manifestMember struct {
+	ID, TenantID uint64
+	Role, Status string
+	Deleted      bool
+}
+type manifestScope struct {
+	ID, TenantID, TenantScopeID uint64
+	Mode, KBID, SourceType      string
+	ShareID                     *string
+}
 type manifestCredential struct {
 	types.EnterpriseCredential
 	PersonalScopeMode string
-	Physical          string
+	KeyFingerprint    string
+	CreatedAt         *time.Time
+	KeyTenantID       *uint64
+	KnowledgeBaseIDs  types.StringArray
 }
 type manifestAnchor struct {
-	UserID                                       string
-	UserActive                                   bool
-	UserPhysical                                 string
-	Credential                                   manifestCredential
-	TenantID                                     uint64
-	KBID, KBType, TenantStatus, PortalStatus     string
-	KBTemporary                                  bool
-	KBPhysical, TenantPhysical, PortalPhysical   string
-	Space, KB                                    *manifestPolicy
-	Private, Evaluation, ManagedSource           bool
-	CallerMember                                 bool
-	SourceIdentityInvalid                        bool
-	MemberFacts, TenantScopes, KBScopes, Sources []manifestPhysical
+	UserID                                     string
+	UserActive                                 bool
+	UserPhysical                               string
+	Credential                                 manifestCredential
+	TenantID                                   uint64
+	KBID, KBType, TenantStatus, PortalStatus   string
+	KBTemporary                                bool
+	KBPhysical, TenantPhysical, PortalPhysical string
+	Space, KB                                  *manifestPolicy
+	Private, Evaluation, ManagedSource         bool
+	CallerMember                               bool
+	SourceIdentityInvalid                      bool
+	MemberFacts                                []manifestMember
+	TenantScopes, KBScopes                     []manifestScope
+	Sources                                    []manifestSource
 }
 
 type manifestSource struct {
-	ID       string
-	State    *string
-	Physical string
+	ID               string
+	State            *string
+	Connector, Owner string
+	Deleted          bool
+	Created          string
 }
 type manifestLifecycle struct {
 	State     *string
@@ -260,7 +276,7 @@ func (r *PortalPublishedManifestRepository) readAndConsume(ctx context.Context, 
  'Policy',`+manifestPolicyJSON("p", "knowledge_id")+`,
  'Lifecycle',CASE WHEN l.knowledge_id IS NULL THEN NULL ELSE jsonb_build_object('State',l.state,'Version',l.version,'UpdatedAt',l.updated_at) END,
  'DataSourceID',k.metadata->>'datasource_id',
- 'Sources',ARRAY(SELECT jsonb_build_object('ID',d.id,'State',d.legacy_access_state,'Physical',d.xmin::text) FROM data_sources d WHERE d.id=k.metadata->>'datasource_id' AND d.knowledge_base_id=k.knowledge_base_id ORDER BY d.id),
+ 'Sources',ARRAY(SELECT jsonb_build_object('ID',d.id,'State',d.legacy_access_state,'Connector',d.type,'Owner',d.owner_user_id,'Deleted',d.deleted_at IS NOT NULL,'Created',extract(epoch from d.created_at)::text) FROM data_sources d WHERE d.id=k.metadata->>'datasource_id' AND d.knowledge_base_id=k.knowledge_base_id ORDER BY d.id),
  'ExactReceipt',EXISTS(SELECT 1 FROM task_pending_ops receipt WHERE receipt.scope='personal_exact_receipt_v1' AND receipt.scope_id=k.id),
  'Readable',(`+manifestReadable+`))`+manifestInventory+` ORDER BY k.id`, req.KBID).Rows()
 		if err != nil {
@@ -337,6 +353,7 @@ func encodeManifestFact(e *json.Encoder, fact any) error {
 	}
 	switch v := fact.(type) {
 	case *manifestAnchor:
+		utc(&v.Credential.CreatedAt)
 		utc(&v.Credential.RevokedAt)
 		utc(&v.Credential.ExpiresAt)
 		policyUTC(v.Space)
@@ -357,12 +374,13 @@ func readManifestAnchor(tx *gorm.DB, req types.PortalManifestRequest) (*manifest
 	// not SourceID employment/ownership. The Reader still invokes that live
 	// collaborator; this transaction independently rereads its local account
 	// fact along with credential/member/publication facts below.
-	physical := func(table, alias, condition string) string {
-		return `ARRAY(SELECT jsonb_build_object('ID',` + alias + `.id::text,'Epoch',` + alias + `.xmin::text) FROM ` + table + ` ` + alias + ` WHERE ` + condition + ` ORDER BY ` + alias + `.id)`
-	}
+	// A usage touch also changes updated_at and xmin. Bind the credential
+	// to its authorization facts and rotation fingerprint, never its usage.
+	// Keep creation identity and explicit scope rows in the fence.
 	query := `SELECT jsonb_build_object(
- 'UserID',u.id,'UserActive',u.is_active,'UserPhysical',u.xmin::text,
- 'Credential',jsonb_build_object('ID',a.id,'OwnerUserID',a.owner_user_id,'ScopeType',a.scope_type,'Capabilities',a.capabilities,'RevokedAt',a.revoked_at,'ExpiresAt',a.expires_at,'FullAccess',a.full_access,'PersonalScopeMode',a.personal_scope_mode,'Physical',a.xmin::text),
+ 'UserID',u.id,'UserActive',u.is_active,'UserPhysical',extract(epoch from u.created_at)::text,
+ 'Credential',jsonb_build_object('ID',a.id,'OwnerUserID',a.owner_user_id,'ScopeType',a.scope_type,'Capabilities',a.capabilities,'RevokedAt',a.revoked_at,'ExpiresAt',a.expires_at,'FullAccess',a.full_access,'PersonalScopeMode',a.personal_scope_mode,'KeyTenantID',a.tenant_id,
+ 'KeyFingerprint',encode(sha256(convert_to(a.key_hash,'UTF8')),'hex'),'CreatedAt',a.created_at,'KnowledgeBaseIDs',a.knowledge_base_ids),
  'TenantID',b.tenant_id,'KBID',b.id,'KBType',b.type,'KBTemporary',b.is_temporary,
  'TenantStatus',t.status,'PortalStatus',pc.status,'KBPhysical',b.xmin::text,'TenantPhysical',t.xmin::text,'PortalPhysical',pc.xmin::text,
  'Space',` + manifestPolicyJSON("sp", "tenant_id") + `,'KB',` + manifestPolicyJSON("bp", "knowledge_base_id") + `,
@@ -371,16 +389,16 @@ func readManifestAnchor(tx *gorm.DB, req types.PortalManifestRequest) (*manifest
  'ManagedSource',EXISTS(SELECT 1 FROM data_sources d WHERE d.knowledge_base_id=b.id AND d.legacy_access_state IS DISTINCT FROM 'unmanaged') OR EXISTS(SELECT 1 FROM feishu_legacy_resources l WHERE l.knowledge_base_id=b.id),
  'SourceIdentityInvalid',EXISTS(SELECT 1 FROM data_sources d WHERE d.knowledge_base_id=b.id AND (d.tenant_id IS NULL OR d.tenant_id<>b.tenant_id)),
  'CallerMember',EXISTS(SELECT 1 FROM tenant_members member JOIN tenants caller_tenant ON caller_tenant.id=member.tenant_id AND caller_tenant.status='active' AND caller_tenant.deleted_at IS NULL WHERE member.user_id=u.id AND member.tenant_id=? AND member.status='active' AND member.deleted_at IS NULL AND member.role IN ('owner','admin','contributor','viewer')),
- 'MemberFacts',` + physical("tenant_members", "m", "m.user_id=u.id") + `,
- 'TenantScopes',` + physical("api_key_tenant_scopes", "s", "s.api_key_id=a.id") + `,
- 'KBScopes',` + physical("api_key_kb_scopes", "s", "s.api_key_id=a.id") + `,
- 'Sources',` + physical("data_sources", "d", "d.knowledge_base_id=b.id") + `)
+ 'MemberFacts',ARRAY(SELECT jsonb_build_object('ID',m.id,'TenantID',m.tenant_id,'Role',m.role,'Status',m.status,'Deleted',m.deleted_at IS NOT NULL) FROM tenant_members m WHERE m.user_id=u.id ORDER BY m.id),
+ 'TenantScopes',ARRAY(SELECT jsonb_build_object('ID',s.id,'TenantID',s.tenant_id,'Mode',s.kb_scope_mode) FROM api_key_tenant_scopes s WHERE s.api_key_id=a.id ORDER BY s.id),
+ 'KBScopes',ARRAY(SELECT jsonb_build_object('ID',s.id,'TenantID',s.tenant_id,'TenantScopeID',s.api_key_tenant_scope_id,'KBID',s.knowledge_base_id,'SourceType',s.source_type,'ShareID',s.kb_share_id) FROM api_key_kb_scopes s WHERE s.api_key_id=a.id ORDER BY s.id),
+ 'Sources',ARRAY(SELECT jsonb_build_object('ID',d.id,'State',d.legacy_access_state,'Connector',d.type,'Owner',d.owner_user_id,'Deleted',d.deleted_at IS NOT NULL,'Created',extract(epoch from d.created_at)::text) FROM data_sources d WHERE d.knowledge_base_id=b.id ORDER BY d.id))
  FROM knowledge_bases b JOIN tenants t ON t.id=b.tenant_id AND t.deleted_at IS NULL
  JOIN users u ON u.id=? AND u.deleted_at IS NULL JOIN tenant_api_keys a ON a.id=?
  LEFT JOIN tenant_portal_configs pc ON pc.tenant_id=b.tenant_id
  LEFT JOIN enterprise_space_policies sp ON sp.tenant_id=b.tenant_id
  LEFT JOIN kb_publication_policies bp ON bp.knowledge_base_id=b.id
- WHERE b.id=? AND b.tenant_id=? AND b.deleted_at IS NULL`
+ WHERE b.id=? AND b.tenant_id=? AND b.deleted_at IS NULL AND a.key_hash IS NOT NULL AND a.key_hash<>''`
 	var data []byte
 	if err := tx.Raw(query, req.CallerTenantID, req.UserID, req.KeyID, req.KBID, req.TenantID).Row().Scan(&data); err != nil {
 		return nil, err

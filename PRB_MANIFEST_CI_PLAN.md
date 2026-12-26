@@ -1,6 +1,12 @@
 # PR-B 隔离 Linux / PG17 验证接线方案（未授权执行）
 
-## Increment 4：本地已实现的接线草稿
+## 当前接线与复审范围
+
+原生组仅使用已批准的官方 PG17 摘要。检索组在原生容器清理后单独启动已批准的 Linux amd64 ParadeDB 子清单。两个完整引用见 `scripts/ci/prb_manifest_pull_pg.sh`，禁止浮动标签或镜像站回退。仅原生引用作为 `pg_image_digest` 输入。两组都必须通过，包括版本、halfvec、BM25、中文分词、preTopK 和完整 HTTP 证据。
+
+checkout 深度 2，先验证父对象可读。仅 guard 容器只读挂载当前 workflow，保留 .dockerignore。测试容器经 host 网络访问本作业 loopback 端口，短期 DSN 仅注入该容器进程环境。构建失败仅发布状态，无原始构建日志。新增双连接授权变更、取消释放、混合资产读取和回环 HTTP 验证，本地没有运行 Linux 或 PG。
+
+## Increment 4 历史草稿（以当前接线为准）
 
 以下是932658db6之后的新审阅差异，未改写该固定独审对象，准确commit见 `PRB_MANIFEST_INCREMENT4.md`。新增 `.github/workflows/prb-manifest-isolated.yml` 只有 `workflow_dispatch`，没有push/PR触发；本地尚未执行workflow、构建Linux镜像或启动PG容器。
 
@@ -19,7 +25,7 @@
 - GitHub-hosted Linux amd64，`permissions: contents: read`；checkout 输入必须是经批准的 40 位 SHA，`persist-credentials: false`，checkout 后比对 HEAD、tree、parent。禁止用分支名代替 source。
 - 参照仓库 `.github/workflows/feishu-worker-source-native.yml` 的 test-only stage：从准确 SHA 的 `docker/Dockerfile.app.knowhub-release` builder 派生，不改生产 Dockerfile，不构建/导出 runtime，不执行迁移。复用既有 Go/CGO、DuckDB 下载和已校验的 AnyDoc native archive、gojieba 字典依赖合同。记录 recipe 和 native archive 的 SHA256，不替换本机工具链。
 - 测试二进制须在同一受审 source/native builder 构建，`CGO_ENABLED=1`；已有 native 示例使用 `-tags anydoc`，本任务的 SQLite handler/router 还需既有 `sqlite_fts5` 合同。先明确合并 build tags，再冻结命令，禁止因 link failure 改成未测试的替代实现。
-- 本工作树 recipe 实测 SHA256 为 `5f8ec2998cb89ae6d8b6b5f9960fbd9153269ac73c55eb741d8e8edd142cedf4`；已有示例 workflow 中的其它历史 recipe hash 不能直接复制为本 source 的断言。
+- Linux native recipe SHA256 (Git LF blob) `539762700d42e3a2bb3128aabbb3dc4a35a3e87ff9402821fe9cd13fcbd73302`. Windows CRLF checkout bytes must never supply the CI pin.
 - 每 job 超时建议 45 分钟、测试进程 10 分钟，Go `-p 2`、无大规模 fixture；资源预算经 Home 确认。超时/未启动/无匹配测试/任意 skip 不构成 PASS。
 
 ## 临时数据库合同

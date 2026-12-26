@@ -6,10 +6,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
@@ -96,20 +99,36 @@ func runManifestHTTP(t *testing.T, indexed bool) {
 	cfg := &config.Config{Tenant: &config.TenantConfig{EnableRBAC: &on}, PersonalMCP: &config.PersonalMCPConfig{Enabled: true, PolicyReference: "PRB_SYNTHETIC_ONLY"}}
 	g := gin.New()
 	RegisterPersonalMCPRoutes(g, mcpserver.NewPersonalServer(true, s), documentTestTenants{repo: repository.NewTenantRepository(f.DB)}, documentTestUsers{repo: repository.NewUserRepository(f.DB)}, members, service.NewTenantAPIKeyService(keyRepo), cfg)
+	server := httptest.NewServer(g)
+	defer server.Close()
+	client := server.Client()
+	client.Timeout = 30 * time.Second
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	unauthenticated, err := client.Post(server.URL+"/api/v1/mcp/personal", "application/json", bytes.NewBufferString("{}"))
+	require.NoError(t, err)
+	unauthenticated.Body.Close()
+	require.Equal(t, http.StatusUnauthorized, unauthenticated.StatusCode)
 	call := func(tool string, args map[string]any) (int, prbHTTPReply) {
 		raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": args}})
-		r := httptest.NewRequest("POST", "/api/v1/mcp/personal", bytes.NewReader(raw))
+		r, err := http.NewRequestWithContext(t.Context(), "POST", server.URL+"/api/v1/mcp/personal", bytes.NewReader(raw))
+		if err != nil {
+			return 0, prbHTTPReply{}
+		}
 		r.Header.Set("Authorization", "Bearer "+f.Token)
 		r.Header.Set("X-Tenant-ID", "1")
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Accept", "application/json")
-		w := httptest.NewRecorder()
-		g.ServeHTTP(w, r)
-		var reply prbHTTPReply
-		if err := json.Unmarshal(w.Body.Bytes(), &reply); err != nil {
-			return w.Code, prbHTTPReply{Error: json.RawMessage(`"invalid RPC JSON"`)}
+		resp, err := client.Do(r)
+		if err != nil {
+			return 0, prbHTTPReply{}
 		}
-		return w.Code, reply
+		defer resp.Body.Close()
+		data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		var reply prbHTTPReply
+		if err != nil || json.Unmarshal(data, &reply) != nil {
+			return resp.StatusCode, prbHTTPReply{Error: json.RawMessage(`"invalid RPC JSON"`)}
+		}
+		return resp.StatusCode, reply
 	}
 	check := func(tool string, args map[string]any, denied bool) prbHTTPReply {
 		t.Helper()
@@ -179,6 +198,48 @@ func runManifestHTTP(t *testing.T, indexed bool) {
 	check("list_documents", map[string]any{"knowledge_base_id": "bulk"}, true)
 	check("list_documents", map[string]any{"knowledge_base_id": "small"}, false)
 	manifest.Enabled = true
+	if !indexed {
+		t.Run("asset_reads", func(t *testing.T) {
+			ctx := f.Context()
+			loader := service.NewAssetResourceAccessLoader(f.DB, keyRepo, nil, nil, service.NewDocumentReadPolicy(false, nil), s)
+			auth := access.NewResourceAuthorizer(loader)
+			ref := access.ResourceRef{TenantID: 99, KBID: "bulk", KnowledgeID: doc}
+			refs := []access.ResourceRef{ref, {TenantID: 99, KBID: "small", KnowledgeID: fixture.Doc("small", 1)}}
+			for _, op := range []types.ResourceOperation{types.ResourceRead, types.ResourceRetrieve} {
+				grant, err := auth.AuthorizeBatch(ctx, op, refs)
+				require.NoError(t, err)
+				require.NoError(t, grant.Require(ctx, op, refs))
+			}
+			for _, op := range []types.ResourceOperation{types.ResourceDownload, types.ResourceEdit, types.ResourceTrash} {
+				_, err := auth.AuthorizeBatch(ctx, op, refs[:1])
+				require.Error(t, err)
+			}
+			for _, invalid := range []access.ResourceRef{
+				{TenantID: 1, KBID: "bulk", KnowledgeID: doc},
+				{TenantID: 99, KBID: "bulk", KnowledgeID: fixture.Doc("hidden", 1)},
+				{TenantID: 99, KBID: "hidden", KnowledgeID: fixture.Doc("hidden", 1)},
+			} {
+				_, err := auth.AuthorizeBatch(ctx, types.ResourceRead, []access.ResourceRef{refs[1], invalid})
+				require.Error(t, err)
+			}
+			grant, err := auth.AuthorizeBatch(ctx, types.ResourceRead, refs[:1])
+			require.NoError(t, err)
+			f.Exec(t, "UPDATE tenant_api_keys SET last_used_at=now(),updated_at=now() WHERE id=1")
+			require.NoError(t, grant.Require(ctx, types.ResourceRead, refs[:1]))
+			restricted := service.NewAssetResourceAccessLoader(f.DB, keyRepo, nil, nil, service.NewDocumentReadPolicy(true, nil), s)
+			_, err = access.NewResourceAuthorizer(restricted).AuthorizeBatch(ctx, types.ResourceRead, refs[:1])
+			require.ErrorIs(t, err, access.ErrForbidden)
+			f.Exec(t, "INSERT INTO knowledge_asset_lifecycles(tenant_id,knowledge_id,state) VALUES(99,?,'archived')", doc)
+			require.Error(t, grant.Require(ctx, types.ResourceRead, refs[:1]))
+			f.Exec(t, "DELETE FROM knowledge_asset_lifecycles")
+			f.Exec(t, "INSERT INTO knowledge_access_policies(knowledge_id,policy) VALUES(?,'deny')", doc)
+			require.Error(t, grant.Require(ctx, types.ResourceRead, refs[:1]))
+			f.Exec(t, "DELETE FROM knowledge_access_policies")
+			f.Exec(t, "INSERT INTO data_sources(id,tenant_id,knowledge_base_id,legacy_access_state) VALUES('revoked-source',99,'bulk','revoked')")
+			require.Error(t, grant.Require(ctx, types.ResourceRead, refs[:1]))
+			f.Exec(t, "DELETE FROM data_sources")
+		})
+	}
 	content.after.Store(true)
 	reply := check("read_document", map[string]any{"knowledge_id": doc}, true)
 	for _, part := range reply.Result.Content {

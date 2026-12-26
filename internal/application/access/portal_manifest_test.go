@@ -110,6 +110,35 @@ func TestPortalManifestAdmissionGates(t *testing.T) {
 	require.Zero(t, s.loads)
 }
 
+func TestPortalManifestAssetReads(t *testing.T) {
+	ctx, r, s := manifestFixture(t)
+	g, err := r.Authorize(ctx, 99, "kb")
+	require.NoError(t, err)
+	ref := ResourceRef{TenantID: 99, KBID: "kb", KnowledgeID: "doc"}
+	for _, op := range []types.ResourceOperation{types.ResourceRead, types.ResourceRetrieve} {
+		fence, err := g.CheckAssetReads(ctx, op, []ResourceRef{ref})
+		require.NoError(t, err)
+		require.Equal(t, s.m.Digest, fence)
+	}
+	require.Equal(t, 2, s.checks)
+	for _, op := range []types.ResourceOperation{types.ResourceDownload, types.ResourceEdit, types.ResourceTrash, types.ResourceRestore, types.ResourceMove} {
+		_, err := g.CheckAssetReads(ctx, op, []ResourceRef{ref})
+		require.ErrorIs(t, err, ErrForbidden)
+	}
+	for _, refs := range [][]ResourceRef{nil, {ref, ref}, {{TenantID: 98, KBID: "kb", KnowledgeID: "doc"}}, {{TenantID: 99, KBID: "foreign", KnowledgeID: "doc"}}, {{TenantID: 99, KBID: "kb"}}} {
+		_, err := g.CheckAssetReads(ctx, types.ResourceRead, refs)
+		require.ErrorIs(t, err, ErrForbidden)
+	}
+	require.Equal(t, 2, s.checks)
+	s.matched = []string{"doc"}
+	_, err = g.CheckAssetReads(ctx, types.ResourceRead, []ResourceRef{ref, {TenantID: 99, KBID: "kb", KnowledgeID: "hidden"}})
+	require.ErrorIs(t, err, ErrForbidden)
+	s.m.Digest = strings.Repeat("b", 64)
+	fence, err := g.CheckAssetReads(ctx, types.ResourceRead, []ResourceRef{ref})
+	require.ErrorIs(t, err, ErrForbidden)
+	require.Empty(t, fence)
+}
+
 func TestPortalManifestFiniteIDsAndLiveMatches(t *testing.T) {
 	ctx, r, s := manifestFixture(t)
 	g, err := r.Authorize(ctx, 99, "kb")

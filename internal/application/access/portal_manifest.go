@@ -171,6 +171,33 @@ func (g *PortalManifestGrant) MatchesDocument(ctx context.Context, id string) (b
 	return true, nil
 }
 
+// CheckAssetReads returns a fence for ResourceGrant.Require only after checking
+// the exact persisted tuples. No download or mutation can use this path.
+func (g *PortalManifestGrant) CheckAssetReads(ctx context.Context, op types.ResourceOperation, refs []ResourceRef) (string, error) {
+	if ctx == nil || g == nil || (op != types.ResourceRead && op != types.ResourceRetrieve) || len(refs) == 0 || len(refs) > MaxResourceAuthorizationBatch {
+		return "", ErrForbidden
+	}
+	ids := make([]string, 0, len(refs))
+	seen := make(map[string]bool, len(refs))
+	for _, ref := range refs {
+		if ref.TenantID != g.request.TenantID || ref.KBID != g.request.KBID || ref.Destination != (ResourceDestination{}) || seen[ref.KnowledgeID] {
+			return "", ErrForbidden
+		}
+		seen[ref.KnowledgeID] = true
+		ids = append(ids, ref.KnowledgeID)
+	}
+	ctx = WithoutPortalSnapshotReads(ctx)
+	if err := g.MatchesDocuments(ctx, ids); err != nil {
+		return "", err
+	}
+	if op == types.ResourceRetrieve {
+		if err := g.reader.Base.CheckDocumentReadBase(ctx, g.request.TenantID, g.request.KBID, types.DocumentSearch, true); err != nil {
+			return "", err
+		}
+	}
+	return g.manifest.Digest, nil
+}
+
 func (g *PortalManifestGrant) MatchesDocuments(ctx context.Context, ids []string) error {
 	// Bound raw input too, so duplicates cannot evade the resource guard.
 	if ctx == nil || len(ids) == 0 || len(ids) > MaxDocumentAllowSet {
