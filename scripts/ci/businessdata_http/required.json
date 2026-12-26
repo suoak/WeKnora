@@ -1,0 +1,41 @@
+{
+  "admin-http-pg": {
+    "github.com/Tencent/WeKnora/internal/router": [
+      "TestPGAdminAccessHTTPLifecycle",
+      "TestPGAdminAccessHTTPDenials",
+      "TestPGAdminAccessHTTPRevokedOwner",
+      "TestPGAdminAccessHTTPFreshTransactionRole",
+      "TestPGAdminAccessHTTPAuditRollback",
+      "TestPGAdminAccessHTTPConcurrentCAS"
+    ]
+  },
+  "admin-http-unit": {
+    "github.com/Tencent/WeKnora/internal/handler": [
+      "TestBusinessDataAccessHTTPTrustedActorAndTuple",
+      "TestBusinessDataAccessHTTPRefusesUntrustedPrincipals",
+      "TestBusinessDataAccessHTTPStrictRequests",
+      "TestBusinessDataAccessHTTPFixedErrorsAndDisabled"
+    ],
+    "github.com/Tencent/WeKnora/internal/router": [
+      "TestBusinessDataAccessRoutesPlatformGuardAndAPIKeys",
+      "TestBusinessDataAccessRoutesCookieAndDisabled",
+      "TestBusinessDataAccessRoutesVerifiedJWTAndCookieBoundary"
+    ],
+    "github.com/Tencent/WeKnora/internal/middleware": [
+      "TestBusinessDataAdminPrivacyRealAuthenticationChain",
+      "TestBusinessDataAdminPrivacyPathBoundaryAndIndependentMiddleware",
+      "TestBusinessDataAdminPrivacyOuterRefusalDiagnostics",
+      "TestPersonalMCPLoggerNeverPersistsPayloadEvenOnRefusal",
+      "TestPersonalMCPPanicDoesNotReturnInternalPaths",
+      "TestPersonalIdentityKeyPayloadPrivacy",
+      "TestEvaluationHTTPDiagnosticsExcludePrivateMaterial",
+      "TestSanitizeBody",
+      "TestSanitizeQuery",
+      "TestSanitizeQueryRedactsTerminalTicket",
+      "TestReadRequestBodyKeepsShortBodyIntact",
+      "TestReadRequestBodyStaysInsideItsLogBudget",
+      "TestReadRequestBodyLeavesRouteBodyCapDeciding",
+      "TestReadRequestBodySkipsNonTextBodies"
+    ]
+  }
+}
