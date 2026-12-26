@@ -376,7 +376,7 @@ WHERE source_id=$1 AND table_id=$2 FOR SHARE`, change.Grant.Scope.SourceID,
 				return codeError(CodePermissionDenied)
 			}
 			if !change.Grant.Denied && boundaryFromContext(txCtx) != nil {
-				catalog, err := loadCatalogTx(txCtx, tx, row.SourceID, row.CatalogVersion, row.ConfigVersion, false)
+				catalog, err := loadCatalogTx(txCtx, tx, row.SourceID, row.CatalogVersion, row.ConfigVersion, true)
 				if err != nil {
 					return codeError(CodePermissionDenied)
 				}
