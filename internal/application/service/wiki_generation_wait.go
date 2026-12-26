@@ -25,7 +25,7 @@ func (s *wikiIngestService) coalesceWikiGenerationWait(
 		if coalesced {
 			phaseDone(nil)
 		} else {
-			phaseDone(wikiDiagnosticNotCoalesced)
+			phaseDone(errWikiDiagnosticNotCoalesced)
 		}
 	}()
 	if ctx.Err() != nil || s.redisClient == nil || s.task == nil ||

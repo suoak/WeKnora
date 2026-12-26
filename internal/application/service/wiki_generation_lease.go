@@ -21,7 +21,9 @@ func (s *wikiIngestService) withGenerationLease(
 		return err
 	}
 	taskID, _ := asynq.GetTaskID(ctx)
-	ctx = withWikiPhaseDiagnostics(ctx, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID, task.Type(), taskID)
+	ctx = withWikiPhaseDiagnostics(
+		ctx, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID, task.Type(), taskID,
+	)
 	executionDone := wikiBeginPhase(ctx, "execution", "")
 	defer func() { executionDone(retErr) }()
 	admissionDone := wikiBeginPhase(ctx, "generation_admission", "")
@@ -70,7 +72,7 @@ func (s *wikiIngestService) withGenerationLease(
 	}
 	err = withWorkerWikiGenerationLease(ctx, s.redisClient, payload.KnowledgeBaseID, run)
 	if errors.Is(err, ErrWikiIngestConcurrent) {
-		waitDone(wikiDiagnosticBusy)
+		waitDone(errWikiDiagnosticBusy)
 	} else {
 		waitDone(err)
 	}

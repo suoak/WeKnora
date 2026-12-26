@@ -12,8 +12,12 @@ import (
 	"time"
 )
 
-const phaseTestKB = "913b0c7f-de48-4e8c-a198-5276c21d79e5"
-const phaseTestSource = "a3b7dc2a-e970-5267-9602-ed8633005c69"
+const (
+	phaseTestKB     = "913b0c7f-de48-4e8c-a198-5276c21d79e5"
+	phaseTestSource = "a3b7dc2a-e970-5267-9602-ed8633005c69"
+)
+
+type phaseTestContextKey int
 
 type phaseRecorder struct{ events chan wikiPhaseEvent }
 
@@ -32,11 +36,19 @@ func (r *phaseRecorder) take(t *testing.T, n int) []wikiPhaseEvent {
 	}
 	return out
 }
+
 func phaseTestContext(t *testing.T) (context.Context, *wikiPhaseObservation, *phaseRecorder) {
 	t.Helper()
 	t.Setenv("KNOWHUB_WIKI_PROGRESS_DIAGNOSTICS", "1")
 	t.Setenv("KNOWHUB_WIKI_DIAGNOSTIC_KBS", phaseTestKB)
-	ctx := withWikiPhaseDiagnostics(context.Background(), 10009, phaseTestKB, phaseTestSource, "wiki:finalize", "task")
+	ctx := withWikiPhaseDiagnostics(
+		context.Background(),
+		10009,
+		phaseTestKB,
+		phaseTestSource,
+		"wiki:finalize",
+		"task",
+	)
 	p := ctx.Value(wikiPhaseKey{}).(*wikiPhaseObservation)
 	r := &phaseRecorder{events: make(chan wikiPhaseEvent, 2048)}
 	p.sink = newWikiPhaseSink(2048, func(e wikiPhaseEvent) error { r.events <- e; return nil })
@@ -50,6 +62,7 @@ func phaseTestContext(t *testing.T) (context.Context, *wikiPhaseObservation, *ph
 	})
 	return ctx, p, r
 }
+
 func TestWikiPhaseDiagnosticOffAndParentLifetime(t *testing.T) {
 	t.Setenv("KNOWHUB_WIKI_PROGRESS_DIAGNOSTICS", "")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -74,10 +87,11 @@ func TestWikiPhaseDiagnosticOffAndParentLifetime(t *testing.T) {
 		t.Fatal("missing exact filter enabled logs")
 	}
 }
+
 func TestWikiPhaseDiagnosticRedactionAndTerminal(t *testing.T) {
 	ctx, p, r := phaseTestContext(t)
 	const canary = "SECRET-title-prompt-key-https://private/SQL"
-	ctx = context.WithValue(ctx, "prompt", canary)
+	ctx = context.WithValue(ctx, phaseTestContextKey(0), canary)
 	ctx = withWikiDiagnosticPage(ctx, canary)
 	done := wikiBeginPhase(ctx, "source_proof", "")
 	start := r.take(t, 1)[0]
@@ -99,15 +113,16 @@ func TestWikiPhaseDiagnosticRedactionAndTerminal(t *testing.T) {
 	if p.reserved.Load() != before {
 		t.Fatal("unbounded phase label")
 	}
-	wikiBeginPhase(ctx, "generation_lease_wait", "")(wikiDiagnosticBusy)
+	wikiBeginPhase(ctx, "generation_lease_wait", "")(errWikiDiagnosticBusy)
 	if r.take(t, 2)[1].Reason != "busy" {
 		t.Fatal("busy cause lost")
 	}
-	wikiBeginPhase(ctx, "generation_read", "")(wikiDiagnosticNotFound)
+	wikiBeginPhase(ctx, "generation_read", "")(errWikiDiagnosticNotFound)
 	if r.take(t, 2)[1].Reason != "not_found" {
 		t.Fatal("expected absence mislabeled as failure")
 	}
 }
+
 func TestWikiPhaseDiagnosticConcurrentCap(t *testing.T) {
 	ctx, _, r := phaseTestContext(t)
 	var wg sync.WaitGroup
@@ -142,6 +157,7 @@ func TestWikiPhaseDiagnosticConcurrentCap(t *testing.T) {
 		}
 	}
 }
+
 func TestWikiPhaseDiagnosticBlockedSinkCancelAndRealTime(t *testing.T) {
 	ctx, p, _ := phaseTestContext(t)
 	ctx, cancel := context.WithCancel(ctx)
@@ -210,20 +226,27 @@ func TestWikiPhaseDiagnosticBlockedSinkCancelAndRealTime(t *testing.T) {
 			t.Fatal("queued evidence missing")
 		}
 	}
-	if end.Started == nil || end.Reason != "canceled" || !end.At.Before(released.Add(-20*time.Millisecond)) || end.SinkDroppedTotal == 0 || end.ExecutionDroppedTotal == 0 {
+	if end.Started == nil || end.Reason != "canceled" ||
+		!end.At.Before(released.Add(-20*time.Millisecond)) ||
+		end.SinkDroppedTotal == 0 ||
+		end.ExecutionDroppedTotal == 0 {
 		t.Fatal("blocked sink polluted call timing or lost drop/cancel evidence")
 	}
 	if end.ElapsedMS != end.At.Sub(*end.Started).Milliseconds() {
 		t.Fatal("duration uses publication or flush clock")
 	}
 }
+
 func TestWikiPhaseDiagnosticPostAdmissionBaseline(t *testing.T) {
 	ctx, p, r := phaseTestContext(t)
 	var tick atomic.Int64
 	p.now = func() time.Time { return time.Unix(tick.Add(1)*10, 0) }
 	wikiBeginPhase(ctx, "generation_read", "")(nil)
 	events := r.take(t, 2)
-	if events[0].Entered.Unix() != 10 || events[0].Started != nil || events[1].Started.Unix() != 20 || events[1].At.Unix() != 30 || events[1].ElapsedMS != 10000 {
+	if events[0].Entered.Unix() != 10 || events[0].Started != nil ||
+		events[1].Started.Unix() != 20 ||
+		events[1].At.Unix() != 30 ||
+		events[1].ElapsedMS != 10000 {
 		t.Fatal("start preparation was charged to measured call")
 	}
 }
@@ -237,6 +260,7 @@ func BenchmarkWikiPhaseDiagnosticTaskOff(b *testing.B) {
 		withWikiPhaseDiagnostics(ctx, 10009, phaseTestKB, "", "wiki:ingest", "task")
 	}
 }
+
 func BenchmarkWikiPhaseDiagnosticBoundaryOff(b *testing.B) {
 	ctx := context.Background()
 	b.ReportAllocs()
@@ -244,22 +268,25 @@ func BenchmarkWikiPhaseDiagnosticBoundaryOff(b *testing.B) {
 		wikiBeginPhase(ctx, "generation_read", "")(nil)
 	}
 }
+
 func phaseBenchmarkDeferred(ctx context.Context) (retErr error) {
 	done := wikiBeginPhase(ctx, "generation_read", "")
 	defer func() { done(retErr) }()
 	return nil
 }
+
 func BenchmarkWikiPhaseDiagnosticBoundaryOffDeepDefer(b *testing.B) {
 	ctx := context.Background()
 	for i := 0; i < 12; i++ {
-		ctx = context.WithValue(ctx, i, i)
+		ctx = context.WithValue(ctx, phaseTestContextKey(i), i)
 	}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		phaseBenchmarkDeferred(ctx)
+		_ = phaseBenchmarkDeferred(ctx)
 	}
 }
+
 func BenchmarkWikiPhaseDiagnosticOnProducer(b *testing.B) {
 	sink := newWikiPhaseSink(wikiPhaseQueueCap, func(e wikiPhaseEvent) error {
 		buf, err := json.Marshal(e)
@@ -270,7 +297,14 @@ func BenchmarkWikiPhaseDiagnosticOnProducer(b *testing.B) {
 		return err
 	})
 	defer func() { close(sink.stop); <-sink.stopped }()
-	p := &wikiPhaseObservation{sink: sink, now: time.Now, execution: "benchmark", tenant: 10009, kb: phaseTestKB, sourceSHA: "unknown"}
+	p := &wikiPhaseObservation{
+		sink:      sink,
+		now:       time.Now,
+		execution: "benchmark",
+		tenant:    10009,
+		kb:        phaseTestKB,
+		sourceSHA: "unknown",
+	}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -280,8 +314,16 @@ func BenchmarkWikiPhaseDiagnosticOnProducer(b *testing.B) {
 	b.StopTimer()
 	b.ReportMetric(float64(sink.dropped.Load())/float64(2*b.N), "drops/event")
 }
+
 func BenchmarkWikiPhaseDiagnosticOnEncode(b *testing.B) {
-	e := wikiPhaseEvent{Schema: wikiPhaseSchemaVersion, Execution: "benchmark", Tenant: 10009, KB: phaseTestKB, Phase: "generation_read", Reason: "returned"}
+	e := wikiPhaseEvent{
+		Schema:    wikiPhaseSchemaVersion,
+		Execution: "benchmark",
+		Tenant:    10009,
+		KB:        phaseTestKB,
+		Phase:     "generation_read",
+		Reason:    "returned",
+	}
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
 		buf, _ := json.Marshal(e)
@@ -300,7 +342,14 @@ func TestWikiPhaseDiagnosticWriterFailureIsCounted(t *testing.T) {
 		return nil
 	})
 	defer func() { close(sink.stop); <-sink.stopped }()
-	p := &wikiPhaseObservation{sink: sink, now: time.Now, execution: "test", tenant: 10009, kb: phaseTestKB, sourceSHA: "unknown"}
+	p := &wikiPhaseObservation{
+		sink:      sink,
+		now:       time.Now,
+		execution: "test",
+		tenant:    10009,
+		kb:        phaseTestKB,
+		sourceSHA: "unknown",
+	}
 	ctx := context.WithValue(context.Background(), wikiPhaseKey{}, p)
 	wikiBeginPhase(ctx, "model_request", "")(nil)
 	select {
@@ -330,10 +379,18 @@ func TestWikiPhaseDiagnosticConcurrentEndIsNonblocking(t *testing.T) {
 		t.Fatal("test barrier not admitted")
 	}
 	events := r.take(t, 3)
-	if events[0].Event != "start" || events[1].Event != "end" || events[2].Event != "test_barrier" || p.reserved.Load() != 2 || events[1].Reason != "canceled" {
+	if events[0].Event != "start" || events[1].Event != "end" ||
+		events[2].Event != "test_barrier" ||
+		p.reserved.Load() != 2 ||
+		events[1].Reason != "canceled" {
 		t.Fatal("concurrent end duplicated or stalled")
 	}
-	if wikiPhaseTimingScope("commit_proof_cas") != "inclusive_service_call_not_commit_attestation" || wikiPhaseTimingScope("finalize_settle") != "inclusive_boundary_may_include_deferred_cleanup" {
+	if wikiPhaseTimingScope(
+		"commit_proof_cas",
+	) != "inclusive_service_call_not_commit_attestation" ||
+		wikiPhaseTimingScope(
+			"finalize_settle",
+		) != "inclusive_boundary_may_include_deferred_cleanup" {
 		t.Fatal("inclusive timing scope became a commit/cleanup attestation")
 	}
 }

@@ -19,15 +19,21 @@ import (
 // Diagnostic events are not durable state or publication/settlement evidence.
 // Default off; an explicit exact KB allowlist is also mandatory. No context
 // fields, error strings or payloads are formatted, even on private contexts.
-const wikiPhaseEventCap = 1024
-const wikiPhaseSchemaVersion = 2
+const (
+	wikiPhaseEventCap      = 1024
+	wikiPhaseSchemaVersion = 2
+)
 
-var wikiDiagnosticBusy = errors.New("diagnostic_busy")
-var wikiDiagnosticNotCoalesced = errors.New("diagnostic_not_coalesced")
-var wikiDiagnosticNotFound = errors.New("diagnostic_not_found")
+var (
+	errWikiDiagnosticBusy         = errors.New("diagnostic_busy")
+	errWikiDiagnosticNotCoalesced = errors.New("diagnostic_not_coalesced")
+	errWikiDiagnosticNotFound     = errors.New("diagnostic_not_found")
+)
 
-type wikiPhaseKey struct{}
-type wikiPhasePageKey struct{}
+type (
+	wikiPhaseKey     struct{}
+	wikiPhasePageKey struct{}
+)
 
 func withWikiDiagnosticPage(ctx context.Context, page string) context.Context {
 	if ctx.Value(wikiPhaseKey{}) == nil {
@@ -49,7 +55,11 @@ type wikiPhaseSink struct {
 }
 
 func newWikiPhaseSink(capacity int, write func(wikiPhaseEvent) error) *wikiPhaseSink {
-	s := &wikiPhaseSink{queue: make(chan wikiPhaseEvent, capacity), stop: make(chan struct{}), stopped: make(chan struct{})}
+	s := &wikiPhaseSink{
+		queue:   make(chan wikiPhaseEvent, capacity),
+		stop:    make(chan struct{}),
+		stopped: make(chan struct{}),
+	}
 	go func() {
 		defer close(s.stopped)
 		for {
@@ -152,7 +162,11 @@ func wikiDiagnosticHash(s string) string {
 	return hex.EncodeToString(h[:])
 }
 
-func withWikiPhaseDiagnostics(ctx context.Context, tenant uint64, kb, source, taskType, taskID string) context.Context {
+func withWikiPhaseDiagnostics(
+	ctx context.Context,
+	tenant uint64,
+	kb, source, taskType, taskID string,
+) context.Context {
 	if os.Getenv("KNOWHUB_WIKI_PROGRESS_DIAGNOSTICS") != "1" || tenant == 0 {
 		return ctx
 	}
@@ -180,7 +194,17 @@ func withWikiPhaseDiagnostics(ctx context.Context, tenant uint64, kb, source, ta
 	default:
 		taskType = "unknown"
 	}
-	p := &wikiPhaseObservation{execution: uuid.NewString(), tenant: tenant, kb: kb, source: source, taskHash: wikiDiagnosticHash(taskID), taskType: taskType, sourceSHA: "unknown", sink: defaultWikiPhaseSink(), now: time.Now}
+	p := &wikiPhaseObservation{
+		execution: uuid.NewString(),
+		tenant:    tenant,
+		kb:        kb,
+		source:    source,
+		taskHash:  wikiDiagnosticHash(taskID),
+		taskType:  taskType,
+		sourceSHA: "unknown",
+		sink:      defaultWikiPhaseSink(),
+		now:       time.Now,
+	}
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, v := range info.Settings {
 			if v.Key == "vcs.revision" && len(v.Value) == 40 {
@@ -197,7 +221,40 @@ func withWikiPhaseDiagnostics(ctx context.Context, tenant uint64, kb, source, ta
 
 func wikiPhaseAllowed(phase string) bool {
 	switch phase {
-	case "execution", "generation_admission", "generation_source_fence", "generation_lease_wait", "generation_lease_held", "generation_wait_successor", "claim_recovery", "prepare", "map", "taxonomy", "reduce", "postprocess", "settle", "followup", "source_proof", "generation_read", "slug_lock_wait", "page_reduce", "page_generation", "derived_refresh", "publish_drafts", "model_request", "commit_proof_cas", "finalize_prepare", "finalize_rows", "finalize_block", "finalize_source_proof", "finalize_index", "finalize_backlink_preflight", "finalize_clean_links", "finalize_cross_links", "finalize_backlink_commit", "finalize_prune", "finalize_settle":
+	case "execution",
+		"generation_admission",
+		"generation_source_fence",
+		"generation_lease_wait",
+		"generation_lease_held",
+		"generation_wait_successor",
+		"claim_recovery",
+		"prepare",
+		"map",
+		"taxonomy",
+		"reduce",
+		"postprocess",
+		"settle",
+		"followup",
+		"source_proof",
+		"generation_read",
+		"slug_lock_wait",
+		"page_reduce",
+		"page_generation",
+		"derived_refresh",
+		"publish_drafts",
+		"model_request",
+		"commit_proof_cas",
+		"finalize_prepare",
+		"finalize_rows",
+		"finalize_block",
+		"finalize_source_proof",
+		"finalize_index",
+		"finalize_backlink_preflight",
+		"finalize_clean_links",
+		"finalize_cross_links",
+		"finalize_backlink_commit",
+		"finalize_prune",
+		"finalize_settle":
 		return true
 	}
 	return false
@@ -207,7 +264,28 @@ func wikiPhaseTimingScope(phase string) string {
 	switch phase {
 	case "commit_proof_cas", "publish_drafts":
 		return "inclusive_service_call_not_commit_attestation"
-	case "execution", "generation_lease_held", "page_reduce", "derived_refresh", "prepare", "map", "taxonomy", "reduce", "postprocess", "settle", "followup", "finalize_prepare", "finalize_rows", "finalize_block", "finalize_source_proof", "finalize_index", "finalize_backlink_preflight", "finalize_clean_links", "finalize_cross_links", "finalize_backlink_commit", "finalize_prune", "finalize_settle":
+	case "execution",
+		"generation_lease_held",
+		"page_reduce",
+		"derived_refresh",
+		"prepare",
+		"map",
+		"taxonomy",
+		"reduce",
+		"postprocess",
+		"settle",
+		"followup",
+		"finalize_prepare",
+		"finalize_rows",
+		"finalize_block",
+		"finalize_source_proof",
+		"finalize_index",
+		"finalize_backlink_preflight",
+		"finalize_clean_links",
+		"finalize_cross_links",
+		"finalize_backlink_commit",
+		"finalize_prune",
+		"finalize_settle":
 		return "inclusive_boundary_may_include_deferred_cleanup"
 	default:
 		return "call_boundary"
@@ -238,7 +316,24 @@ func wikiBeginObservedPhase(p *wikiPhaseObservation, phase, page string) func(er
 	ticket := p.reserved.Add(2)
 	if ticket > wikiPhaseEventCap {
 		if p.limitSent.CompareAndSwap(false, true) {
-			p.emit(wikiPhaseEvent{Schema: wikiPhaseSchemaVersion, SourceSHA: p.sourceSHA, SourceModified: p.sourceModified, Execution: p.execution, Tenant: p.tenant, KB: p.kb, Source: p.source, TaskHash: p.taskHash, TaskType: p.taskType, Phase: "diagnostic_limit", Event: "limit", At: p.now().UTC(), Reason: "truncated", TimingScope: "diagnostic_limit"})
+			p.emit(
+				wikiPhaseEvent{
+					Schema:         wikiPhaseSchemaVersion,
+					SourceSHA:      p.sourceSHA,
+					SourceModified: p.sourceModified,
+					Execution:      p.execution,
+					Tenant:         p.tenant,
+					KB:             p.kb,
+					Source:         p.source,
+					TaskHash:       p.taskHash,
+					TaskType:       p.taskType,
+					Phase:          "diagnostic_limit",
+					Event:          "limit",
+					At:             p.now().UTC(),
+					Reason:         "truncated",
+					TimingScope:    "diagnostic_limit",
+				},
+			)
 		}
 		return wikiNoPhase
 	}
@@ -247,7 +342,25 @@ func wikiBeginObservedPhase(p *wikiPhaseObservation, phase, page string) func(er
 		pageHash = wikiDiagnosticHash(page)
 	}
 	entered := p.now()
-	event := wikiPhaseEvent{Schema: wikiPhaseSchemaVersion, SourceSHA: p.sourceSHA, SourceModified: p.sourceModified, Execution: p.execution, Tenant: p.tenant, KB: p.kb, Source: p.source, TaskHash: p.taskHash, TaskType: p.taskType, Phase: phase, PageHash: pageHash, Span: ticket / 2, Event: "start", Entered: entered.UTC(), At: entered.UTC(), Reason: "pending", TimingScope: wikiPhaseTimingScope(phase)}
+	event := wikiPhaseEvent{
+		Schema:         wikiPhaseSchemaVersion,
+		SourceSHA:      p.sourceSHA,
+		SourceModified: p.sourceModified,
+		Execution:      p.execution,
+		Tenant:         p.tenant,
+		KB:             p.kb,
+		Source:         p.source,
+		TaskHash:       p.taskHash,
+		TaskType:       p.taskType,
+		Phase:          phase,
+		PageHash:       pageHash,
+		Span:           ticket / 2,
+		Event:          "start",
+		Entered:        entered.UTC(),
+		At:             entered.UTC(),
+		Reason:         "pending",
+		TimingScope:    wikiPhaseTimingScope(phase),
+	}
 	p.emit(event)
 	// Exclude start-event preparation/admission. Consumer I/O is entirely async.
 	started := p.now()
@@ -272,13 +385,13 @@ func wikiBeginObservedPhase(p *wikiPhaseObservation, phase, page string) func(er
 		if errors.Is(err, context.DeadlineExceeded) {
 			event.Reason = "timeout"
 		}
-		if errors.Is(err, wikiDiagnosticBusy) {
+		if errors.Is(err, errWikiDiagnosticBusy) {
 			event.Reason = "busy"
 		}
-		if errors.Is(err, wikiDiagnosticNotCoalesced) {
+		if errors.Is(err, errWikiDiagnosticNotCoalesced) {
 			event.Reason = "not_coalesced"
 		}
-		if errors.Is(err, wikiDiagnosticNotFound) {
+		if errors.Is(err, errWikiDiagnosticNotFound) {
 			event.Reason = "not_found"
 		}
 		p.emit(event)

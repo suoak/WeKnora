@@ -17,6 +17,7 @@ func wikiPhaseModel(ctx context.Context, model chat.Chat) chat.Chat {
 	}
 	return &wikiPhaseChat{delegate: model}
 }
+
 func (c *wikiPhaseChat) Chat(
 	ctx context.Context, messages []chat.Message, opts *chat.ChatOptions,
 ) (response *types.ChatResponse, err error) {
@@ -24,6 +25,7 @@ func (c *wikiPhaseChat) Chat(
 	defer func() { done(err) }()
 	return c.delegate.Chat(ctx, messages, opts)
 }
+
 func (c *wikiPhaseChat) ChatStream(
 	ctx context.Context, messages []chat.Message, opts *chat.ChatOptions,
 ) (<-chan types.StreamResponse, error) {

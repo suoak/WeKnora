@@ -1213,7 +1213,7 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 				return nil
 			})
 			if !acquired && lockErr == nil {
-				slugWaitDone(wikiDiagnosticBusy)
+				slugWaitDone(errWikiDiagnosticBusy)
 			} else {
 				slugWaitDone(lockErr)
 			}
@@ -3166,7 +3166,7 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 	readDone := wikiBeginPhase(ctx, "generation_read", slug)
 	page, err := s.wikiService.GetPageBySlug(ctx, kbID, slug)
 	if errors.Is(err, apprepo.ErrWikiPageNotFound) {
-		readDone(wikiDiagnosticNotFound)
+		readDone(errWikiDiagnosticNotFound)
 	} else {
 		readDone(err)
 	}

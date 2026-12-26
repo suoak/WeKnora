@@ -17,12 +17,15 @@ type WikiSourceDiagnosticScope struct {
 	Source string `json:"source_id"`
 }
 
+// Valid requires a positive tenant and canonical UUIDs for both IDs.
 func (s WikiSourceDiagnosticScope) Valid() bool {
 	kb, e1 := uuid.Parse(s.KB)
 	source, e2 := uuid.Parse(s.Source)
-	return s.Tenant > 0 && e1 == nil && e2 == nil && kb.String() == s.KB && source.String() == s.Source
+	return s.Tenant > 0 && e1 == nil && e2 == nil && kb.String() == s.KB &&
+		source.String() == s.Source
 }
 
+// WikiSourceDiagnosticBounds records the fixed limits applied to a diagnostic read.
 type WikiSourceDiagnosticBounds struct {
 	TimeoutMS    int64 `json:"timeout_ms"`
 	StatementMS  int   `json:"statement_timeout_ms"`
@@ -31,6 +34,7 @@ type WikiSourceDiagnosticBounds struct {
 	SpansPerLane int   `json:"span_cap_per_lane"`
 }
 
+// WikiSourceDiagnosticDocument contains only source processing metadata.
 type WikiSourceDiagnosticDocument struct {
 	ParseStatus           string    `json:"parse_status"`
 	SummaryStatus         string    `json:"summary_status"`
@@ -40,6 +44,7 @@ type WikiSourceDiagnosticDocument struct {
 	NonWikiRootPresent    bool      `json:"non_wiki_root_present"`
 }
 
+// WikiSourceDiagnosticOp identifies an original ingest operation without its payload.
 type WikiSourceDiagnosticOp struct {
 	ID         int64      `json:"id"`
 	FailCount  int        `json:"fail_count"`
@@ -48,6 +53,7 @@ type WikiSourceDiagnosticOp struct {
 	ClaimedAt  *time.Time `json:"claimed_at"`
 }
 
+// WikiSourceDiagnosticBlock contains only closed reasons and validated metadata.
 type WikiSourceDiagnosticBlock struct {
 	Reason                string     `json:"reason"`
 	CheckedAt             *time.Time `json:"checked_at"`
@@ -55,6 +61,7 @@ type WikiSourceDiagnosticBlock struct {
 	DependencyFingerprint string     `json:"dependency_fingerprint"`
 }
 
+// WikiSourceDiagnosticSpan projects bounded processing metadata without stored names.
 type WikiSourceDiagnosticSpan struct {
 	ID         int64      `json:"id"`
 	Kind       string     `json:"kind"`
@@ -72,6 +79,7 @@ type WikiSourceDiagnosticRuntime struct {
 	Provenance   string    `json:"provenance"`
 }
 
+// WikiSourceDiagnosticReport is a scoped metadata observation, never a recovery attestation.
 type WikiSourceDiagnosticReport struct {
 	Runtime                 *WikiSourceDiagnosticRuntime  `json:"runtime,omitempty"`
 	SchemaVersion           int                           `json:"schema_version"`
@@ -113,10 +121,29 @@ func diagnoseWikiSourceTx(ctx context.Context, db *sql.DB) (*sql.Tx, error) {
 // DiagnoseWikiSource exposes a deliberately closed projection. It never SELECTs
 // bodies, names, locators, prompts, errors, profiles or complete JSON payloads.
 // Even on error only fixed reason codes escape; partial snapshots are discarded.
-func DiagnoseWikiSource(ctx context.Context, db *sql.DB, scope WikiSourceDiagnosticScope, timeout time.Duration) (out WikiSourceDiagnosticReport) {
-	out = WikiSourceDiagnosticReport{SchemaVersion: 1, SourceSHA: "unknown", Scope: scope, ObservedStart: time.Now().UTC(), ReadOnly: true,
-		QueryBounds: WikiSourceDiagnosticBounds{TimeoutMS: timeout.Milliseconds(), StatementMS: 8000, LockMS: 2000, Ops: 32, SpansPerLane: 128},
-		Status:      "unknown", Truncated: map[string]bool{}, Unknowns: diagnosticBaseUnknowns()}
+func DiagnoseWikiSource(
+	ctx context.Context,
+	db *sql.DB,
+	scope WikiSourceDiagnosticScope,
+	timeout time.Duration,
+) (out WikiSourceDiagnosticReport) {
+	out = WikiSourceDiagnosticReport{
+		SchemaVersion: 1,
+		SourceSHA:     "unknown",
+		Scope:         scope,
+		ObservedStart: time.Now().UTC(),
+		ReadOnly:      true,
+		QueryBounds: WikiSourceDiagnosticBounds{
+			TimeoutMS:    timeout.Milliseconds(),
+			StatementMS:  8000,
+			LockMS:       2000,
+			Ops:          32,
+			SpansPerLane: 128,
+		},
+		Status:    "unknown",
+		Truncated: map[string]bool{},
+		Unknowns:  diagnosticBaseUnknowns(),
+	}
 	defer func() { out.ObservedEnd = time.Now().UTC() }()
 	if !scope.Valid() || timeout <= 0 || timeout > 8*time.Second || db == nil {
 		// Invalid caller strings never reach a report or a SQL/log parameter.
@@ -151,7 +178,13 @@ func DiagnoseWikiSource(ctx context.Context, db *sql.DB, scope WikiSourceDiagnos
 }
 
 func diagnosticBaseUnknowns() []string {
-	return []string{"queue_task_state", "generation_lease_ttl", "source_proof_validity", "committed_page_proof", "finalize_internal_phase"}
+	return []string{
+		"queue_task_state",
+		"generation_lease_ttl",
+		"source_proof_validity",
+		"committed_page_proof",
+		"finalize_internal_phase",
+	}
 }
 
 // Timestamps are bounded text, never SQL casts of untrusted legacy JSON.
@@ -202,7 +235,7 @@ func diagnosticFingerprint(value string) string {
 		return "unknown"
 	}
 	for _, c := range value {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return "unknown"
 		}
 	}
@@ -211,44 +244,84 @@ func diagnosticFingerprint(value string) string {
 
 // predicate is constructed only from the two fixed reader lanes below.
 func wikiDiagnosticSpanQuery(predicate string) string {
-	return `SELECT id,kind,CASE WHEN name IN ('docreader','chunking','embedding','multimodal','postprocess') THEN name WHEN name LIKE 'postprocess.wiki.page[%' THEN 'wiki_page' WHEN name LIKE 'postprocess.wiki%' THEN 'wiki' ELSE 'other' END,status,started_at,finished_at FROM knowledge_processing_spans WHERE knowledge_id=$1 AND attempt=$2 AND ` + predicate + ` ORDER BY id DESC LIMIT 129`
+	return `SELECT id,kind,CASE WHEN name IN ('docreader','chunking','embedding','multimodal','postprocess')
+THEN name WHEN name LIKE 'postprocess.wiki.page[%' THEN 'wiki_page' WHEN name LIKE
+'postprocess.wiki%' THEN 'wiki' ELSE 'other' END,status,started_at,finished_at FROM
+knowledge_processing_spans WHERE knowledge_id=$1 AND attempt=$2 AND ` + predicate + ` ORDER BY id DESC LIMIT 129`
 }
 
-func readWikiSourceDiagnostic(ctx context.Context, tx *sql.Tx, out *WikiSourceDiagnosticReport) error {
+func readWikiSourceDiagnostic(
+	ctx context.Context,
+	tx *sql.Tx,
+	out *WikiSourceDiagnosticReport,
+) error {
 	s := out.Scope
 	d := &WikiSourceDiagnosticDocument{}
-	err := tx.QueryRowContext(ctx, `SELECT k.parse_status, COALESCE(k.summary_status,''), k.pending_subtasks_count, k.updated_at
- FROM knowledges k JOIN knowledge_bases kb ON kb.id=k.knowledge_base_id AND kb.tenant_id=k.tenant_id
- JOIN tenants t ON t.id=kb.tenant_id AND t.status='active' AND t.deleted_at IS NULL
- WHERE k.tenant_id=$1 AND k.knowledge_base_id=$2 AND k.id=$3 AND k.deleted_at IS NULL AND kb.deleted_at IS NULL`, s.Tenant, s.KB, s.Source).
+	err := tx.QueryRowContext(ctx, `SELECT k.parse_status, COALESCE(k.summary_status,''),
+k.pending_subtasks_count, k.updated_at FROM
+knowledges k JOIN knowledge_bases kb ON kb.id=k.knowledge_base_id AND kb.tenant_id=k.tenant_id JOIN
+tenants t ON t.id=kb.tenant_id AND t.status='active' AND t.deleted_at IS NULL WHERE k.tenant_id=$1
+AND k.knowledge_base_id=$2 AND k.id=$3 AND k.deleted_at IS NULL AND kb.deleted_at IS NULL`, s.Tenant, s.KB, s.Source).
 		Scan(&d.ParseStatus, &d.SummaryStatus, &d.Pending, &d.UpdatedAt)
 	if err != nil {
 		return err
 	}
-	d.ParseStatus = diagnosticEnum(d.ParseStatus, "pending", "processing", "finalizing", "completed", "failed", "cancelled", "deleting")
-	d.SummaryStatus = diagnosticEnum(d.SummaryStatus, "pending", "processing", "completed", "failed", "none", "")
-	if err = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(attempt),0) FROM knowledge_processing_spans WHERE knowledge_id=$1`, s.Source).Scan(&d.LatestObservedAttempt); err != nil {
+	d.ParseStatus = diagnosticEnum(
+		d.ParseStatus,
+		"pending",
+		"processing",
+		"finalizing",
+		"completed",
+		"failed",
+		"cancelled",
+		"deleting",
+	)
+	d.SummaryStatus = diagnosticEnum(
+		d.SummaryStatus,
+		"pending",
+		"processing",
+		"completed",
+		"failed",
+		"none",
+		"",
+	)
+	if err = tx.QueryRowContext(ctx,
+		`SELECT COALESCE(MAX(attempt),0) FROM knowledge_processing_spans WHERE knowledge_id=$1`,
+		s.Source,
+	).Scan(&d.LatestObservedAttempt); err != nil {
 		return err
 	}
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM knowledge_processing_spans WHERE knowledge_id=$1 AND attempt=$2 AND kind='root' AND name NOT LIKE 'postprocess.wiki%' LIMIT 1)`, s.Source, d.LatestObservedAttempt).Scan(&d.NonWikiRootPresent); err != nil {
+	if err = tx.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM knowledge_processing_spans WHERE knowledge_id=$1 AND attempt=$2 AND
+kind='root' AND name NOT LIKE 'postprocess.wiki%' LIMIT 1)`,
+		s.Source, d.LatestObservedAttempt,
+	).Scan(&d.NonWikiRootPresent); err != nil {
 		return err
 	}
 	out.Document = d
-	rows, err := tx.QueryContext(ctx, `SELECT id,fail_count,CASE WHEN jsonb_typeof(payload->'attempt')='number' AND (payload->>'attempt') ~ '^[0-9]{1,9}$' THEN (payload->>'attempt')::integer ELSE NULL END,enqueued_at,claimed_at
- FROM task_pending_ops WHERE tenant_id=$1 AND scope='knowledge_base' AND scope_id=$2 AND task_type='wiki:ingest' AND op='ingest' AND dedup_key=$3 ORDER BY id LIMIT 33`, s.Tenant, s.KB, s.Source)
+	rows, err := tx.QueryContext(
+		ctx,
+		`SELECT id,fail_count,CASE WHEN jsonb_typeof(payload->'attempt')='number' AND (payload->>'attempt') ~
+'^[0-9]{1,9}$' THEN (payload->>'attempt')::integer ELSE NULL END,enqueued_at,claimed_at FROM
+task_pending_ops WHERE tenant_id=$1 AND scope='knowledge_base' AND scope_id=$2 AND
+task_type='wiki:ingest' AND op='ingest' AND dedup_key=$3 ORDER BY id LIMIT 33`,
+		s.Tenant,
+		s.KB,
+		s.Source,
+	)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
 		var op WikiSourceDiagnosticOp
 		if err = rows.Scan(&op.ID, &op.FailCount, &op.Attempt, &op.EnqueuedAt, &op.ClaimedAt); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		out.Ops = append(out.Ops, op)
 	}
 	err = rows.Err()
-	rows.Close()
+	_ = rows.Close()
 	if err != nil {
 		return err
 	}
@@ -258,14 +331,25 @@ func readWikiSourceDiagnostic(ctx context.Context, tx *sql.Tx, out *WikiSourceDi
 	}
 	b := &WikiSourceDiagnosticBlock{}
 	var checkedAt, retryAfter string
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(LEFT(payload->>'reason',80),''),LEFT(COALESCE(payload->>'checked_at',''),64),LEFT(COALESCE(payload->>'retry_after',''),64),COALESCE(LEFT(payload->>'dependency_fingerprint',65),'')
- FROM task_pending_ops WHERE tenant_id=$1 AND scope='wiki_processing_state' AND scope_id=$2 AND task_type='wiki:state' ORDER BY id DESC LIMIT 1`, s.Tenant, s.KB).
+	err = tx.QueryRowContext(ctx, `SELECT
+COALESCE(LEFT(payload->>'reason',80),''),LEFT(COALESCE(payload->>'checked_at',''),64),
+LEFT(COALESCE(payload->>'retry_after',''),64),COALESCE(LEFT(payload->>'dependency_fingerprint',65),'')
+FROM task_pending_ops WHERE tenant_id=$1 AND scope='wiki_processing_state' AND scope_id=$2 AND
+task_type='wiki:state' ORDER BY id DESC LIMIT 1`, s.Tenant, s.KB).
 		Scan(&b.Reason, &checkedAt, &retryAfter, &b.DependencyFingerprint)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	if err == nil {
-		b.Reason = diagnosticEnum(b.Reason, "", "resolved", "source_verification_required", "verified_regeneration_required", "strict_table_review_required", "strict_table_configuration_required")
+		b.Reason = diagnosticEnum(
+			b.Reason,
+			"",
+			"resolved",
+			"source_verification_required",
+			"verified_regeneration_required",
+			"strict_table_review_required",
+			"strict_table_configuration_required",
+		)
 		var valid bool
 		if b.CheckedAt, valid = diagnosticBlockTime(checkedAt); !valid {
 			out.Unknowns = append(out.Unknowns, "block_checked_at_unknown")
@@ -283,7 +367,12 @@ func readWikiSourceDiagnostic(ctx context.Context, tx *sql.Tx, out *WikiSourceDi
 		if lane == "wiki" {
 			predicate = "name LIKE 'postprocess.wiki%'"
 		}
-		rows, err = tx.QueryContext(ctx, wikiDiagnosticSpanQuery(predicate), s.Source, d.LatestObservedAttempt)
+		rows, err = tx.QueryContext(
+			ctx,
+			wikiDiagnosticSpanQuery(predicate),
+			s.Source,
+			d.LatestObservedAttempt,
+		)
 		if err != nil {
 			return err
 		}
@@ -291,16 +380,34 @@ func readWikiSourceDiagnostic(ctx context.Context, tx *sql.Tx, out *WikiSourceDi
 		for rows.Next() {
 			var sp WikiSourceDiagnosticSpan
 			if err = rows.Scan(&sp.ID, &sp.Kind, &sp.Phase, &sp.Status, &sp.StartedAt, &sp.FinishedAt); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return err
 			}
-			sp.Phase = diagnosticEnum(sp.Phase, "docreader", "chunking", "embedding", "multimodal", "postprocess", "wiki_page", "wiki", "other")
+			sp.Phase = diagnosticEnum(
+				sp.Phase,
+				"docreader",
+				"chunking",
+				"embedding",
+				"multimodal",
+				"postprocess",
+				"wiki_page",
+				"wiki",
+				"other",
+			)
 			sp.Kind = diagnosticEnum(sp.Kind, "root", "stage", "subspan", "generation")
-			sp.Status = diagnosticEnum(sp.Status, "pending", "running", "done", "failed", "skipped", "cancelled")
+			sp.Status = diagnosticEnum(
+				sp.Status,
+				"pending",
+				"running",
+				"done",
+				"failed",
+				"skipped",
+				"cancelled",
+			)
 			spans = append(spans, sp)
 		}
 		err = rows.Err()
-		rows.Close()
+		_ = rows.Close()
 		if err != nil {
 			return err
 		}
@@ -316,7 +423,11 @@ func readWikiSourceDiagnostic(ctx context.Context, tx *sql.Tx, out *WikiSourceDi
 	}
 	// A completed page span is observed progress, not proof that a page CAS
 	// committed. Neither claim time nor a running span heartbeat advances it.
-	if err = tx.QueryRowContext(ctx, `SELECT MAX(finished_at) FROM knowledge_processing_spans WHERE knowledge_id=$1 AND attempt=$2 AND name LIKE 'postprocess.wiki.page[%' AND status='done'`, s.Source, d.LatestObservedAttempt).Scan(&out.LastCompletedPageSpanAt); err != nil {
+	if err = tx.QueryRowContext(ctx,
+		`SELECT MAX(finished_at) FROM knowledge_processing_spans WHERE knowledge_id=$1 AND attempt=$2 AND
+name LIKE 'postprocess.wiki.page[%' AND status='done'`,
+		s.Source, d.LatestObservedAttempt,
+	).Scan(&out.LastCompletedPageSpanAt); err != nil {
 		return err
 	}
 	if out.LastCompletedPageSpanAt == nil {

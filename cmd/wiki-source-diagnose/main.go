@@ -31,8 +31,16 @@ func runWithReader(args []string, stdout io.Writer, read diagnosticReader) error
 	kb := fs.String("kb", "", "exact KB UUID")
 	source := fs.String("source", "", "exact source UUID")
 	deadline := fs.Duration("deadline", 8*time.Second, "read timeout, maximum 8s")
-	runtimeSHA := fs.String("observed-app-source", "", "operator-observed full App source SHA, optional")
-	runtimeAt := fs.String("observed-app-at", "", "operator observation timestamp RFC3339, required with App source")
+	runtimeSHA := fs.String(
+		"observed-app-source",
+		"",
+		"operator-observed full App source SHA, optional",
+	)
+	runtimeAt := fs.String(
+		"observed-app-at",
+		"",
+		"operator observation timestamp RFC3339, required with App source",
+	)
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
 		return errors.New("invalid_arguments")
 	}
@@ -44,10 +52,15 @@ func runWithReader(args []string, stdout io.Writer, read diagnosticReader) error
 	if *runtimeSHA != "" || *runtimeAt != "" {
 		decoded, decodeErr := hex.DecodeString(*runtimeSHA)
 		observed, timeErr := time.Parse(time.RFC3339, *runtimeAt)
-		if decodeErr != nil || len(decoded) != 20 || timeErr != nil || observed.After(time.Now().Add(time.Minute)) {
+		if decodeErr != nil || len(decoded) != 20 || timeErr != nil ||
+			observed.After(time.Now().Add(time.Minute)) {
 			return errors.New("invalid_runtime_observation")
 		}
-		runtime = &repository.WikiSourceDiagnosticRuntime{AppSourceSHA: *runtimeSHA, ObservedAt: observed.UTC(), Provenance: "operator_supplied_not_reverified"}
+		runtime = &repository.WikiSourceDiagnosticRuntime{
+			AppSourceSHA: *runtimeSHA,
+			ObservedAt:   observed.UTC(),
+			Provenance:   "operator_supplied_not_reverified",
+		}
 	}
 	dsn := os.Getenv("WIKI_DIAG_POSTGRES_DSN")
 	if dsn == "" {
@@ -79,12 +92,19 @@ func runWithReader(args []string, stdout io.Writer, read diagnosticReader) error
 	return nil
 }
 
-func readDiagnosticDatabase(ctx context.Context, dsn string, scope repository.WikiSourceDiagnosticScope, deadline time.Duration) (repository.WikiSourceDiagnosticReport, error) {
+func readDiagnosticDatabase(
+	ctx context.Context,
+	dsn string,
+	scope repository.WikiSourceDiagnosticScope,
+	deadline time.Duration,
+) (repository.WikiSourceDiagnosticReport, error) {
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
-		return repository.WikiSourceDiagnosticReport{}, errors.New("diagnostic_database_unavailable")
+		return repository.WikiSourceDiagnosticReport{}, errors.New(
+			"diagnostic_database_unavailable",
+		)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	return repository.DiagnoseWikiSource(ctx, db, scope, deadline), nil
