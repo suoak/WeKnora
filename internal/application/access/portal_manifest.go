@@ -1,0 +1,187 @@
+package access
+
+import (
+	"context"
+	"reflect"
+	"strings"
+
+	"github.com/Tencent/WeKnora/internal/types"
+)
+
+// PortalManifestReader is deliberately separate from the old full snapshot
+// reader. Production consumers must not opt in until all tool boundaries use
+// this capability. The zero value, off, legacy and missing stores deny access.
+type PortalManifestReader struct {
+	Enabled, PublishedDefaults bool
+	MaxDocuments               int64
+	Store                      types.PortalPublishedManifestStore
+	Employees                  EnterpriseEmployeeVerifier
+	Base                       DocumentBaseVerifier
+}
+
+// PortalManifestGrant is a request-local immutable KB preflight/fence. It is
+// not a KB/member grant and has no API that manufactures document IDs.
+type PortalManifestGrant struct {
+	reader    *PortalManifestReader
+	request   types.PortalManifestRequest
+	manifest  types.PortalKBManifest
+	principal types.Principal
+	caller    types.Caller
+	scope     types.TenantAPIKeyScope
+	store     types.PortalPublishedManifestStore
+}
+
+func (g *PortalManifestGrant) EvidenceKind() types.PortalEvidenceKind {
+	if g == nil {
+		return ""
+	}
+	return types.PortalEvidencePublishedManifest
+}
+
+// DocumentIDs remains a finite explicit allow-set. Empty never means whole KB.
+func (g *PortalManifestGrant) DocumentIDs() []string { return []string{} }
+
+func (g *PortalManifestGrant) ReadableCount() int64 {
+	if g == nil {
+		return 0
+	}
+	return g.manifest.ReadableDocCount
+}
+
+func (g *PortalManifestGrant) HasReadableDocuments() bool { return g.ReadableCount() > 0 }
+
+func (r *PortalManifestReader) admission(ctx context.Context) (types.Principal, types.Caller, types.TenantAPIKeyScope, error) {
+	p, present := ctx.Value(types.PrincipalContextKey).(types.Principal)
+	c := types.CallerFromContext(ctx)
+	s, scoped := types.TenantAPIKeyScopeFromContext(ctx)
+	if r == nil || !r.Enabled || !r.PublishedDefaults || r.MaxDocuments <= 0 || r.Store == nil || r.Employees == nil || r.Base == nil ||
+		!present || p.Type != types.PrincipalWebUser || p.ID == "" || c.UserID != p.ID ||
+		!scoped || s.KeyID == 0 || s.ScopeType != types.APIKeyScopeUserMCP || s.FullAccess || s.KnowledgeBaseRestricted ||
+		!s.HasCapability(types.APIKeyCapabilityRetrieve) || !s.HasCapability(types.APIKeyCapabilityEnterpriseRetrieve) {
+		return p, c, s, ErrForbidden
+	}
+	// Bind grants to a physical capability instance, never a structural value
+	// or a hash shared by two different repository/driver computations.
+	if v := reflect.ValueOf(r.Store); v.Kind() != reflect.Pointer || v.IsNil() {
+		return p, c, s, ErrForbidden
+	}
+	allowed, err := r.Employees.IsEnterpriseEmployee(ctx, p.ID)
+	if err != nil {
+		return p, c, s, err
+	}
+	if !allowed {
+		return p, c, s, ErrForbidden
+	}
+	return p, c, s, nil
+}
+
+func (r *PortalManifestReader) Authorize(ctx context.Context, tenant uint64, kb string) (*PortalManifestGrant, error) {
+	ctx = WithoutPortalSnapshotReads(ctx)
+	p, c, s, err := r.admission(ctx)
+	if err != nil {
+		return nil, err
+	}
+	req := types.PortalManifestRequest{UserID: p.ID, KeyID: s.KeyID, TenantID: tenant, CallerTenantID: c.TenantID, KBID: kb, MaxDocuments: r.MaxDocuments}
+	if !req.Valid() || strings.TrimSpace(kb) != kb {
+		return nil, ErrForbidden
+	}
+	if err := r.Base.CheckDocumentReadBase(ctx, tenant, kb, types.DocumentRead, true); err != nil {
+		return nil, err
+	}
+	m, err := r.Store.LoadPortalPublishedManifest(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if !m.ValidFor(req) {
+		return nil, ErrForbidden
+	}
+	// Employee admission may call a protected upstream resolver. It runs on
+	// either side of, never inside, the short DB transaction. No network call
+	// retains a DB transaction or replaces the repository's local facts.
+	if _, _, _, err = r.admission(ctx); err != nil {
+		return nil, err
+	}
+	if err := r.Base.CheckDocumentReadBase(ctx, tenant, kb, types.DocumentRead, true); err != nil {
+		return nil, err
+	}
+	s.KnowledgeBaseIDs = append(types.StringArray{}, s.KnowledgeBaseIDs...)
+	s.Capabilities = append(types.StringArray{}, s.Capabilities...)
+	return &PortalManifestGrant{reader: r, request: req, manifest: *m, principal: p, caller: c, scope: s, store: r.Store}, nil
+}
+
+func (g *PortalManifestGrant) freshIdentity(ctx context.Context) error {
+	if g == nil || g.reader == nil {
+		return ErrForbidden
+	}
+	p, c, s, err := g.reader.admission(ctx)
+	if err != nil {
+		return err
+	}
+	if p != g.principal || c != g.caller || !reflect.DeepEqual(s, g.scope) || g.reader.MaxDocuments != g.request.MaxDocuments || reflect.ValueOf(g.reader.Store) != reflect.ValueOf(g.store) {
+		return ErrForbidden
+	}
+	return g.reader.Base.CheckDocumentReadBase(ctx, g.request.TenantID, g.request.KBID, types.DocumentRead, true)
+}
+
+func (g *PortalManifestGrant) Revalidate(ctx context.Context) error {
+	ctx = WithoutPortalSnapshotReads(ctx)
+	if err := g.freshIdentity(ctx); err != nil {
+		return err
+	}
+	m, err := g.reader.Store.LoadPortalPublishedManifest(ctx, g.request)
+	if err != nil {
+		return err
+	}
+	if !m.ValidFor(g.request) || *m != g.manifest {
+		return ErrForbidden
+	}
+	return g.freshIdentity(ctx)
+}
+
+// MatchesDocument is a LIVE authorization operation, not a lookup in the
+// manifest. Missing exact scope/receipt can never satisfy this ordinary path.
+func (g *PortalManifestGrant) MatchesDocument(ctx context.Context, id string) (bool, error) {
+	if err := g.MatchesDocuments(ctx, []string{id}); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (g *PortalManifestGrant) MatchesDocuments(ctx context.Context, ids []string) error {
+	// Bound raw input too, so duplicates cannot evade the resource guard.
+	if len(ids) == 0 || len(ids) > MaxDocumentAllowSet {
+		return ErrForbidden
+	}
+	unique := make([]string, 0, len(ids))
+	wanted := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id == "" || strings.TrimSpace(id) != id {
+			return ErrForbidden
+		}
+		if !wanted[id] {
+			wanted[id] = true
+			unique = append(unique, id)
+		}
+	}
+	ctx = WithoutPortalSnapshotReads(ctx)
+	if err := g.freshIdentity(ctx); err != nil {
+		return err
+	}
+	checked, err := g.reader.Store.CheckPortalManifestDocuments(ctx, g.request, unique)
+	if err != nil {
+		return err
+	}
+	if checked == nil || !checked.Manifest.ValidFor(g.request) || *checked.Manifest != g.manifest || len(checked.MatchedIDs) != len(unique) {
+		return ErrForbidden
+	}
+	for _, id := range checked.MatchedIDs {
+		if !wanted[id] {
+			return ErrForbidden
+		}
+		delete(wanted, id)
+	}
+	if len(wanted) != 0 {
+		return ErrForbidden
+	}
+	return g.freshIdentity(ctx)
+}
