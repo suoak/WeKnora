@@ -169,7 +169,7 @@ func (s *PersonalServer) sharedBusinessCall(w http.ResponseWriter, r *http.Reque
 		invalid = true
 	}
 	tool := businessdata.ToolUnknown
-	if p.family == personalBusinessFamily {
+	if p.family == personalBusinessRPCFamily {
 		tool = businessdata.ToolName(p.tool)
 	}
 	args := p.arguments

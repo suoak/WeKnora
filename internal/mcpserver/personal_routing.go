@@ -18,7 +18,7 @@ const (
 	personalNeutralFamily personalFamily = iota
 	personalProtocolFamily
 	personalKnowledgeFamily
-	personalBusinessFamily
+	personalBusinessRPCFamily
 )
 
 type personalPacket struct {
@@ -96,7 +96,7 @@ func classifyPersonalPacket(body []byte) personalPacket {
 	}
 	switch {
 	case businessdata.IsBusinessToolName(p.tool):
-		p.family = personalBusinessFamily
+		p.family = personalBusinessRPCFamily
 	case personalKnownKnowledgeTool(p.tool):
 		p.family = personalKnowledgeFamily
 	default:

@@ -223,7 +223,7 @@ func sharedPost(t *testing.T, url, bearer, body string) (int, []byte, http.Heade
 	}
 	response, err := http.DefaultClient.Do(request)
 	require.NoError(t, err)
-	defer response.Body.Close()
+	defer func() { require.NoError(t, response.Body.Close()) }()
 	raw, err := io.ReadAll(response.Body)
 	require.NoError(t, err)
 	return response.StatusCode, raw, response.Header
@@ -325,7 +325,7 @@ func TestPersonalSharedPreflightHasNoIdentityOrWildcard(t *testing.T) {
 	request.Header.Set("Access-Control-Request-Method", "POST")
 	response, err := http.DefaultClient.Do(request)
 	require.NoError(t, err)
-	response.Body.Close()
+	require.NoError(t, response.Body.Close())
 	require.Equal(t, http.StatusNoContent, response.StatusCode)
 	require.Equal(t, "https://approved.example", response.Header.Get("Access-Control-Allow-Origin"))
 	provider.mu.Lock()
@@ -334,7 +334,7 @@ func TestPersonalSharedPreflightHasNoIdentityOrWildcard(t *testing.T) {
 	request.Header.Add("Origin", "https://approved.example")
 	response, err = http.DefaultClient.Do(request)
 	require.NoError(t, err)
-	response.Body.Close()
+	require.NoError(t, response.Body.Close())
 	require.Equal(t, http.StatusForbidden, response.StatusCode)
 	require.NotEqual(t, "*", response.Header.Get("Access-Control-Allow-Origin"))
 }

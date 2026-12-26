@@ -18,8 +18,6 @@
 // to errors or logs by callers of this package.
 package businessdata
 
-import "fmt"
-
 // Code is one of the fixed business-data error codes from the D0 contract.
 // No free-form text, driver message or internal identifier may replace it.
 type Code string
@@ -102,8 +100,8 @@ func (c Code) FailureStatus() FailureStatus {
 }
 
 // Error is a fixed-code business-data error. Its message contains only the
-// code and an optional server-issued query_id; it never carries SQL, bound
-// arguments, row data or underlying driver text.
+// code. QueryID is a separate correlation field, never part of Error text;
+// SQL, bound arguments, row data and underlying driver text are never carried.
 type Error struct {
 	Code    Code
 	QueryID string
@@ -112,9 +110,6 @@ type Error struct {
 func (e *Error) Error() string {
 	if e == nil {
 		return ""
-	}
-	if e.QueryID != "" {
-		return fmt.Sprintf("%s (query %s)", e.Code, e.QueryID)
 	}
 	return string(e.Code)
 }
