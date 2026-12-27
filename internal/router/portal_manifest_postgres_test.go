@@ -161,11 +161,11 @@ func runManifestHTTP(t *testing.T, indexed, assetsOnly bool) {
 	require.NoError(t, err)
 	require.NoError(t, unauthenticated.Body.Close())
 	require.Equal(t, http.StatusUnauthorized, unauthenticated.StatusCode)
-	call := func(tool string, args map[string]any) (int, prbHTTPReply) {
+	request := func(tool string, args map[string]any) (int, []byte) {
 		raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": args}})
 		r, err := http.NewRequestWithContext(t.Context(), "POST", server.URL+"/api/v1/mcp/personal", bytes.NewReader(raw))
 		if err != nil {
-			return 0, prbHTTPReply{}
+			return 0, nil
 		}
 		r.Header.Set("Authorization", "Bearer "+f.Token)
 		r.Header.Set("X-Tenant-ID", "1")
@@ -173,17 +173,37 @@ func runManifestHTTP(t *testing.T, indexed, assetsOnly bool) {
 		r.Header.Set("Accept", "application/json")
 		resp, err := client.Do(r)
 		if err != nil {
-			return 0, prbHTTPReply{}
+			return 0, nil
 		}
 		data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		if closeErr := resp.Body.Close(); closeErr != nil {
-			return 0, prbHTTPReply{}
+			return 0, nil
 		}
+		if err != nil {
+			return resp.StatusCode, nil
+		}
+		return resp.StatusCode, data
+	}
+	// Explicit KB denials happen before RPC dispatch. Validate the complete
+	// neutral body without decoding it as an RPC result or logging its bytes.
+	checkScopeDenied := func(tool string, args map[string]any) {
+		t.Helper()
+		if !t.Run(tool, func(t *testing.T) {
+			status, data := request(tool, args)
+			if stage := prbScopeDenialFailure(status, data); stage != "" {
+				t.Fatalf("status=%d stage=%s", status, stage)
+			}
+		}) {
+			t.FailNow()
+		}
+	}
+	call := func(tool string, args map[string]any) (int, prbHTTPReply) {
+		status, data := request(tool, args)
 		var reply prbHTTPReply
-		if err != nil || json.Unmarshal(data, &reply) != nil {
-			return resp.StatusCode, prbHTTPReply{Error: json.RawMessage(`"invalid RPC JSON"`)}
+		if json.Unmarshal(data, &reply) != nil {
+			return status, prbHTTPReply{Error: json.RawMessage(`"invalid RPC JSON"`)}
 		}
-		return resp.StatusCode, reply
+		return status, reply
 	}
 	check := func(tool string, args map[string]any, denied bool) prbHTTPReply {
 		t.Helper()
@@ -238,7 +258,7 @@ func runManifestHTTP(t *testing.T, indexed, assetsOnly bool) {
 	for _, part := range hidden.Result.Content {
 		require.NotContains(t, part.Text, "FORBIDDEN_HTTP_CANARY")
 	}
-	check("search_documents", map[string]any{"knowledge_base_ids": []string{"bulk", "hidden"}, "query": "ordinary", "limit": 5}, true)
+	checkScopeDenied("search_documents", map[string]any{"knowledge_base_ids": []string{"bulk", "hidden"}, "query": "ordinary", "limit": 5})
 	check("wiki_index", map[string]any{"knowledge_base_id": "bulk"}, true)
 	// Real concurrent HTTP/auth/Resolve/body paths; run with -race in Linux CI.
 	if !t.Run("concurrent_reads", func(t *testing.T) {
@@ -261,7 +281,7 @@ func runManifestHTTP(t *testing.T, indexed, assetsOnly bool) {
 		t.FailNow()
 	}
 	manifest.Enabled = false
-	check("list_documents", map[string]any{"knowledge_base_id": "bulk"}, true)
+	checkScopeDenied("list_documents", map[string]any{"knowledge_base_id": "bulk"})
 	check("list_documents", map[string]any{"knowledge_base_id": "small"}, false)
 	manifest.Enabled = true
 	content.after.Store(true)
