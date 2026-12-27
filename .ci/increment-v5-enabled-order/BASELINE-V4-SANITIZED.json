@@ -1,0 +1,105 @@
+{
+  "kind": "HISTORICAL_UNORDERED_BASELINE_NOT_THIS_ATTEMPT",
+  "archive_sha256": "387eff36f75c97c930058a8ff8129320ca25a8a7b91cb9f8737f0fc067513af6",
+  "position": 1,
+  "query_class": "index_probe",
+  "reason": "BUDGET_EXECUTED_INDEX_PATH",
+  "metrics": {
+    "execution_ms": 0.222,
+    "node_row_visits": 1424,
+    "declared_index_nodes": 0,
+    "executed_index_nodes": 0,
+    "unexecuted_index_nodes": 0,
+    "executed_seq_scan_nodes": 1,
+    "executed_bitmap_heap_nodes": 0,
+    "rows_removed_by_index_recheck": 0,
+    "root_buffers": {
+      "Shared Read Blocks": 0,
+      "Shared Hit Blocks": 29,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0
+    },
+    "nodes": [
+      {
+        "type": "Aggregate",
+        "relation_class": "NO_RELATION",
+        "loops": 1,
+        "rows": 1,
+        "filtered": 0,
+        "index_recheck": 0
+      },
+      {
+        "type": "Subquery Scan",
+        "relation_class": "NO_RELATION",
+        "loops": 1,
+        "rows": 1,
+        "filtered": 0,
+        "index_recheck": 0
+      },
+      {
+        "type": "Aggregate",
+        "relation_class": "NO_RELATION",
+        "loops": 1,
+        "rows": 1,
+        "filtered": 0,
+        "index_recheck": 0
+      },
+      {
+        "type": "Limit",
+        "relation_class": "NO_RELATION",
+        "loops": 1,
+        "rows": 129,
+        "filtered": 0,
+        "index_recheck": 0
+      },
+      {
+        "type": "Seq Scan",
+        "relation_class": "CHUNK",
+        "loops": 1,
+        "rows": 129,
+        "filtered": 1163,
+        "index_recheck": 0
+      }
+    ],
+    "omitted_zero_counters": [
+      {
+        "node_ordinal": 1,
+        "counter": "Rows Removed by Filter"
+      },
+      {
+        "node_ordinal": 1,
+        "counter": "Rows Removed by Index Recheck"
+      },
+      {
+        "node_ordinal": 2,
+        "counter": "Rows Removed by Filter"
+      },
+      {
+        "node_ordinal": 2,
+        "counter": "Rows Removed by Index Recheck"
+      },
+      {
+        "node_ordinal": 3,
+        "counter": "Rows Removed by Filter"
+      },
+      {
+        "node_ordinal": 3,
+        "counter": "Rows Removed by Index Recheck"
+      },
+      {
+        "node_ordinal": 4,
+        "counter": "Rows Removed by Filter"
+      },
+      {
+        "node_ordinal": 4,
+        "counter": "Rows Removed by Index Recheck"
+      },
+      {
+        "node_ordinal": 5,
+        "counter": "Rows Removed by Index Recheck"
+      }
+    ]
+  },
+  "completed_before_failure": 4,
+  "remaining_cost_plans_unknown": 15
+}

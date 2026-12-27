@@ -1,0 +1,53 @@
+name: Synthetic incremental SQL projection PG17
+on:
+  push:
+    branches: [verify/increment-v5-enabled-order-20261227]
+permissions:
+  contents: read
+jobs:
+  synthetic-pg17:
+    if: github.event.created == true && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: .ci/increment-v5-enabled-order
+      - name: Verify whitelist and run offline counterexamples
+        shell: bash
+        env:
+          EXPECTED_SUMS: 26d0d0757ddc8dfb5a55268564384a9c69ad13a67e70e578f5437f3686b451dd
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd .ci/increment-v5-enabled-order
+          test -z "$(find . -type l -print -quit)"
+          test "$(sha256sum SHA256SUMS.txt | cut -d ' ' -f 1)" = "$EXPECTED_SUMS"
+          sha256sum -c SHA256SUMS.txt
+          python3 -B -m unittest -v test_offline test_plan_diagnostics test_enabled_order test_chunk_evidence test_fixture_observations test_pg_enabled_semantics
+          task_dir="$(mktemp -d /tmp/increment-v5-enabled.XXXXXX)"
+          python3 -B stage_public.py . "$task_dir"
+          mkdir -m 700 "$task_dir/home" "$task_dir/docker"
+          printf 'SYNTHETIC_DIR=%s\n' "$task_dir" >> "$GITHUB_ENV"
+      - name: Preload fixed public image
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout -k 5 120 docker --config "$SYNTHETIC_DIR/docker" pull --platform linux/amd64 docker.io/library/postgres@sha256:3a69b9de644363f30110fbaa78b9e3298ce71bb1aa9124c0b0ceb0a2602c3283
+      - name: Run synthetic database once with no external network
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$SYNTHETIC_DIR"
+          timeout -k 10 360 env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$SYNTHETIC_DIR/home" TMPDIR=/tmp DOCKER_CONFIG="$SYNTHETIC_DIR/docker" python3 -B native_pg17.py
+      - name: Confirm owned synthetic resource removal
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${SYNTHETIC_DIR:-}" ]; then
+            timeout -k 5 45 env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$SYNTHETIC_DIR/home" TMPDIR=/tmp DOCKER_CONFIG="$SYNTHETIC_DIR/docker" python3 -B "$SYNTHETIC_DIR/cleanup_owned.py"
+          fi
