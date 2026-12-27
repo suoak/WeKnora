@@ -1,0 +1,731 @@
+name: PR-B 686 isolated qualification e4f4a050d
+on:
+  pull_request:
+    types: [opened]
+    branches: [main]
+    paths: ['.github/workflows/prb-686-draft.yml']
+
+permissions: {}
+concurrency:
+  group: prb-686-e4f4a050d-draft
+  cancel-in-progress: false
+
+env:
+  CONTROL_REPO_ID: ${{ github.repository_id }}
+  CONTROL_SHA: ${{ github.event.pull_request.head.sha }}
+  CONTROL_PR: ${{ github.event.number }}
+  CONTROL_BRANCH: ${{ github.head_ref }}
+  CONTROL_WORKFLOW_REF: ${{ github.workflow_ref }}
+  SOURCE_SHA: e4f4a050d4f4ca126074049a76e77c63a18eef11
+  SOURCE_TREE: d7df901bbcf455069ac7aad168c9d7173eeb0892
+  SOURCE_PARENT: a9fa5437d4f28e6868c44b2059a9d5d274b17c88
+  PARENT_TREE: 27c29ce80fa975ab0ecafa9cc52334053d852af1
+  PREVIOUS_SHA: fd2ce71c329efd6290315a404c357a505d15bbb4
+  PREVIOUS_TREE: 0b21f0f0c1cdf5bbed4117cfd2c0270fa4884ed0
+  OBS_TREE: 8bafa45cd168ac8d34fb8c47cc8fa12cd710cb59
+  BINDING_SHA: 67be1ad47ff06b99748caf090a509be73f0857fd
+  BINDING_TREE: 31bb1aff884b5005e280c06b752a2cf2838e9e1d
+  FIXTURE_SHA: e4208aa2fb6ad86c05d9904485e1bcef19971e6e
+  FIXTURE_TREE: 0798d7aa48fa3bbf3a9ab3816e921850865f7d2f
+  INTEGRATION_SHA: ca27d04a032698855b9e549c8e84ade3c42d72cc
+  INTEGRATION_TREE: badd6216c846e705203d7325a9c28fdae8a9ac11
+  OLD_HEAD: 0d420f83a452f8cd20ede0b15ee9eb4415e45297
+  BASE_SHA: 77a1a7db81bda9c289c26a091036623737f5a778
+  BASE_TREE: 6e21b61468aadddebd018660b6488ac4344794cc
+  MERGE_TREE: d7df901bbcf455069ac7aad168c9d7173eeb0892
+  REQUIRED_SHA256: dadd05380a29a3f7e7a0f63268588447bcea33b9b3f8310cc60f100b15cab43a
+  RECIPE_SHA256: 539762700d42e3a2bb3128aabbb3dc4a35a3e87ff9402821fe9cd13fcbd73302
+  PRB_PG_IMAGE: docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+  EXTENSION_IMAGE: docker.io/paradedb/paradedb:v0.22.2-pg17@sha256:cb2af8cbafea8c41cde450b7be845abfd74c014cb13e35e06677aad8aed0eba0
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    if: >-
+      github.event.action == 'opened' && github.event.pull_request.draft == true &&
+      github.repository == 'suoak/WeKnora' && github.repository_id == '1341379570' &&
+      github.actor == 'suoak' && github.actor_id == '5143514' && github.run_attempt == '1' &&
+      github.event.pull_request.head.repo.id == 1341379570 &&
+      github.head_ref == 'ci/prb-686-e4f4a050d-draft' && github.base_ref == 'main'
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      workflow_hash: ${{ steps.verify.outputs.workflow_hash }}
+      source_merge: ${{ steps.verify.outputs.source_merge }}
+      initial_digest: ${{ steps.checked.outputs.digest }}
+    steps:
+      - name: Check opened Draft, single-file control and immutable PR 686 objects
+        id: verify
+        env:
+          TOKEN: ${{ github.token }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          TRIGGERING: ${{ github.triggering_actor }}
+        shell: python3 {0}
+        run: |
+          import base64, hashlib, json, os, re, urllib.request
+          from pathlib import Path
+          E = os.environ
+          def check(ok):
+              if not ok:
+                  raise ValueError("preflight refused")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  raise ValueError("redirect refused")
+          def api(path):
+              request = urllib.request.Request("https://api.github.com/repos/suoak/WeKnora/" + path,
+                  headers={"Authorization": "Bearer " + E["TOKEN"], "Accept": "application/vnd.github+json"})
+              with urllib.request.build_opener(NoRedirect).open(request, timeout=15) as res:
+                  check(res.status == 200)
+                  return json.load(res), res.headers.get("Link", "")
+          def get(path):
+              data, links = api(path)
+              check(not links)
+              return data
+          def repo(r):
+              return r["id"] == 1341379570 and r["full_name"] == "suoak/WeKnora"
+          def actor(a):
+              return a["id"] == 5143514 and a["login"] == "suoak"
+          def draft(pr):
+              check(pr["number"] == number and pr["state"] == "open" and pr["draft"] is True)
+              check(actor(pr["user"]) and repo(pr["head"]["repo"]) and repo(pr["base"]["repo"]))
+              check(pr["head"]["ref"] == branch and pr["base"]["ref"] == "main")
+              check(pr["head"]["sha"] == control and pr["base"]["sha"] == base)
+          def commit(sha, tree, parents):
+              data = get("git/commits/" + sha)
+              check(data["sha"] == sha and data["tree"]["sha"] == tree)
+              check([p["sha"] for p in data["parents"]] == parents)
+          branch = "ci/prb-686-e4f4a050d-draft"
+          ref = "refs/pull/" + E["CONTROL_PR"] + "/merge"
+          filename = ".github/workflows/prb-686-draft.yml"
+          control, source, base = E["CONTROL_SHA"], E["SOURCE_SHA"], E["BASE_SHA"]
+          record = {k:E[k] for k in ("GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT","GITHUB_SHA","RUNNER_OS",
+              "RUNNER_ARCH","SOURCE_SHA","SOURCE_PARENT","SOURCE_TREE","BASE_SHA","BASE_TREE",
+              "MERGE_TREE","PARENT_TREE","PREVIOUS_SHA","PREVIOUS_TREE","OBS_TREE","BINDING_SHA","BINDING_TREE","FIXTURE_SHA","FIXTURE_TREE","INTEGRATION_SHA","INTEGRATION_TREE","OLD_HEAD","REQUIRED_SHA256","RECIPE_SHA256","PRB_PG_IMAGE","EXTENSION_IMAGE")}
+          record.update(stage="event", accepted=False)
+          try:
+              evt = json.loads(Path(E["GITHUB_EVENT_PATH"]).read_bytes())
+              check(E["GITHUB_EVENT_NAME"] == "pull_request" and evt["action"] == "opened")
+              number = evt["number"]
+              check(type(number) is int and number > 0 and number != 686 and str(number) == E["CONTROL_PR"])
+              check(E["GITHUB_REPOSITORY"] == "suoak/WeKnora" and E["CONTROL_REPO_ID"] == "1341379570")
+              check(repo(evt["repository"]) and actor(evt["sender"]) and E["GITHUB_ACTOR_ID"] == "5143514")
+              check(E["GITHUB_ACTOR"] == E["TRIGGERING"] == "suoak" and E["GITHUB_RUN_ATTEMPT"] == "1")
+              check(E["GITHUB_REF"] == ref and E["CONTROL_BRANCH"] == branch)
+              check(E["GITHUB_BASE_REF"] == "main" and E["GITHUB_HEAD_REF"] == branch)
+              check(E["CONTROL_WORKFLOW_REF"] == "suoak/WeKnora/" + filename + "@" + ref)
+              check(E["GITHUB_WORKFLOW"] == "PR-B 686 isolated qualification e4f4a050d")
+              check(E["RUNNER_OS"] == "Linux" and E["RUNNER_ARCH"] == "X64")
+              check(re.fullmatch("[a-f0-9]{40}", control) and E["WORKFLOW_SHA"] == E["GITHUB_SHA"])
+              check(control != E["GITHUB_SHA"] and control != source)
+              draft(evt["pull_request"])
+              record.update(stage="control", actor="suoak", actor_id=5143514, ref=ref,
+                            repository="suoak/WeKnora", repository_id=1341379570, control_sha=control,
+                            control_pr=number, head_ref="refs/heads/"+branch, event="pull_request", action="opened",
+                            workflow_name=E["GITHUB_WORKFLOW"], workflow_ref=E["CONTROL_WORKFLOW_REF"])
+              live = get("pulls/" + str(number))
+              draft(live)
+              check(live["changed_files"] == live["commits"] == 1 and live["merge_commit_sha"] == E["GITHUB_SHA"])
+              delta = get("commits/" + control)
+              check(delta["sha"] == control and [p["sha"] for p in delta["parents"]] == [base])
+              change, = delta["files"]
+              check(change["filename"] == filename and change["status"] == "added")
+              blob = get("git/blobs/" + change["sha"])
+              check(blob["encoding"] == "base64" and blob["sha"] == change["sha"])
+              digest = hashlib.sha256(base64.b64decode(blob["content"])).hexdigest()
+              tree = delta["commit"]["tree"]["sha"]
+              check(all(re.fullmatch("[0-9a-f]{40}", x) for x in [tree, blob["sha"]]))
+              record.update(stage="control_merge", workflow_sha256=digest, control_tree=tree, blob=blob["sha"])
+              commit(E["GITHUB_SHA"], tree, [base, control])
+              record["stage"] = "pr"
+              check(get("git/ref/heads/" + branch)["object"]["sha"] == control)
+              check(get("git/ref/heads/main")["object"]["sha"] == base)
+              pr = get("pulls/686")
+              check(pr["number"] == 686 and pr["state"] == "open" and pr["draft"] is True)
+              check(repo(pr["head"]["repo"]) and repo(pr["base"]["repo"]))
+              check(pr["base"]["ref"] == "main" and pr["head"]["ref"] == "feat/prb-manifest-6daac18b6")
+              check(pr["base"]["sha"] == base and pr["head"]["sha"] == source)
+              # GitHub creates the test merge after publication. Bind it to both
+              # exact parents and the reviewed tree before emitting its observed ID.
+              merge = pr["merge_commit_sha"]
+              check(pr["mergeable"] is True and re.fullmatch("[0-9a-f]{40}", merge))
+              check(merge not in (base, source, control, E["GITHUB_SHA"]))
+              check(get("git/ref/heads/" + pr["head"]["ref"])["object"]["sha"] == source)
+              commit(base, E["BASE_TREE"], ["654baa7db878228087e2ed8054377b905360295f",
+                                            "4a148e2306172b4261d6dd11dccba00496450358"])
+              commit(E["OLD_HEAD"], "89f7bb390c9d7b5f5a563f5037cdb6164c52eb47",
+                     ["218c5d635ae1a1adf35f39b5e929a6221ac5aff1", "654baa7db878228087e2ed8054377b905360295f"])
+              commit(E["INTEGRATION_SHA"], E["INTEGRATION_TREE"], [E["OLD_HEAD"], base])
+              commit(E["FIXTURE_SHA"], E["FIXTURE_TREE"], [E["INTEGRATION_SHA"]])
+              commit(E["BINDING_SHA"], E["BINDING_TREE"], [E["FIXTURE_SHA"]])
+              commit(E["PREVIOUS_SHA"], E["PREVIOUS_TREE"], [E["BINDING_SHA"]])
+              commit(E["SOURCE_PARENT"], E["PARENT_TREE"], [E["PREVIOUS_SHA"]])
+              commit(source, E["SOURCE_TREE"], [E["SOURCE_PARENT"]])
+              commit(merge, E["MERGE_TREE"], [base, source])
+              record["MERGE_SHA"] = merge
+              with open(E["GITHUB_OUTPUT"], "a") as out:
+                  print("workflow_hash=" + digest, file=out)
+                  print("source_merge=" + merge, file=out)
+              record.update(stage="verified", accepted=True)
+          except Exception:
+              raise SystemExit("preflight stopped: " + record["stage"]) from None
+          finally:
+              Path("preflight.tmp").write_text(json.dumps(record, sort_keys=True))
+              Path("preflight.tmp").replace("preflight.json")
+      - name: Seal initial evidence even on rejection
+        if: always()
+        shell: bash
+        env:
+          PRODUCER: ${{ steps.verify.outcome }}
+        run: |
+          set -euo pipefail
+          file=preflight.json
+          failed=0
+          if [[ ! -s "$file" || -L "$file" ]]; then
+            failed=1
+            mkdir -p "$(dirname "$file")"
+            # No Python dependency and no unvalidated event text in fallback JSON.
+            {
+              printf '{"accepted":false,"stage":"missing_evidence"'
+              for field in GITHUB_SHA GITHUB_RUN_ID GITHUB_RUN_ATTEMPT SOURCE_SHA SOURCE_TREE SOURCE_PARENT \
+                BASE_SHA BASE_TREE MERGE_SHA MERGE_TREE PARENT_TREE PREVIOUS_SHA PREVIOUS_TREE OBS_TREE BINDING_SHA BINDING_TREE FIXTURE_SHA FIXTURE_TREE INTEGRATION_SHA INTEGRATION_TREE OLD_HEAD RECIPE_SHA256 REQUIRED_SHA256 CONTROL_REPO_ID \
+                GITHUB_EVENT_NAME GITHUB_ACTOR GITHUB_ACTOR_ID GITHUB_REF CONTROL_WORKFLOW_REF GITHUB_WORKFLOW \
+                CONTROL_SHA CONTROL_PR CONTROL_BRANCH \
+                RUNNER_OS RUNNER_ARCH WORKFLOW_HASH PREFLIGHT_DIGEST PRODUCER; do
+                value=${!field:-}
+                [[ "$value" =~ ^[a-zA-Z0-9_./:@\ -]{1,200}$ ]] || value=unavailable
+                printf ',"%s":"%s"' "$field" "$value"
+              done
+              printf '}\n'
+            } > "$file.tmp"
+            mv -f "$file.tmp" "$file"
+          fi
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$SOURCE_SHA" "$REQUIRED_SHA256" > identity.txt
+          sha256sum identity.txt preflight.json > preflight.sha256
+          [[ "$failed" == 0 && "$PRODUCER" == success ]]
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        id: initial
+        with:
+          name: prb-686-preflight-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            identity.txt
+            preflight.json
+            preflight.sha256
+          if-no-files-found: error
+          retention-days: 7
+      - if: always()
+        id: checked
+        env:
+          INITIAL_DIGEST: ${{ steps.initial.outputs.artifact-digest }}
+        run: |
+          digest="$INITIAL_DIGEST"
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Preflight SHA256 $digest" >> "$GITHUB_STEP_SUMMARY"
+
+  qualification:
+    needs: preflight
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      WORKFLOW_HASH: ${{ needs.preflight.outputs.workflow_hash }}
+      MERGE_SHA: ${{ needs.preflight.outputs.source_merge }}
+      PREFLIGHT_DIGEST: ${{ needs.preflight.outputs.initial_digest }}
+    steps:
+      - name: Reject partial reruns before checkout
+        run: |
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 && "$WORKFLOW_HASH" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$PREFLIGHT_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$MERGE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        id: checkout
+        with:
+          ref: e4f4a050d4f4ca126074049a76e77c63a18eef11
+          fetch-depth: 7
+          persist-credentials: false
+          path: source
+      - name: Verify LF blobs and run the reviewed scripts without runner credentials
+        working-directory: source
+        id: qualify
+        timeout-minutes: 54
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git log -1 --format=%P)" = "$SOURCE_PARENT"
+          test "$(git log -1 --format='%T %P' HEAD^)" = "$PARENT_TREE $PREVIOUS_SHA"
+          test "$(git log -1 --format='%T %P' HEAD~2)" = "$PREVIOUS_TREE $BINDING_SHA"
+          test "$(git log -1 --format='%T %P' HEAD~3)" = "$BINDING_TREE $FIXTURE_SHA"
+          test "$(git log -1 --format='%T %P' HEAD~4)" = "$FIXTURE_TREE $INTEGRATION_SHA"
+          test "$(git log -1 --format='%T %P' HEAD~5)" = "$INTEGRATION_TREE $OLD_HEAD $BASE_SHA"
+          test "$(git rev-parse HEAD~5^2^{tree})" = "$BASE_TREE"
+          git cat-file -e HEAD~5^1
+          test -z "$(git status --porcelain)"
+          for pin in "$RECIPE_SHA256 docker/Dockerfile.app.knowhub-release" \
+                     "$REQUIRED_SHA256 scripts/ci/prb_manifest_required.json" \
+                     "9d0833da62ff7e79e7f0fbf79264b6d1a6f4ef62bd1d1d44d5f46ede1f16947f scripts/ci/prb_manifest_run.sh" \
+                     "fe889fe8585b7850380e360b699338661ebb86f730db581e4ae782ffd2c1f27d scripts/ci/prb_manifest_pull_pg.sh"; do
+            file=${pin#* }
+            git show "HEAD:$file" | cmp - "$file"
+            printf '%s  %s\n' "${pin%% *}" "$file" | sha256sum -c --strict
+          done
+          grep -Fq "readonly extension_image='$EXTENSION_IMAGE'" scripts/ci/prb_manifest_run.sh
+          grep -Fq "approved='$PRB_PG_IMAGE'" scripts/ci/prb_manifest_pull_pg.sh
+          env -i PATH=/usr/bin:/bin HOME="$HOME" SOURCE_SHA="$SOURCE_SHA" PRB_PG_IMAGE="$PRB_PG_IMAGE" \
+            GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" RUNNER_TEMP="$RUNNER_TEMP" \
+            bash scripts/ci/prb_manifest_run.sh >/dev/null 2>&1
+      - name: Recount every stream and publish only typed evidence
+        id: seal
+        if: always()
+        env:
+          CHECKOUT: ${{ steps.checkout.outcome }}
+          RESULT: ${{ steps.qualify.outcome }}
+        shell: python3 {0}
+        run: |
+          import hashlib, json, math, os, re
+          from pathlib import Path
+          from collections import Counter
+          E = os.environ
+          def check(ok):
+              if not ok:
+                  raise ValueError
+          def sha(data):
+              return hashlib.sha256(data).hexdigest()
+          root = Path("source/prb-evidence")
+          dest = Path("sealed")
+          dest.mkdir()
+          report = {k:E[k] for k in ("GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT","GITHUB_SHA","WORKFLOW_HASH",
+              "RUNNER_OS","RUNNER_ARCH","CHECKOUT","RESULT","SOURCE_SHA","SOURCE_TREE","SOURCE_PARENT",
+              "BASE_SHA","BASE_TREE","MERGE_SHA","MERGE_TREE","PARENT_TREE","PREVIOUS_SHA","PREVIOUS_TREE","OBS_TREE","BINDING_SHA","BINDING_TREE","FIXTURE_SHA","FIXTURE_TREE","INTEGRATION_SHA","INTEGRATION_TREE","OLD_HEAD","REQUIRED_SHA256","RECIPE_SHA256",
+              "PRB_PG_IMAGE","EXTENSION_IMAGE")}
+          report.update(accepted=False, suites={}, stage="manifest")
+          def raw(name):
+              p = root/name
+              check(p.is_file() and not p.is_symlink() and p.stat().st_size < 64000000)
+              return p.read_text()
+          try:
+              check(re.fullmatch("[a-f0-9]{40}", E["MERGE_SHA"]))
+              check(re.fullmatch("[a-f0-9]{64}", E["PREFLIGHT_DIGEST"]))
+              report.update(preflight_sha256=E["PREFLIGHT_DIGEST"], control_sha=E["CONTROL_SHA"],
+                            control_pr=int(E["CONTROL_PR"]), head_ref="refs/heads/"+E["CONTROL_BRANCH"],
+                            workflow_name=E["GITHUB_WORKFLOW"], workflow_ref=E["CONTROL_WORKFLOW_REF"],
+                            actor=E["GITHUB_ACTOR"], actor_id=int(E["GITHUB_ACTOR_ID"]), ref=E["GITHUB_REF"],
+                            repository=E["GITHUB_REPOSITORY"], repository_id=int(E["CONTROL_REPO_ID"]),
+                            event=E["GITHUB_EVENT_NAME"], action="opened")
+              manifest = Path("source/scripts/ci/prb_manifest_required.json").read_bytes()
+              check(sha(manifest) == E["REQUIRED_SHA256"])
+              required = json.loads(manifest)
+              check(len(required) == 10 and sum(len(set(v)) for v in required.values()) == 53)
+              report["stage"] = "events"
+              # The source summary remains pinned to 53. Independently require the binding
+              # regression in the repository stream and distinguish known former extras.
+              binding = "TestPortalManifestAggregateBinding"
+              diagnostics = {
+                  "repository": {"TestPRBManifestPostgresBoundaryDifferential"+suffix for suffix in ("","/0","/1","/256")}
+                                | {binding+"/"+suffix for suffix in ("empty","nonempty","wrong_subject","other_kb",
+                                   "invalid_identity","invalid_epoch","blocked","wrong_live","wrong_readable","scan_error")},
+                  "repository_extensions": {"TestPRBManifestPostgresOrdinaryPreTopK"},
+              }
+              check(binding not in required["repository"])
+              report["additional_required"] = {"repository":[binding]}
+              # Go names the first occurrence without a suffix, then uses #01, #02, ...
+              boundary = "TestPRBManifestPostgresBoundaryDifferential/9886"
+              native = "TestPRBManifestPostgresNativeHTTPAndRace"
+              extended = "TestPRBManifestPostgresAuthenticatedHTTPAndRace"
+              asset = native+"/asset_reads"
+              check(required["router_native"] == [native,asset] and required["router"] == [extended])
+              def paths(parent, counts):
+                  return [parent+"/"+tool+("#%02d"%i if i else "") for tool,count in counts.items()
+                          for i in range(count)]
+              http = dict(credential_read=11, list_knowledge_bases=1, get_knowledge_base=1, list_documents=4,
+                          search_documents=2, read_document=5, wiki_index=1, concurrent_reads=1)
+              stages = {
+                  "repository": paths(boundary, dict(load_deadline=1, load=1, counts=1, probe=1, oracle=1,
+                                                     batch_deadline=39, batch=39)),
+                  "router_native": paths(native,http),
+                  "router": paths(extended,dict(http,search_knowledge=2,grep_chunks=1)),
+              }
+              parents = {path:path.rsplit("/",1)[0] for group in stages.values() for path in group}
+              parents[asset] = native
+              report["stage_counts"] = {suite:len(group) for suite,group in stages.items()}
+              for suite, original in required.items():
+                  names = original + report["additional_required"].get(suite, [])
+                  staged = stages.get(suite, [])
+                  allowed = set(names+staged) | diagnostics.get(suite, set())
+                  row = dict(missing=names, events=[], valid=False, failure_class=["stream_missing_or_invalid"],
+                             stage_outcomes=dict.fromkeys(staged, "UNKNOWN"), errors={}, outcomes=dict.fromkeys(names, "UNKNOWN"))
+                  report["suites"][suite] = row
+                  try:
+                      passes, runs = Counter(), Counter()
+                      outcomes = dict.fromkeys(names+staged, "NOT_RUN")
+                      problems = set()
+                      started = ended = False
+                      for line in raw(suite+".jsonl").splitlines():
+                          event = json.loads(line)
+                          action, name = event["Action"], event.get("Test", "")
+                          check(event["Package"] == suite and not ended)
+                          check(action in ("start","run","pause","cont","output","bench","pass","skip","fail"))
+                          check(isinstance(name, str) and ("Test" not in event or name.startswith("Test")))
+                          if action == "start":
+                              check(not started and not name)
+                              started = True
+                          check(started)
+                          if action == "run":
+                              check(name and not runs[name])
+                              if name in parents:
+                                  check(name in allowed and outcomes.get(parents[name]) == "INCOMPLETE")
+                              elif any(name.startswith(root+"/") for root in (boundary,native,extended)):
+                                  problems.add("UNKNOWN")
+                              if name in (boundary,native,extended):
+                                  check(name in names)
+                              runs[name] += 1
+                              if name in allowed:
+                                  outcomes[name] = "INCOMPLETE"
+                          if action in ("pass","skip","fail"):
+                              if not name:
+                                  ended = True
+                              elif name in allowed:
+                                  check(outcomes.get(name) == "INCOMPLETE")
+                                  if name in parents:
+                                      check(outcomes.get(parents[name]) == "INCOMPLETE")
+                                  outcomes[name] = action.upper()
+                                  if action == "fail":
+                                      leaf = name.split("/")[-1].split("#")[0]
+                                      category = "UNKNOWN"
+                                      if name in staged and leaf in ("load_deadline","batch_deadline"):
+                                          category = "deadline_check_failed"
+                                      elif name in staged:
+                                          category = "stage_failed"
+                                      elif name == asset:
+                                          category = "asset_check_failed"
+                                      row["errors"][name] = category
+                              else:
+                                  check(runs[name] == 1)
+                              if action == "pass":
+                                  passes[name] += 1
+                              else:
+                                  problems.add(("package_" if not name else "test_" if name in allowed else "extra_")+action)
+                          if action != "output":
+                              elapsed = event.get("Elapsed", 0)
+                              check(type(elapsed) in (int,float) and math.isfinite(elapsed) and elapsed >= 0)
+                              check(re.fullmatch(r"[0-9T:.+Z-]{19,40}", event["Time"]))
+                              row["events"].append([action, name if name in allowed else ("UNKNOWN" if name else "package"),
+                                                    event["Time"], elapsed])
+                      row["stage_outcomes"] = {n:outcomes[n] for n in staged}
+                      if any(outcomes[n] != "PASS" for n in staged):
+                          problems.add("stage_not_passed")
+                      row["outcomes"] = {n:v for n,v in outcomes.items() if n not in staged}
+                      row["missing"] = [n for n in names if outcomes[n] != "PASS"]
+                      row["package_passes"] = passes[""]
+                      if not runs:
+                          problems.add("empty_selection")
+                      if row["missing"]:
+                          problems.add("required_not_passed")
+                      if not ended or passes[""] != 1:
+                          problems.add("package_incomplete")
+                      if any(v != 1 for v in passes.values()) or any(passes[n] != 1 for n in runs):
+                          problems.add("nonunique_or_incomplete_pass")
+                      row["failure_class"] = sorted(problems)
+                      if suite == "router_native":
+                          row["asset_reads"] = dict(run=runs[asset], passed=passes[asset], outcome=outcomes[asset])
+                      row["valid"] = not problems
+                  except Exception:
+                      pass
+              report["stage"] = "build"
+              for name, expected in (("native-build.txt","READY"), ("source-sha.txt",E["SOURCE_SHA"]),
+                  ("source-tree.txt",E["SOURCE_TREE"]), ("source-parent.txt",E["SOURCE_PARENT"]),
+                  ("pg-image.txt",E["PRB_PG_IMAGE"]), ("extension-image.txt",E["EXTENSION_IMAGE"]),
+                  ("extension-bootstrap.txt","READY")):
+                  check(raw(name).strip() == expected)
+                  report[name] = expected
+              image = raw("test-image.txt").strip()
+              check(re.fullmatch("sha256:[0-9a-f]{64}", image))
+              report["image"] = image
+              binaries = {}
+              for line in raw("test-binaries.sha256").splitlines():
+                  digest, binary = re.fullmatch(r"([0-9a-f]{64})  /prb-tests/([a-z]+)", line).groups()
+                  check(binary not in binaries)
+                  binaries[binary] = digest
+              check(set(binaries) == {"access","repository","postgres","service","router","config","types","guard"})
+              report["binaries"] = binaries
+              report["stage"] = "summary"
+              summary = json.loads(raw("test-summary.json"))
+              check(summary["source_sha"] == E["SOURCE_SHA"])
+              versions = summary["extension_versions"]
+              check(set(versions) == {"server_version_num","vector","pg_search"})
+              check(re.fullmatch("17[0-9]{4}", versions["server_version_num"]))
+              for ext in ("vector","pg_search"):
+                  check(re.fullmatch(r"[0-9]{1,4}(?:\.[0-9]{1,4}){1,3}", versions[ext]))
+              report["versions"] = versions
+              check(summary["problems"] == [])
+              check(set(summary["suites"]) == set(required))
+              for suite, names in required.items():
+                  check(summary["suites"][suite] == dict(required=names,missing=[],package_pass=True))
+              check(all(row["valid"] for row in report["suites"].values()))
+              check(E["RESULT"] == E["CHECKOUT"] == "success" and E["GITHUB_RUN_ATTEMPT"] == "1")
+              report.update(stage="complete", accepted=True)
+          except Exception:
+              raise SystemExit("incomplete qualification") from None
+          finally:
+              payload = json.dumps(report, sort_keys=True).encode()
+              (dest/"report.tmp").write_bytes(payload)
+              (dest/"report.tmp").replace(dest/"qualification.json")
+      - name: Preserve failure evidence without Python
+        if: always()
+        shell: bash
+        env:
+          PRODUCER: ${{ steps.seal.outcome }}
+        run: |
+          set -euo pipefail
+          file=sealed/qualification.json
+          failed=0
+          if [[ ! -s "$file" || -L "$file" ]]; then
+            failed=1
+            mkdir -p "$(dirname "$file")"
+            # No Python dependency and no unvalidated event text in fallback JSON.
+            {
+              printf '{"accepted":false,"stage":"missing_evidence"'
+              for field in GITHUB_SHA GITHUB_RUN_ID GITHUB_RUN_ATTEMPT SOURCE_SHA SOURCE_TREE SOURCE_PARENT \
+                BASE_SHA BASE_TREE MERGE_SHA MERGE_TREE PARENT_TREE PREVIOUS_SHA PREVIOUS_TREE OBS_TREE BINDING_SHA BINDING_TREE FIXTURE_SHA FIXTURE_TREE INTEGRATION_SHA INTEGRATION_TREE OLD_HEAD RECIPE_SHA256 REQUIRED_SHA256 CONTROL_REPO_ID \
+                GITHUB_EVENT_NAME GITHUB_ACTOR GITHUB_ACTOR_ID GITHUB_REF CONTROL_WORKFLOW_REF GITHUB_WORKFLOW \
+                CONTROL_SHA CONTROL_PR CONTROL_BRANCH \
+                RUNNER_OS RUNNER_ARCH WORKFLOW_HASH PREFLIGHT_DIGEST PRODUCER; do
+                value=${!field:-}
+                [[ "$value" =~ ^[a-zA-Z0-9_./:@\ -]{1,200}$ ]] || value=unavailable
+                printf ',"%s":"%s"' "$field" "$value"
+              done
+              printf '}\n'
+            } > "$file.tmp"
+            mv -f "$file.tmp" "$file"
+          fi
+          (cd sealed && sha256sum qualification.json > SHA256SUMS)
+          [[ "$failed" == 0 && "$PRODUCER" == success ]]
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: evidence
+        if: always()
+        with:
+          name: prb-686-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            sealed/qualification.json
+            sealed/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+      - if: always()
+        env:
+          FINAL_DIGEST: ${{ steps.evidence.outputs.artifact-digest }}
+        run: |
+          digest="$FINAL_DIGEST"
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          echo "Qualification SHA256 $digest" >> "$GITHUB_STEP_SUMMARY"
+
+  comparison:
+    needs: preflight
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      WORKFLOW_HASH: ${{ needs.preflight.outputs.workflow_hash }}
+      MERGE_SHA: ${{ needs.preflight.outputs.source_merge }}
+      PREFLIGHT_DIGEST: ${{ needs.preflight.outputs.initial_digest }}
+    steps:
+      - name: Reject partial reruns before checkout
+        run: |
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 && "$WORKFLOW_HASH" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$PREFLIGHT_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$MERGE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        id: checkout
+        with:
+          ref: e4f4a050d4f4ca126074049a76e77c63a18eef11
+          fetch-depth: 7
+          persist-credentials: false
+          path: source
+      - name: Rebuild baseline and compare isolated deadline observations
+        id: compare
+        working-directory: source
+        timeout-minutes: 59
+        run: |
+          set -euo pipefail
+          env -i PATH=/usr/bin:/bin HOME="$HOME" RUNNER_TEMP="$RUNNER_TEMP" \
+            RUNNER_OS="$RUNNER_OS" RUNNER_ARCH="$RUNNER_ARCH" BASE_SHA="$BASE_SHA" BASE_TREE="$BASE_TREE" \
+            OBS_TREE="$OBS_TREE" SOURCE_SHA="$SOURCE_SHA" SOURCE_TREE="$SOURCE_TREE" RECIPE_SHA256="$RECIPE_SHA256" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_SHA="$GITHUB_SHA" \
+            CONTROL_PR="$CONTROL_PR" CONTROL_SHA="$CONTROL_SHA" MERGE_SHA="$MERGE_SHA" \
+            PREFLIGHT_DIGEST="$PREFLIGHT_DIGEST" WORKFLOW_HASH="$WORKFLOW_HASH" python3 - <<'PY'
+          import json, os, re, subprocess, tempfile
+          from pathlib import Path
+          E = os.environ
+          deadline = "TestPersonalMCPRealClientRequestDeadlineIsBounded"
+          synthetic = "TestPersonalDeadlineObservation"
+          denial = "TestPortalManifestScopeDenial"
+          fields = ("call","request","http_scope_authorized","retrieval","return",
+                    "client_done_seen","request_done_seen","retrieval_done_seen")
+          pattern = r"\s*personal_client_integration_test\.go:[0-9]+: " + " ".join(
+              k+r"=(UNKNOWN|[0-9]{1,15}ns)" for k in fields) + r"\n?"
+          def check(condition):
+              if not condition:
+                  raise ValueError
+          def recount(data, name, code, row):
+              started = running = ended = False
+              outcome = package = None
+              for line in data.splitlines():
+                  event = json.loads(line)
+                  action, test = event["Action"], event.get("Test")
+                  check(not ended and event["Package"] == "comparison")
+                  check("Test" not in event or test == name)
+                  if action == "start":
+                      check(not started and not test)
+                      started = True
+                  elif action == "run":
+                      check(started and test and not running and not outcome)
+                      running = True
+                  elif action == "output":
+                      check(started)
+                      output = event["Output"]
+                      if "http_scope_authorized=" in output or "call=" in output and "retrieval_done_seen=" in output:
+                          check(name == deadline and running and test and "trace" not in row)
+                          values = re.fullmatch(pattern,output).groups()
+                          row["trace"] = dict(zip(fields,values))
+                  elif action in ("pass","fail","skip"):
+                      check(started)
+                      if test:
+                          check(running and not outcome)
+                          running = False
+                          outcome = row["test"] = action
+                      else:
+                          check(not running)
+                          ended = True
+                          package = row["package"] = action
+                  else:
+                      raise ValueError
+              check(ended and code == 0 and outcome == package == "pass")
+              if name == deadline:
+                  trace = row["trace"]
+                  def number(k):
+                      return int(trace[k][:-2])
+                  check(number("call") <= number("request") <= number("http_scope_authorized") <=
+                        number("retrieval") <= number("retrieval_done_seen"))
+                  check(number("call") <= number("return"))
+                  # The two sampled context states can be UNKNOWN. Never infer their times.
+              row["accepted"] = True
+          def run(*args, **kwargs):
+              return subprocess.run(args,check=True,stderr=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE,**kwargs).stdout.decode().strip()
+          def git(*args, **kwargs):
+              return run("git",*args,**kwargs)
+          plan = {"base":[deadline,synthetic],"head":[deadline,synthetic,denial]}
+          result = dict(accepted=False, stage="identity", runs={}, images={})
+          out = Path("../comparison.json")
+          try:
+              for k in ("SOURCE_SHA","SOURCE_TREE","BASE_SHA","BASE_TREE","OBS_TREE","WORKFLOW_HASH",
+                        "CONTROL_SHA","GITHUB_SHA","MERGE_SHA","PREFLIGHT_DIGEST","GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT",
+                        "CONTROL_PR","RECIPE_SHA256"):
+                  check(re.fullmatch(r"[0-9a-f]{1,64}",E[k]))
+                  result[k] = E[k]
+              check(E["GITHUB_RUN_ATTEMPT"]=="1" and E["RUNNER_OS"]=="Linux" and E["RUNNER_ARCH"]=="X64")
+              check(git("rev-parse","HEAD") == E["SOURCE_SHA"] and git("rev-parse","HEAD^{tree}") == E["SOURCE_TREE"])
+              check(git("rev-parse","HEAD~5^2") == E["BASE_SHA"] and git("rev-parse","HEAD~5^2^{tree}") == E["BASE_TREE"])
+              check(not git("status","--porcelain"))
+              result["stage"] = "reconstruct"
+              with tempfile.TemporaryDirectory(dir=E["RUNNER_TEMP"]) as tmp:
+                  tmp = Path(tmp)
+                  paths = ["internal/mcpserver/personal_client_integration_test.go",
+                           "internal/mcpserver/personal_deadline_observation_test.go"]
+                  check(git("diff","--name-only","HEAD^","HEAD").splitlines() == paths)
+                  index = dict(os.environ,GIT_INDEX_FILE=str(tmp/"index"))
+                  git("read-tree",E["BASE_SHA"],env=index)
+                  for path in paths:
+                      git("update-index","--add","--cacheinfo","100644,"+git("rev-parse","HEAD:"+path)+","+path,env=index)
+                  check(git("write-tree",env=index) == E["OBS_TREE"])
+                  git("checkout-index","--all","--prefix="+str(tmp/"base")+"/",env=index)
+                  git("checkout-index","--all","--prefix="+str(tmp/"head")+"/")
+                  import hashlib
+                  recipe = "docker/Dockerfile.app.knowhub-release"
+                  for side in plan:
+                      check(hashlib.sha256((tmp/side/recipe).read_bytes()).hexdigest()==E["RECIPE_SHA256"])
+                  dockerfile = tmp/"Dockerfile"
+                  dockerfile.write_bytes((tmp/"head"/recipe).read_bytes()+b"""
+          FROM builder AS prb-deadline
+          COPY --from=builder /app/yanyiwu/ /go/pkg/mod/github.com/yanyiwu/
+          RUN CGO_ENABLED=1 go test -buildvcs=false -p 2 -race -tags anydoc,sqlite_fts5 -c -o /deadline ./internal/mcpserver
+          ARG BUILD_ROUTER
+          RUN if [ "$BUILD_ROUTER" = yes ]; then CGO_ENABLED=1 go test -buildvcs=false -p 2 -race -tags anydoc,sqlite_fts5,prb_manifest_postgres -c -o /router ./internal/router; fi
+          RUN useradd -m -u 10001 prbtest
+          ENV HOME=/home/prbtest
+          USER prbtest
+          """)
+                  result["stage"] = "compare"
+                  for side,names in plan.items():
+                      rows = {n:dict(accepted=False,stage="build") for n in names}
+                      result["runs"][side] = rows
+                      tag = "prb-deadline-"+side+":"+E["GITHUB_RUN_ID"]
+                      try:
+                          subprocess.run(["docker","build","--platform","linux/amd64","--target","prb-deadline",
+                              "--build-arg","BUILD_ROUTER="+("yes" if side=="head" else "no"),
+                              "-f",str(dockerfile),"-t",tag,str(tmp/side)],check=True,
+                              stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=1450)
+                          image = run("docker","image","inspect","--format","{{.Id}}",tag)
+                          check(re.fullmatch("sha256:[a-f0-9]{64}",image))
+                          result["images"][side] = image
+                          for name,row in rows.items():
+                              row["stage"] = "run"
+                              container = "diag-"+side+"-"+name.lower()+"-"+E["GITHUB_RUN_ID"]
+                              try:
+                                  binary = "/router" if name==denial else "/deadline"
+                                  proc = subprocess.run(["docker","run","--rm","--name",container,"--network","none",
+                                      "--platform","linux/amd64","--cpus=2","--memory=3g","--pull=never",image,
+                                      "go","tool","test2json","-t","-p","comparison",binary,"-test.v=test2json",
+                                      "-test.count=1","-test.timeout=90s","-test.run=^"+name+"$"],
+                                      timeout=110,stderr=subprocess.DEVNULL,stdout=subprocess.PIPE)
+                                  row["stage"] = "evidence"
+                                  recount(proc.stdout,name,proc.returncode,row)
+                                  row["stage"] = "complete"
+                              except Exception:
+                                  subprocess.run(["docker","rm","-fv",container],capture_output=True)
+                      except Exception:
+                          pass
+                      finally:
+                          subprocess.run(["docker","image","rm",tag],capture_output=True)
+              check(all(result["runs"][side][n]["accepted"] for side,names in plan.items() for n in names))
+              result.update(accepted=True,stage="complete")
+          except Exception:
+              raise SystemExit("comparison incomplete") from None
+          finally:
+              out.write_text(json.dumps(result,sort_keys=True))
+          PY
+      - name: Seal comparison evidence
+        if: always()
+        env:
+          PRODUCER: ${{ steps.compare.outcome }}
+        run: |
+          set -euo pipefail
+          if [[ ! -s comparison.json || -L comparison.json ]]; then
+            printf '{"accepted":false,"stage":"missing_evidence"}\n' > comparison.tmp
+            mv -f comparison.tmp comparison.json
+            PRODUCER=failure
+          fi
+          sha256sum comparison.json > comparison.sha256
+          [[ "$PRODUCER" == success ]]
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        id: comparison
+        with:
+          name: prb-686-comparison-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            comparison.json
+            comparison.sha256
+          if-no-files-found: error
+          retention-days: 7
+      - if: always()
+        env:
+          FINAL_DIGEST: ${{ steps.comparison.outputs.artifact-digest }}
+        run: |
+          [[ "$FINAL_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          echo "Comparison SHA256 $FINAL_DIGEST" >> "$GITHUB_STEP_SUMMARY"
