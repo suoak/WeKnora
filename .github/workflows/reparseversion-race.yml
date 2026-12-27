@@ -1,0 +1,79 @@
+name: Source model Linux race
+on:
+  pull_request:
+    types: [opened]
+    paths:
+      - 'ci/reparseversion-validation/**'
+      - '.github/workflows/reparseversion-race.yml'
+      - '.github/workflows/.gitattributes'
+permissions:
+  contents: read
+concurrency:
+  group: source-model-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  isolated-race:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      GOPROXY: 'off'
+      GOWORK: 'off'
+      GOFLAGS: '-buildvcs=false'
+      CGO_ENABLED: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Read reviewed pull request source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Prepare hosted Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.26.0'
+          check-latest: false
+          cache: false
+      - name: Validate source manifest and negative tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          harness="$GITHUB_WORKSPACE/ci/reparseversion-validation"
+          archive="$RUNNER_TEMP/source-validation-evidence"
+          mkdir "$archive"
+          printf '%s  %s\n' '2e87ef7a9804095299cd082d8f4673ab239e9a09c5e2ed2af8327f64f77e10fa' "$harness/ci/manifest.json" | sha256sum --check | tee "$archive/manifest-integrity.log"
+          python3 -m unittest discover -s "$harness/ci" -p test_verify_ci.py -v 2>&1 | tee "$archive/negative-tests.log"
+          bash -n "$harness/verify-linux.sh"
+      - name: Baseline then revised race checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          harness="$GITHUB_WORKSPACE/ci/reparseversion-validation"
+          archive="$RUNNER_TEMP/source-validation-evidence"
+          git rev-parse HEAD > "$archive/harness-commit.txt"
+          sha256sum "$harness/ci/verify_ci.py" "$harness/verify-linux.sh" "$harness/ci/manifest.json" > "$archive/harness-files.sha256"
+          aggregate=0
+          for label in baseline revised; do
+            source="$RUNNER_TEMP/source-model-$label"
+            evidence="$archive/$label"
+            mkdir "$source" "$evidence"
+            python3 "$harness/ci/verify_ci.py" materialize --manifest "$harness/ci/manifest.json" --label "$label" --source "$source" > "$archive/bootstrap-$label.json"
+            set +e
+            (cd "$source" && GO126="$(command -v go)" PYTHON_EXE="$(command -v python3)" \
+              SOURCE_LABEL="$label" EVIDENCE_DIR="$evidence" SOURCECHECK="$harness/ci/verify_ci.py" \
+              SOURCE_MANIFEST="$harness/ci/manifest.json" bash "$harness/verify-linux.sh")
+            result=$?
+            set -e
+            printf '%s\n' "$result" > "$evidence/verification.exit"
+            if (( result != 0 )); then aggregate=1; fi
+          done
+          exit "$aggregate"
+      - name: Archive validation results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: source-validation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/source-validation-evidence
+          if-no-files-found: error
+          retention-days: 14

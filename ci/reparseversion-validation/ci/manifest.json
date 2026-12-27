@@ -1,0 +1,173 @@
+{
+  "schema": 2,
+  "targets": {
+    "baseline": {
+      "files": {
+        "go.mod": {
+          "blob_oid": "eafcfdc9d5fab6aaa4fa3671050feb4e9e3d7184",
+          "origin_blob_oid": null,
+          "sha256": "60db36ad105d4570736e2f665034a84986e9966ff60b24cdee21702feb91ee22"
+        },
+        "go.sum": {
+          "blob_oid": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+          "origin_blob_oid": null,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "internal/reparseversion/version.go": {
+          "blob_oid": "a1ffefa2d82ec3f36045e4be20d734ca8a8816f7",
+          "origin_blob_oid": "a1ffefa2d82ec3f36045e4be20d734ca8a8816f7",
+          "sha256": "e76443daad94486d14d590227264a88f940deac41b9bfbd706ebf27ce0477c1c"
+        },
+        "internal/reparseversion/version_test.go": {
+          "blob_oid": "d128a8da9d1706126356f0287766c5afda95d659",
+          "origin_blob_oid": "d128a8da9d1706126356f0287766c5afda95d659",
+          "sha256": "c5ddafe842507e8c8e6600b9c67f4b60ef712c71aff7ce3c42fa7327278f6aa7"
+        }
+      },
+      "tests": [
+        "TestConcurrentAttemptsHaveOneWinnerAndWholeSnapshots",
+        "TestConcurrentPublishAndWriteOnlyRevocation",
+        "TestDefaultOffPersonalBoundaryAndCopies",
+        "TestExact300IdentitiesAndAtomicPublication",
+        "TestExact300IdentitiesAndAtomicPublication/file",
+        "TestExact300IdentitiesAndAtomicPublication/manual",
+        "TestManifestRejectsParentReuseAndRetainedIDs",
+        "TestManifestRejectsParentReuseAndRetainedIDs/empty",
+        "TestManifestRejectsParentReuseAndRetainedIDs/empty_body",
+        "TestManifestRejectsParentReuseAndRetainedIDs/foreign_parent",
+        "TestManifestRejectsParentReuseAndRetainedIDs/kind",
+        "TestManifestRejectsParentReuseAndRetainedIDs/old_ids",
+        "TestManifestRejectsParentReuseAndRetainedIDs/question_parent",
+        "TestManifestRejectsParentReuseAndRetainedIDs/question_parent_id",
+        "TestManifestRejectsParentReuseAndRetainedIDs/text_parent",
+        "TestOrdinaryReparseFailurePreserves300Outputs",
+        "TestOrdinaryReparseFailurePreserves300Outputs/file/external",
+        "TestOrdinaryReparseFailurePreserves300Outputs/file/parse",
+        "TestOrdinaryReparseFailurePreserves300Outputs/file/publish",
+        "TestOrdinaryReparseFailurePreserves300Outputs/file/sql",
+        "TestOrdinaryReparseFailurePreserves300Outputs/manual/external",
+        "TestOrdinaryReparseFailurePreserves300Outputs/manual/parse",
+        "TestOrdinaryReparseFailurePreserves300Outputs/manual/publish",
+        "TestOrdinaryReparseFailurePreserves300Outputs/manual/sql",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope/digest",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope/doc",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope/duplicate",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope/kb",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope/missing",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope/tenant",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope/version",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope/wrong_id",
+        "TestRevocationAndRegrantFenceEveryDelivery",
+        "TestRevocationAndRegrantFenceEveryDelivery/false",
+        "TestRevocationAndRegrantFenceEveryDelivery/true",
+        "TestTaskScopeAndCandidateCannotBeReused",
+        "TestUnknownCommitNeverCleansOrReplays",
+        "TestUnknownCommitNeverCleansOrReplays/1",
+        "TestUnknownCommitNeverCleansOrReplays/2"
+      ]
+    },
+    "revised": {
+      "files": {
+        "go.mod": {
+          "blob_oid": "eafcfdc9d5fab6aaa4fa3671050feb4e9e3d7184",
+          "origin_blob_oid": null,
+          "sha256": "60db36ad105d4570736e2f665034a84986e9966ff60b24cdee21702feb91ee22"
+        },
+        "go.sum": {
+          "blob_oid": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+          "origin_blob_oid": null,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "internal/reparseversion/review_regression_test.go": {
+          "blob_oid": "31fbf22fb3a010b32b916f89efa2b1466340a949",
+          "origin_blob_oid": "31fbf22fb3a010b32b916f89efa2b1466340a949",
+          "sha256": "796af72d41790b48d33d5a02de2f759f216fb032e74dbdd0f98e64208cdeaef7"
+        },
+        "internal/reparseversion/version.go": {
+          "blob_oid": "2b60d8a0b5e1ff7525b4c1070b5fcb617ad2c5de",
+          "origin_blob_oid": "2b60d8a0b5e1ff7525b4c1070b5fcb617ad2c5de",
+          "sha256": "c08fdd735e9a3692eb72965ce17b6d8f583020827c9f54278875c7cc0afd405f"
+        },
+        "internal/reparseversion/version_test.go": {
+          "blob_oid": "4fdcbb880b46e79959135d445d5ace8ade550ca8",
+          "origin_blob_oid": "4fdcbb880b46e79959135d445d5ace8ade550ca8",
+          "sha256": "f9809205edf2fe58cdd423d502a10411b85f9ca019b297e04260a3e581c0b5e2"
+        }
+      },
+      "tests": [
+        "TestActiveLifecycleOperationsInterleaveWithRevocation",
+        "TestCanonicalManifestEscapingAndOrder",
+        "TestConcurrentAttemptsHaveOneWinnerAndWholeSnapshots",
+        "TestConcurrentFullLifecycleWithRevocationAndReconciliation",
+        "TestConcurrentPublishAndWriteOnlyRevocation",
+        "TestDecisionReceiptCannotResolveAnotherAttempt",
+        "TestDefaultOffPersonalBoundaryAndCopies",
+        "TestExact300IdentitiesAndAtomicPublication",
+        "TestExact300IdentitiesAndAtomicPublication/file",
+        "TestExact300IdentitiesAndAtomicPublication/manual",
+        "TestIndexOrderCapabilitiesAndNoFallback",
+        "TestIndexOrderCapabilitiesAndNoFallback/external",
+        "TestIndexOrderCapabilitiesAndNoFallback/namespace_isolation",
+        "TestIndexOrderCapabilitiesAndNoFallback/readiness",
+        "TestIndexOrderCapabilitiesAndNoFallback/sql",
+        "TestIndexOrderCapabilitiesAndNoFallback/system",
+        "TestIndexOrderCapabilitiesAndNoFallback/version_filter",
+        "TestManifestRejectsParentReuseAndRetainedIDs",
+        "TestManifestRejectsParentReuseAndRetainedIDs/empty",
+        "TestManifestRejectsParentReuseAndRetainedIDs/empty_body",
+        "TestManifestRejectsParentReuseAndRetainedIDs/foreign_parent",
+        "TestManifestRejectsParentReuseAndRetainedIDs/kind",
+        "TestManifestRejectsParentReuseAndRetainedIDs/old_ids",
+        "TestManifestRejectsParentReuseAndRetainedIDs/question_parent",
+        "TestManifestRejectsParentReuseAndRetainedIDs/question_parent_id",
+        "TestManifestRejectsParentReuseAndRetainedIDs/text_parent",
+        "TestOrdinaryReparseFailurePreserves300Outputs",
+        "TestOrdinaryReparseFailurePreserves300Outputs/file/external",
+        "TestOrdinaryReparseFailurePreserves300Outputs/file/parse",
+        "TestOrdinaryReparseFailurePreserves300Outputs/file/publish",
+        "TestOrdinaryReparseFailurePreserves300Outputs/file/sql",
+        "TestOrdinaryReparseFailurePreserves300Outputs/manual/external",
+        "TestOrdinaryReparseFailurePreserves300Outputs/manual/parse",
+        "TestOrdinaryReparseFailurePreserves300Outputs/manual/publish",
+        "TestOrdinaryReparseFailurePreserves300Outputs/manual/sql",
+        "TestPhysicalReceiptBindingAndReadiness",
+        "TestPhysicalReceiptBindingAndReadiness/backend",
+        "TestPhysicalReceiptBindingAndReadiness/base",
+        "TestPhysicalReceiptBindingAndReadiness/dimension",
+        "TestPhysicalReceiptBindingAndReadiness/epoch",
+        "TestPhysicalReceiptBindingAndReadiness/generation",
+        "TestPhysicalReceiptBindingAndReadiness/model",
+        "TestPhysicalReceiptBindingAndReadiness/namespace",
+        "TestPhysicalReceiptBindingAndReadiness/not_queryable",
+        "TestPhysicalReceiptBindingAndReadiness/proof_digest",
+        "TestPhysicalReceiptBindingAndReadiness/proof_revision",
+        "TestPhysicalReceiptBindingAndReadiness/proof_target",
+        "TestPhysicalReceiptBindingAndReadiness/proof_token",
+        "TestPhysicalReceiptBindingAndReadiness/revision",
+        "TestPhysicalReceiptBindingAndReadiness/task",
+        "TestPhysicalReceiptBindingAndReadiness/token_scope",
+        "TestReachableReviewBranches",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope/digest",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope/doc",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope/duplicate",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope/kb",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope/missing",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope/tenant",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope/version",
+        "TestReceiptRejectsSameCountWrongIdentityAndScope/wrong_id",
+        "TestRevocationAndRegrantFenceEveryDelivery",
+        "TestRevocationAndRegrantFenceEveryDelivery/false",
+        "TestRevocationAndRegrantFenceEveryDelivery/true",
+        "TestTaskScopeAndCandidateCannotBeReused",
+        "TestUnknownCommitNeverCleansOrReplays",
+        "TestUnknownCommitNeverCleansOrReplays/1",
+        "TestUnknownCommitNeverCleansOrReplays/2",
+        "TestUnknownRevokedLateDecisionConvergesWithoutRestoringAccess",
+        "TestUnknownRevokedLateDecisionConvergesWithoutRestoringAccess/1",
+        "TestUnknownRevokedLateDecisionConvergesWithoutRestoringAccess/2"
+      ]
+    }
+  }
+}
