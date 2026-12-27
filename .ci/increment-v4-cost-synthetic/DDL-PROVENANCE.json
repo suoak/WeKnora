@@ -1,0 +1,129 @@
+{
+  "public_source_commit": "48810a43448f5dba834d6258b0b3ab839a0f03f9",
+  "through_version": 3074,
+  "projection_compatible_subset_not_full_app_schema": true,
+  "source_refs_type": "JSONB",
+  "span_updated_at_not_null": true,
+  "http_success_without_finish_permitted_by_ddl": true,
+  "obsolete_chunks_tenant_index_not_added": true,
+  "statements": [
+    {
+      "file": "000000_init.up.sql",
+      "kind": "CREATE",
+      "table": "knowledges",
+      "sha256": "249f34e18d8f316531d95b7711e08b28ab47fbd583c70c35f77f4f5afdf0c24d"
+    },
+    {
+      "file": "000000_init.up.sql",
+      "kind": "CREATE",
+      "table": "chunks",
+      "sha256": "686e8772911b7a5dce631c4d0954fdd0f419e9356d829748ee21480859bb4f1c"
+    },
+    {
+      "file": "000037_wiki_and_indexing.up.sql",
+      "kind": "CREATE",
+      "table": "wiki_pages",
+      "sha256": "ea876452faa526b62c06783aef83960bfec9ca710a010307bee631dbc77cc713"
+    },
+    {
+      "file": "000041_task_queue_and_wiki_indexes.up.sql",
+      "kind": "CREATE",
+      "table": "task_pending_ops",
+      "sha256": "7fc669637ee1640779a05d89cde4b47a9ca0fb84e4c87b3a3714f2a400a5cfd5"
+    },
+    {
+      "file": "000041_task_queue_and_wiki_indexes.up.sql",
+      "kind": "CREATE",
+      "table": "task_dead_letters",
+      "sha256": "927bd5af04b17b907d62cb94988056fef642d66758601e470dfe4b482f2441d4"
+    },
+    {
+      "file": "000055_knowledge_processing_spans.up.sql",
+      "kind": "CREATE",
+      "table": "knowledge_processing_spans",
+      "sha256": "e9475812adc8f759f7c54e257aa28d3e4363eef66891e800e4d2b3ce8de48f16"
+    },
+    {
+      "file": "003053_physical_model_calls.up.sql",
+      "kind": "CREATE",
+      "table": "physical_model_calls",
+      "sha256": "d671c5cf97aa7ecc6860fa8c9b3599c1b90677032a9011bddb2eb4ebe6cdf9ac"
+    },
+    {
+      "file": "000001_agent.up.sql",
+      "kind": "ALTER",
+      "sha256": "1813b9f498a2605d50322fd26b5957c01d13ba8979a8f88cd3aff9c302518633"
+    },
+    {
+      "file": "000066_expand_knowledge_span_name.up.sql",
+      "kind": "ALTER",
+      "sha256": "dcbaca0ad4e4fed69168f4ed23ad86d619fbdecf6bceeb0c4dcd4106e237c6f8"
+    },
+    {
+      "file": "000000_init.up.sql",
+      "kind": "INDEX",
+      "name": "idx_knowledges_tenant_id",
+      "sha256": "3a22c54082d38109594e4bc0018aaf0a164314e3a9d1ce9111bf7daead474958"
+    },
+    {
+      "file": "000000_init.up.sql",
+      "kind": "INDEX",
+      "name": "idx_knowledges_base_id",
+      "sha256": "ea795d10ee38a2924aea1a95d535d4d82aa9087355139fea1c1aa753c970c058"
+    },
+    {
+      "file": "000026_chunks_query_indexes.up.sql",
+      "kind": "INDEX",
+      "name": "idx_chunks_knowledge_enabled",
+      "sha256": "2af9ee11f090ca367632ea67bbf1f799673824a66c53900eebdbf063f8387a5a"
+    },
+    {
+      "file": "000041_task_queue_and_wiki_indexes.up.sql",
+      "kind": "INDEX",
+      "name": "idx_task_pending_ops_scope",
+      "sha256": "35585d503326e2e3fa77172d3b4125acb7b3411d1d2978e09c5d5f34c41f206d"
+    },
+    {
+      "file": "000041_task_queue_and_wiki_indexes.up.sql",
+      "kind": "INDEX",
+      "name": "idx_task_pending_ops_tenant",
+      "sha256": "c865a0c5178737d136daefd4581bc4af22693143504392ec0b43bf658f791b9f"
+    },
+    {
+      "file": "000041_task_queue_and_wiki_indexes.up.sql",
+      "kind": "INDEX",
+      "name": "idx_task_dead_letters_scope",
+      "sha256": "5cde3734e5a3f88c58233dc1a93135606b3d326cd4b0caf3c9b33fd916dd8def"
+    },
+    {
+      "file": "000041_task_queue_and_wiki_indexes.up.sql",
+      "kind": "INDEX",
+      "name": "idx_task_dead_letters_tenant",
+      "sha256": "f569286febf983739623cfff93f59df2aed0d1613f1b11e8825178327915ae7f"
+    },
+    {
+      "file": "000041_task_queue_and_wiki_indexes.up.sql",
+      "kind": "INDEX",
+      "name": "idx_task_dead_letters_task_type",
+      "sha256": "3e8de6f48ce06ebf8fc51bacc1aa0e1d1f31b2a6b7c7bd7559f0a5fb3a4e68d0"
+    },
+    {
+      "file": "000055_knowledge_processing_spans.up.sql",
+      "kind": "INDEX",
+      "name": "idx_kpspan_knowledge_attempt",
+      "sha256": "6a404b051d1e3e86a2188c8cb5f979fde5a27d4b5c8c7d3791a01b7c7ee6bb3b"
+    },
+    {
+      "file": "000055_knowledge_processing_spans.up.sql",
+      "kind": "INDEX",
+      "name": "idx_kpspan_status_started",
+      "sha256": "dc8e15ef39575de0206587f63af21a510e63733fe1007cb11f253088884c4680"
+    },
+    {
+      "file": "000055_knowledge_processing_spans.up.sql",
+      "kind": "INDEX",
+      "name": "idx_kpspan_parent",
+      "sha256": "2649fda6550764830f0558ac6ce24f1826a4ed9d3aad67c96782b992c310d5aa"
+    }
+  ]
+}
