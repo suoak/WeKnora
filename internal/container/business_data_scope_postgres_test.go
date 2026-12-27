@@ -173,6 +173,9 @@ VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','synthetic-source','sample_table'
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `UPDATE business_data_sources SET credential_ciphertext=$1`, envelope)
 	require.NoError(t, err)
+	endpoint, err := runtime.Assembly.Configs.ApprovedSource(ctx, "synthetic-source")
+	require.Equal(t, businessdata.CodeSourceUnavailable, businessdata.CodeOf(err))
+	require.Empty(t, endpoint.SourceID, "the unapproved runtime must not expose an endpoint")
 	store, employee := &unapprovedKnowledgeStore{}, unapprovedKnowledgeEmployee{}
 	knowledge := &service.PortalMCPKnowledge{Resolver: &access.PortalMCPResolver{
 		Enabled: true, PublishedDefaults: true, Directory: unapprovedKnowledgeDirectory{}, Store: store,
@@ -209,19 +212,75 @@ VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','synthetic-source','sample_table'
 			require.NotContains(t, w.Body.String(), name)
 		}
 	})
-	for _, tool := range []string{"list_data_tables", "get_data_table_schema", "query_business_data"} {
-		t.Run(tool, func(t *testing.T) {
+	queryIDs := make(map[string]bool)
+	for _, expected := range []struct {
+		tool        string
+		code        businessdata.Code
+		rpcStatus   businessdata.FailureStatus
+		auditStatus string
+	}{
+		{"list_data_tables", businessdata.CodePermissionDenied, businessdata.FailureStatusDenied, "denied"},
+		{"get_data_table_schema", businessdata.CodePermissionDenied, businessdata.FailureStatusDenied, "denied"},
+		{"query_business_data", businessdata.CodeSourceUnavailable, businessdata.FailureStatusError, "source_error"},
+	} {
+		t.Run(expected.tool, func(t *testing.T) {
 			arguments := `{}`
-			if tool == "get_data_table_schema" {
+			if expected.tool == "get_data_table_schema" {
 				arguments = `{"table_id":"sample_table"}`
 			}
-			if tool == "query_business_data" {
+			if expected.tool == "query_business_data" {
 				arguments = `{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],"limit":1}`
 			}
 			w := post(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` +
-				tool + `","arguments":` + arguments + `}}`)
-			require.Contains(t, w.Body.String(), "SOURCE_UNAVAILABLE")
+				expected.tool + `","arguments":` + arguments + `}}`)
+			require.Equal(t, http.StatusOK, w.Code)
+			var rpc struct {
+				JSONRPC string `json:"jsonrpc"`
+				ID      int    `json:"id"`
+				Result  struct {
+					IsError bool `json:"isError"`
+					Content []struct {
+						Type string `json:"type"`
+						Text string `json:"text"`
+					} `json:"content"`
+					StructuredContent json.RawMessage `json:"structuredContent"`
+				} `json:"result"`
+				Error json.RawMessage `json:"error"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &rpc))
+			require.Equal(t, "2.0", rpc.JSONRPC)
+			require.Equal(t, 1, rpc.ID)
+			require.Empty(t, rpc.Error)
+			require.True(t, rpc.Result.IsError)
+			require.Len(t, rpc.Result.Content, 1)
+			require.Equal(t, "text", rpc.Result.Content[0].Type)
+			require.Empty(t, rpc.Result.StructuredContent)
+			var members map[string]json.RawMessage
+			text := []byte(rpc.Result.Content[0].Text)
+			require.NoError(t, json.Unmarshal(text, &members))
+			require.Len(t, members, 3, "failure payload must contain no business data or hidden metadata")
+			for _, name := range []string{"query_id", "status", "error_code"} {
+				require.Contains(t, members, name)
+			}
+			var payload businessdata.FailurePayload
+			require.NoError(t, json.Unmarshal(text, &payload))
+			require.Equal(t, expected.code, payload.ErrorCode)
+			require.Equal(t, expected.rpcStatus, payload.Status)
+			require.Len(t, payload.QueryID, 36)
+			require.False(t, queryIDs[payload.QueryID], "each tool must own a separate audited attempt")
+			queryIDs[payload.QueryID] = true
 			require.NotContains(t, w.Body.String(), "sample_table")
+			for _, secret := range []string{"synthetic-user", "synthetic-password", "synthetic-key"} {
+				require.NotContains(t, w.Body.String(), secret)
+			}
+			var loggedTool, status, code string
+			var sqlStarted bool
+			require.NoError(t, db.QueryRowContext(ctx, `SELECT tool_name,status,error_code,sql_started_at IS NOT NULL
+FROM business_data_query_logs WHERE query_id=$1`, payload.QueryID).Scan(&loggedTool, &status, &code, &sqlStarted))
+			require.Equal(t, expected.tool, loggedTool)
+			require.Equal(t, expected.auditStatus, status)
+			require.Equal(t, string(expected.code), code)
+			require.False(t, sqlStarted)
 		})
 	}
 	t.Run("knowledge_allowed", func(t *testing.T) {
@@ -263,9 +322,14 @@ VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','synthetic-source','sample_table'
 		require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM business_data_admin_audits`).Scan(&audits))
 		require.Equal(t, 1, audits)
 	})
-	var denied, started int
-	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*),count(sql_started_at)
-FROM business_data_query_logs WHERE status='denied' AND error_code='SOURCE_UNAVAILABLE'`).Scan(&denied, &started))
-	require.Equal(t, 3, denied)
+	var attempts, started, denied, sourceErrors int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*),count(sql_started_at),
+count(*) FILTER (WHERE status='denied' AND error_code='PERMISSION_DENIED'),
+count(*) FILTER (WHERE status='source_error' AND error_code='SOURCE_UNAVAILABLE')
+FROM business_data_query_logs`).Scan(&attempts, &started, &denied, &sourceErrors))
+	require.Len(t, queryIDs, 3)
+	require.Equal(t, 3, attempts)
 	require.Zero(t, started)
+	require.Equal(t, 2, denied)
+	require.Equal(t, 1, sourceErrors)
 }
