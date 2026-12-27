@@ -1,0 +1,89 @@
+name: Synthetic PostgreSQL client startup experiment
+on:
+  push:
+    branches: [verify/pgpass-factor-v11-20261227]
+permissions:
+  contents: read
+concurrency:
+  group: synthetic-pgpass-factor-v11-one-attempt
+  cancel-in-progress: false
+jobs:
+  disposable-pg:
+    if: github.event.created == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      IMAGE: docker.io/library/postgres@sha256:3a69b9de644363f30110fbaa78b9e3298ce71bb1aa9124c0b0ceb0a2602c3283
+      EXPECTED_SUMS: 56193ec5cb84c8320b7929e0f2665540a03b0b1f28f35164e717bff6fe2cb87b
+    steps:
+      - name: Checkout exact reviewed synthetic snapshot
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: .ci/pgpass-factor-v11
+      - name: Verify manifest, reject extra files and stage a fresh copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sums="$(sha256sum .ci/pgpass-factor-v11/SHA256SUMS.txt | cut -d ' ' -f 1)"
+          test "$sums" = "$EXPECTED_SUMS"
+          (cd .ci/pgpass-factor-v11 && sha256sum -c SHA256SUMS.txt)
+          (cd .ci/pgpass-factor-v11 && python3 -B -m unittest -v test_factor test_fixture_guard)
+          parent="$(mktemp -d /tmp/pg-probe.XXXXXX)"
+          python3 -B .ci/pgpass-factor-v11/factor_verify.py .ci/pgpass-factor-v11 "$parent/bundle"
+          mkdir -m 700 "$parent/home" "$parent/docker"
+          printf 'PROBE_PARENT=%s\n' "$parent" >> "$GITHUB_ENV"
+      - name: Preload exact public image anonymously in trusted preparation
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout -k 5 120 docker --config "$PROBE_PARENT/docker" pull --platform linux/amd64 "$IMAGE"
+          test "$(docker --config "$PROBE_PARENT/docker" image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE")" = linux/amd64
+          printf 'FIXED_PUBLIC_IMAGE=%s\n' "$IMAGE"
+          printf 'REVIEWED_HEAD=%s\n' "$GITHUB_SHA"
+      - name: Verify saved image config and executable capabilities before database fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          cleanup() {
+            timeout -k 5 45 env -i PATH=/usr/local/bin:/usr/bin:/bin TMPDIR=/tmp \
+              HOME="$PROBE_PARENT/home" DOCKER_CONFIG="$PROBE_PARENT/docker" \
+              PYTHONDONTWRITEBYTECODE=1 python3 -B "$PROBE_PARENT/bundle/cleanup_owned.py" "$PROBE_PARENT/owned-containers.txt"
+          }
+          trap cleanup EXIT
+          timeout -k 10 240 env -i \
+            PATH=/usr/local/bin:/usr/bin:/bin TMPDIR=/tmp \
+            HOME="$PROBE_PARENT/home" DOCKER_CONFIG="$PROBE_PARENT/docker" \
+            PROBE_LEDGER="$PROBE_PARENT/owned-containers.txt" \
+            PYTHONDONTWRITEBYTECODE=1 \
+            python3 -B "$PROBE_PARENT/bundle/preflight_image.py" "$PROBE_PARENT/preflight.json"
+      - name: Run exactly 28 contracted observations once
+        shell: bash
+        run: |
+          set -euo pipefail
+          cleanup() {
+            timeout -k 5 45 env -i PATH=/usr/local/bin:/usr/bin:/bin TMPDIR=/tmp \
+              HOME="$PROBE_PARENT/home" DOCKER_CONFIG="$PROBE_PARENT/docker" \
+              PYTHONDONTWRITEBYTECODE=1 python3 -B "$PROBE_PARENT/bundle/cleanup_owned.py" "$PROBE_PARENT/owned-containers.txt"
+          }
+          trap cleanup EXIT
+          timeout -k 10 720 env -i \
+            PATH=/usr/local/bin:/usr/bin:/bin TMPDIR=/tmp \
+            HOME="$PROBE_PARENT/home" DOCKER_CONFIG="$PROBE_PARENT/docker" \
+            PROBE_LEDGER="$PROBE_PARENT/owned-containers.txt" \
+            PROBE_PREFLIGHT="$PROBE_PARENT/preflight.json" \
+            PYTHONDONTWRITEBYTECODE=1 \
+            python3 -B "$PROBE_PARENT/bundle/factor_probe.py"
+      - name: Always remove only ledgered, labeled synthetic containers
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test -n "${PROBE_PARENT:-}"; then
+            timeout -k 5 45 env -i PATH=/usr/local/bin:/usr/bin:/bin TMPDIR=/tmp \
+              HOME="$PROBE_PARENT/home" DOCKER_CONFIG="$PROBE_PARENT/docker" \
+              PYTHONDONTWRITEBYTECODE=1 python3 -B "$PROBE_PARENT/bundle/cleanup_owned.py" "$PROBE_PARENT/owned-containers.txt"
+          fi
