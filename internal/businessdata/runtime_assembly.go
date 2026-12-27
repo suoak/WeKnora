@@ -21,6 +21,14 @@ type RuntimeAssemblyConfig struct {
 	// SourceID is the server-approved logical source for metadata tools.
 	// Empty keeps metadata tools fail-closed.
 	SourceID string
+	// SourceScope is a trusted deployment approval, never request input.
+	// Nil keeps every runtime source/catalog unavailable, including PG rows
+	// marked verified. No production scope is inferred from identifier syntax.
+	SourceScope *TrustedSourceScope
+	// Optional trusted deployment file plus independently approved file digest.
+	// Empty keeps the runtime unbound; malformed or ambiguous input is refused.
+	SourceScopeFile   string
+	SourceScopeSHA256 string
 	// SystemKey overrides the AES-256 key for trusted tests. When nil and the
 	// assembly is enabled, SystemKeyFunc is consulted once. A non-nil invalid
 	// key fails closed with SOURCE_UNAVAILABLE without consulting the func.
@@ -77,6 +85,13 @@ func (r *RuntimeAssembly) Enabled() bool {
 // BUSINESS_DATA_UNSUPPORTED. A configured environment without a valid
 // AES-256 key (SystemKey or SystemKeyFunc) fails closed with SOURCE_UNAVAILABLE.
 func BuildRuntimeAssembly(ctx context.Context, cfg RuntimeAssemblyConfig) (*RuntimeAssembly, error) {
+	return buildRuntimeAssembly(ctx, cfg, OpenPGPools)
+}
+
+func buildRuntimeAssembly(
+	ctx context.Context, cfg RuntimeAssemblyConfig,
+	openPools func(context.Context, string, NowFunc) (*PGPools, error),
+) (*RuntimeAssembly, error) {
 	if err := ValidateAssemblyConfig(cfg.Assembly); err != nil {
 		return nil, err
 	}
@@ -93,6 +108,22 @@ func BuildRuntimeAssembly(ctx context.Context, cfg RuntimeAssemblyConfig) (*Runt
 	}
 	if cfg.SourceID != "" && (len(cfg.SourceID) > 128 || containsControl(cfg.SourceID)) {
 		return nil, codeError(CodeInvalidArguments)
+	}
+	if cfg.SourceScopeFile != "" || cfg.SourceScopeSHA256 != "" {
+		if cfg.SourceScope != nil {
+			return nil, codeError(CodeSourceUnavailable)
+		}
+		scope, err := LoadTrustedSourceScopeFile(cfg.SourceScopeFile, cfg.SourceScopeSHA256)
+		if err != nil {
+			return nil, err
+		}
+		cfg.SourceScope = scope
+	}
+	// Phase one approves exactly nine mappings. Generic compiler/engine tests
+	// may use smaller manifests; only the application deployment has this cap.
+	if cfg.SourceScope != nil &&
+		(len(cfg.SourceScope.tables) != 9 || cfg.SourceID != cfg.SourceScope.binding.SourceID) {
+		return nil, codeError(CodeSourceUnavailable)
 	}
 	now := cfg.Now
 	if now == nil {
@@ -116,10 +147,11 @@ func BuildRuntimeAssembly(ctx context.Context, cfg RuntimeAssemblyConfig) (*Runt
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	pools, err := OpenPGPools(ctx, cfg.PGDSN, now)
+	pools, err := openPools(ctx, cfg.PGDSN, now)
 	if err != nil {
 		return nil, err
 	}
+	pools.sourceBoundary = &sourceBoundary{scope: cfg.SourceScope}
 	control, err := NewPGBeginAdmission(pools, cfg.InstanceID, nil, nil)
 	if err != nil {
 		_ = pools.Close()

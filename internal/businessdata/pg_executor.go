@@ -854,15 +854,11 @@ func (x *PGExecutor) serverUUIDFor(ctx context.Context, sourceID string) string 
 	if x.Control == nil || x.Control.pools == nil || x.Control.pools.business == nil {
 		return ""
 	}
-	readCtx, cancel := boundedReadContext(ctx, PGStatementTimeout)
-	defer cancel()
-	var uuid string
-	if err := x.Control.pools.business.QueryRowContext(readCtx,
-		`SELECT server_uuid FROM business_data_sources WHERE source_id = $1`, sourceID).
-		Scan(&uuid); err != nil {
+	row, err := NewPGSourceConfigs(x.Control).readSource(ctx, sourceID)
+	if err != nil {
 		return ""
 	}
-	return uuid
+	return row.ServerUUID
 }
 
 func (x *PGExecutor) releaseConfirmed(sess ExecSession) {

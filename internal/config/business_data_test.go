@@ -40,6 +40,34 @@ func TestBusinessDataDefaultsAndEnvironment(t *testing.T) {
 	require.True(t, cfg.PersonalMCP.BusinessData.Enabled)
 }
 
+func TestBusinessDataTrustedSourceScopeConfiguration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "approval-path-canary.json")
+	t.Setenv("PERSONAL_MCP_BUSINESS_DATA_TRUSTED_SOURCE_SCOPE_FILE", path)
+	t.Setenv("PERSONAL_MCP_BUSINESS_DATA_TRUSTED_SOURCE_SCOPE_SHA256", strings.Repeat("1", 64))
+	v := viper.New()
+	registerBusinessData(v)
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	v.AutomaticEnv()
+	var cfg Config
+	require.NoError(t, v.Unmarshal(&cfg, func(dc *mapstructure.DecoderConfig) { dc.TagName = "yaml" }))
+	c := cfg.PersonalMCP.BusinessData
+	require.Equal(t, path, c.TrustedSourceScopeFile)
+	require.Equal(t, strings.Repeat("1", 64), c.TrustedSourceScopeSHA256)
+	p := businessConfigFixture(t)
+	p.Enabled, p.BusinessData.Enabled = true, true
+	p.BusinessData.PGDSN = "postgres://synthetic@localhost/test"
+	p.BusinessData.InstanceID, p.BusinessData.SourceID = "instance", "source"
+	p.BusinessData.TrustedSourceScopeFile, p.BusinessData.TrustedSourceScopeSHA256 = path, c.TrustedSourceScopeSHA256
+	require.NoError(t, ValidateBusinessData(p))
+	p.BusinessData.TrustedSourceScopeSHA256 = "invalid"
+	err := ValidateBusinessData(p)
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "approval-path-canary")
+	encoded, err := json.Marshal(c)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "approval-path-canary")
+}
+
 func TestBusinessDataValidationAndSecretRedaction(t *testing.T) {
 	p := businessConfigFixture(t)
 	p.Enabled, p.BusinessData.Enabled = true, true

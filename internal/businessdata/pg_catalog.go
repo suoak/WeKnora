@@ -40,6 +40,7 @@ type pgSourceRow struct {
 	CatalogVersion    int64
 	CredentialKeyID   string
 	CredentialVersion int64
+	ServerUUID        string
 }
 
 func (p *PGSourceConfigs) now() time.Time {
@@ -82,8 +83,25 @@ func (p *PGSourceConfigs) readSource(ctx context.Context, sourceID string) (pgSo
 func readSourceRowTx(
 	ctx context.Context, tx *sql.Tx, sourceID string, lock bool,
 ) (pgSourceRow, error) {
+	row, err := readManagementSourceRowTx(ctx, tx, sourceID, lock)
+	if err != nil {
+		return pgSourceRow{}, err
+	}
+	if boundary := boundaryFromContext(ctx); boundary != nil {
+		if err := boundary.scope.validateSource(row); err != nil {
+			return pgSourceRow{}, err
+		}
+	}
+	return row, nil
+}
+
+// This private existence read is only for management GET and deny/revoke.
+// It never changes context or authorizes any subsequent data/catalog read.
+func readManagementSourceRowTx(
+	ctx context.Context, tx *sql.Tx, sourceID string, lock bool,
+) (pgSourceRow, error) {
 	query := `SELECT source_id, enabled, tombstone_at, host, port, database_name, tls_mode,
-       config_version, catalog_version, credential_key_id, credential_version
+       config_version, catalog_version, credential_key_id, credential_version, server_uuid
 FROM business_data_sources WHERE source_id = $1`
 	if lock {
 		query += ` FOR SHARE`
@@ -92,7 +110,7 @@ FROM business_data_sources WHERE source_id = $1`
 	err := tx.QueryRowContext(ctx, query, sourceID).Scan(
 		&row.SourceID, &row.Enabled, &row.Tombstone, &row.Host, &row.Port,
 		&row.Database, &row.TLSMode, &row.ConfigVersion, &row.CatalogVersion,
-		&row.CredentialKeyID, &row.CredentialVersion)
+		&row.CredentialKeyID, &row.CredentialVersion, &row.ServerUUID)
 	if err != nil {
 		return pgSourceRow{}, err
 	}
@@ -257,6 +275,11 @@ func (p *PGSourceCatalog) Load(ctx context.Context, sourceID string) (Catalog, e
 func loadCatalogTx(
 	ctx context.Context, tx *sql.Tx, sourceID string, catalogVersion, sourceVersion int64, lock bool,
 ) (Catalog, error) {
+	if boundary := boundaryFromContext(ctx); boundary != nil {
+		if err := boundary.scope.validateVersions(sourceID, catalogVersion, sourceVersion); err != nil {
+			return Catalog{}, err
+		}
+	}
 	if catalogVersion < 1 || sourceVersion < 1 {
 		return Catalog{}, codeError(CodeSchemaChanged)
 	}
@@ -311,6 +334,9 @@ FROM business_data_tables WHERE source_id = $1 ORDER BY table_id` + lockSQL
 	}
 	_ = tRows.Close()
 	if len(catalog.Tables) == 0 {
+		if boundary := boundaryFromContext(ctx); boundary != nil {
+			return Catalog{}, boundary.scope.validateCatalog(catalog, sourceVersion)
+		}
 		// Validate still requires a positive version; no tables means the
 		// catalog exposes nothing and callers deny on empty visibility.
 		return catalog, nil
@@ -382,6 +408,11 @@ FROM business_data_fields WHERE source_id = $1 ORDER BY table_id, ordinal` + loc
 	}
 	if err := catalog.Validate(); err != nil {
 		return Catalog{}, codeError(CodeSchemaChanged)
+	}
+	if boundary := boundaryFromContext(ctx); boundary != nil {
+		if err := boundary.scope.validateCatalog(catalog, sourceVersion); err != nil {
+			return Catalog{}, err
+		}
 	}
 	return catalog, nil
 }

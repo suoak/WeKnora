@@ -50,8 +50,12 @@ func (e *CommitUncertainError) QueryID() string {
 // the same approved PG primary over separate *sql.DB instances; neither uses
 // the application pool.
 type PGPools struct {
-	business    *sql.DB
-	maintenance *sql.DB
+	// Runtime deployments always install a boundary, even without a binding.
+	// The standalone engine remains source-agnostic; the application runtime
+	// always installs this deployment boundary.
+	sourceBoundary *sourceBoundary
+	business       *sql.DB
+	maintenance    *sql.DB
 	// bizSlots enforces non-blocking in-flight <=4 local protection so a
 	// request never queues unboundedly inside database/sql.
 	bizSlots chan struct{}
@@ -206,6 +210,9 @@ func (p *PGPools) withBusinessTx(
 		return codeError(CodeCoordinatorUnavailable)
 	}
 	defer func() { _ = conn.Close() }()
+	if p.sourceBoundary != nil {
+		ctx = context.WithValue(ctx, sourceBoundaryKey{}, p.sourceBoundary)
+	}
 	return p.runBoundedTx(ctx, conn, deadline, queryID, fn)
 }
 

@@ -109,14 +109,11 @@ func (a *PGBeginAdmission) AdmitExecution(
 	err = a.pools.withBusinessTx(ctx, inv.AbsoluteDeadline(), inv.QueryID(),
 		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
 			// 1. owner user row (FOR UPDATE).
-			var active bool
-			var deletedAt sql.NullTime
-			if err := tx.QueryRowContext(txCtx, `
-SELECT is_active, deleted_at FROM users WHERE id = $1 FOR UPDATE`,
-				inv.UserID()).Scan(&active, &deletedAt); err != nil {
+			owner, err := lockBusinessOwner(txCtx, tx, inv.UserID(), true)
+			if err != nil {
 				return codeError(CodePermissionDenied)
 			}
-			if !active || deletedAt.Valid {
+			if !owner.allowed() {
 				return codeError(CodePermissionDenied)
 			}
 
@@ -143,6 +140,10 @@ FROM tenant_api_keys WHERE id = $1 FOR UPDATE`,
 			}
 
 			// 3. source row (FOR SHARE): enabled, live, versions.
+			if err := validateTrustedSourceTx(txCtx, tx, in.SourceID,
+				in.CatalogVersion, in.SourceVersion, in.TableID, in.References); err != nil {
+				return codeError(CodePermissionDenied)
+			}
 			var sourceEnabled bool
 			var tombstone sql.NullTime
 			var catalogVersion, configVersion int64

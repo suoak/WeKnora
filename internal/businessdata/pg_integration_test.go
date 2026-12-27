@@ -107,7 +107,8 @@ func newPGFixture(t *testing.T) *pgFixture {
 			t.Fatalf("seed exec: %v", err)
 		}
 	}
-	execAll(`INSERT INTO users (id, username, email, is_active) VALUES ($1,'syn','syn@example.invalid',true)`, userID)
+	execAll(`INSERT INTO users (id, username, email, is_active, is_system_admin)
+VALUES ($1,'syn','syn@example.invalid',true,true)`, userID)
 	execAll(`INSERT INTO tenant_api_keys (id, owner_user_id, scope_type, name, key_hash) VALUES ($1,
 		$2,'user_mcp','syn',$3)`,
 		keyID, userID, syntheticKeyHashHex)

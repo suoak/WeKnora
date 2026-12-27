@@ -123,14 +123,11 @@ func (a *PGBeginAdmission) AdmitMetadata(
 	err = a.pools.withBusinessTx(ctx, inv.AbsoluteDeadline(), inv.QueryID(),
 		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
 			// 1. owner user FOR UPDATE.
-			var active bool
-			var deletedAt sql.NullTime
-			if err := tx.QueryRowContext(txCtx, `
-SELECT is_active, deleted_at FROM users WHERE id = $1 FOR UPDATE`,
-				inv.UserID()).Scan(&active, &deletedAt); err != nil {
+			owner, err := lockBusinessOwner(txCtx, tx, inv.UserID(), true)
+			if err != nil {
 				return codeError(CodePermissionDenied)
 			}
-			if !active || deletedAt.Valid {
+			if !owner.allowed() {
 				return codeError(CodePermissionDenied)
 			}
 
@@ -347,7 +344,7 @@ func revalidateMetadataAuthority(
 	}
 	row, err := readSourceRowTx(ctx, tx, src.SourceID, true)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) || CodeOf(err) == CodeSourceUnavailable {
 			return true, nil
 		}
 		return false, classifyPGError(err)
