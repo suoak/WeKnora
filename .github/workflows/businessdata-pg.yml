@@ -124,6 +124,51 @@ jobs:
           name: businessdata-application-${{ github.sha }}
           path: application-evidence/
 
+  businessdata-application-pg:
+    name: businessdata unapproved application Personal PG17 race
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BUSINESSDATA_PHASE1_FIXTURE_OPT_IN: "1"
+      LOG_FORMAT: ""
+      FEISHU_SYNC_SAFETY_ENABLED: "false"
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-pg-password
+          POSTGRES_DB: synthetic_business_data_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d synthetic_business_data_test"
+          --health-interval 3s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: Install native SQLite headers
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsqlite3-dev
+      - name: Require unapproved production application and Personal denial
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p application-pg-evidence
+          git rev-parse HEAD > application-pg-evidence/source-commit.txt
+          go test -race -json -count=1 -timeout=10m ./internal/container -run '^TestUnapprovedPersonalPostgresApplication$' > application-pg-evidence/events.jsonl
+          python3 tests/ci/verify_go_events.py application-pg-evidence/events.jsonl --required tests/ci/businessdata-required.json --group application_pg
+      - name: Preserve unapproved application evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: businessdata-application-pg-${{ github.sha }}
+          path: application-pg-evidence/
+
   businessdata-pg:
     name: businessdata synthetic PostgreSQL 17 two-process slice
     runs-on: ubuntu-latest

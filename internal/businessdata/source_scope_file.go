@@ -48,9 +48,40 @@ func LoadTrustedSourceScopeFile(path, approvedSHA256 string) (scope *TrustedSour
 	if !strings.EqualFold(hex.EncodeToString(sum[:]), approvedSHA256) {
 		return fail()
 	}
+	if !trustedScopeFileKeys(raw) {
+		return fail()
+	}
 	var document trustedSourceScopeDocument
 	if decodeStrictObject(raw, &document) != nil || document.Version != 1 || len(document.Tables) != 9 {
 		return fail()
 	}
 	return NewTrustedSourceScope(document.Binding, document.EvidenceSHA256, document.Tables)
+}
+
+// Struct decoding alone accepts case-folded aliases of JSON tags. Check the
+// complete exact key contract first; fields is intentionally a dynamic map.
+func trustedScopeFileKeys(raw []byte) bool {
+	root, err := parseStrictJSON(raw)
+	if err != nil || !trustedScopeExactKeys(root, "version", "binding", "evidence_sha256", "tables") {
+		return false
+	}
+	binding, _ := root.member("binding")
+	if !trustedScopeExactKeys(binding, "source_id", "host", "database", "tls_mode", "credential_key_id",
+		"server_uuid", "port", "config_version", "catalog_version", "credential_version") {
+		return false
+	}
+	tables, _ := root.member("tables")
+	if tables == nil || tables.kind != kindArray {
+		return false
+	}
+	for _, table := range tables.arr {
+		if !trustedScopeExactKeys(table, "table_id", "physical_name", "fields") {
+			return false
+		}
+	}
+	return true
+}
+
+func trustedScopeExactKeys(object *jsonNode, keys ...string) bool {
+	return object.ensureOnlyKeys(keys...) == nil && len(object.obj) == len(keys)
 }

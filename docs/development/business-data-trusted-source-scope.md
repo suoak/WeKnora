@@ -82,3 +82,17 @@ the file, its parent directories, symlink targets and the separately managed
 digest from untrusted writes. Verify these permissions before any real approval;
 synthetic CI does not establish this deployment property. File close failures
 also refuse approval with the same redacted error code.
+
+Approval JSON uses complete, exact, case-sensitive key sets for the root,
+binding and every table entry. Case variants, case-ambiguous pairs, unknown
+members and missing required members are refused before struct decoding.
+The `fields` object keeps dynamic logical-to-physical names and the existing
+identifier, mapping, version and evidence-digest validation. The external
+approval digest still pins the exact bytes, independently of the evidence digest.
+
+A separate private PG17 application job exercises the production runtime
+provider and Personal dispatcher without an approval, including actual knowledge
+handlers and audited management history/revocation. Its top-level test and every
+subtest are required by name; the existing non-PG application selector remains
+unchanged. The four runtime-file PG subtests and all exact-key counterexamples
+are also required by full slash path, with no skips or empty selections.
