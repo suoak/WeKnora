@@ -257,6 +257,7 @@ func resultText(t *testing.T, result *mcp.CallToolResult) string {
 
 // blockingPersonalRetriever blocks on its request context once started.
 type blockingPersonalRetriever struct {
+	trace   *deadlineObservation
 	started chan struct{}
 	errs    chan error
 	once    sync.Once
@@ -270,8 +271,12 @@ func (r *blockingPersonalRetriever) Retrieve(ctx context.Context,
 	_ types.RetrieveParams) ([]*types.RetrieveResult,
 	error,
 ) {
-	r.once.Do(func() { close(r.started) })
+	r.once.Do(func() {
+		r.trace.mark(&r.trace.retrieval)
+		close(r.started)
+	})
 	<-ctx.Done()
+	r.trace.observeDone(ctx, &r.trace.retrievalDone)
 	select {
 	case r.errs <- ctx.Err():
 	default:
@@ -289,9 +294,11 @@ func (r *blockingPersonalRetriever) Retrieve(ctx context.Context,
 func TestPersonalMCPRealClientRequestDeadlineIsBounded(t *testing.T) {
 	f := fixture.New(t)
 	portal := f.Portal(t)
+	trace := &deadlineObservation{origin: time.Now()}
+	defer func() { t.Log(trace.summary()) }()
 	started := make(chan struct{})
 	serverCtxErr := make(chan error, 1)
-	retriever := &blockingPersonalRetriever{started: started, errs: serverCtxErr}
+	retriever := &blockingPersonalRetriever{trace: trace, started: started, errs: serverCtxErr}
 	knowledge := &service.PortalMCPKnowledge{
 		Resolver:  portal,
 		Knowledge: repository.NewKnowledgeRepository(f.DB),
@@ -308,7 +315,8 @@ func TestPersonalMCPRealClientRequestDeadlineIsBounded(t *testing.T) {
 		return []string{"keyword", "semantic", "hybrid"}, nil
 	}
 	s := NewPersonalServer(true, knowledge)
-	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.handler = trace.afterHTTPAuthorization(s.handler)
+	httpServer := httptest.NewServer(trace.atRequest(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Keep the net/http request context so a client disconnect/deadline
 		// actually cancels the server-side request, while adding the fixture
 		// synthetic principal directly in place of PersonalMCPAuth.
@@ -322,12 +330,22 @@ func TestPersonalMCPRealClientRequestDeadlineIsBounded(t *testing.T) {
 			Capabilities: types.StringArray{"retrieve", "enterprise_retrieve"},
 		})
 		s.Handler().ServeHTTP(w, r.WithContext(ctx))
-	}))
+	})))
 	defer httpServer.Close()
-	c, err := client.NewStreamableHttpClient(httpServer.URL + personalPath)
-	require.NoError(t, err)
-	require.NoError(t, c.Start(context.Background()))
-	defer func() { require.NoError(t, c.Close()) }()
+	c, err := client.NewStreamableHttpClient(
+		httpServer.URL+personalPath, transport.WithHTTPHeaderFunc(deadlineCallHeaders),
+	)
+	if err != nil {
+		t.Fatal("client construction failed")
+	}
+	if c.Start(context.Background()) != nil {
+		t.Fatal("client start failed")
+	}
+	defer func() {
+		if c.Close() != nil {
+			t.Error("client close failed")
+		}
+	}()
 	_, err = c.Initialize(context.Background(), mcp.InitializeRequest{
 		Params: mcp.InitializeParams{
 			ProtocolVersion: mcp.LATEST_PROTOCOL_VERSION,
@@ -335,36 +353,39 @@ func TestPersonalMCPRealClientRequestDeadlineIsBounded(t *testing.T) {
 			ClientInfo:      mcp.Implementation{Name: "deadline-client", Version: "1"},
 		},
 	})
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal("client initialization failed")
+	}
 
 	// A short client budget forces the real Streamable HTTP client to abort
 	// while the server-side retrieval is still blocked. The started barrier
 	// proves the request actually entered the server retrieval path.
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Millisecond)
+	marked := context.WithValue(context.Background(), deadlineCallKey{}, true)
+	ctx, cancel := context.WithTimeout(marked, 120*time.Millisecond)
 	defer cancel()
 	begin := time.Now()
-	result, callErr := c.CallTool(ctx, mcp.CallToolRequest{
+	trace.mark(&trace.call)
+	_, callErr := c.CallTool(ctx, mcp.CallToolRequest{
 		Params: mcp.CallToolParams{Name: "search_knowledge", Arguments: map[string]any{
 			"query":              "PUBLIC",
 			"knowledge_base_ids": []string{"public-kb"},
 		}},
 	})
 	elapsed := time.Since(begin)
-	require.Error(t,
-		callErr,
-		"a client deadline during a blocked retrieval must return an error"+
-			", got result=%+v",
-		result)
-	require.NotEmpty(t, callErr.Error())
+	trace.mark(&trace.returned)
+	trace.observeDone(ctx, &trace.clientDone)
+	if callErr == nil || callErr.Error() == "" {
+		t.Fatal("missing client deadline error")
+	}
 	require.True(t, errors.Is(callErr, context.DeadlineExceeded) || errors.Is(callErr, context.Canceled) ||
 		strings.Contains(strings.ToLower(callErr.Error()), "deadline") ||
 		strings.Contains(strings.ToLower(callErr.Error()), "timeout") ||
 		strings.Contains(strings.ToLower(callErr.Error()), "context"),
-		"the client error must name a deadline/cancel cause: %v", callErr)
+		"unexpected client error class")
 	select {
 	case <-started:
 	case <-time.After(2 * time.Second):
-		t.Fatal("started barrier was not reached: request never entered server retrieval")
+		t.Fatal("retrieval start not observed at barrier")
 	}
 	select {
 	case err := <-serverCtxErr:
