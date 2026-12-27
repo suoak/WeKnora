@@ -1,0 +1,11 @@
+{
+  "image": "docker.io/library/postgres@sha256:3a69b9de644363f30110fbaa78b9e3298ce71bb1aa9124c0b0ceb0a2602c3283",
+  "tag": "17.9-bookworm",
+  "config_digest": "sha256:144950fc417143e9cb6b561a4d141a9f582700f442d0713c722a3c39a3d5b5ff",
+  "os": "linux",
+  "architecture": "amd64",
+  "default_user": "",
+  "default_workdir": "",
+  "path": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/17/bin",
+  "pg_major": "17"
+}
