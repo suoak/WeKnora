@@ -1,0 +1,39 @@
+name: Read-only synthetic transport tool inventory
+on:
+  push:
+    branches: [verify/transport-host-inventory-v7-20261227]
+permissions:
+  contents: read
+jobs:
+  transport-tool-inventory:
+    if: github.event.created == true && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: .ci/transport-host-inventory-v7
+      - name: Verify fixed inventory bytes and pure tests
+        shell: bash
+        env:
+          EXPECTED_SUMS: 702fd3d1e493595f939d6d3f43732daf1819e3cd6fdf2d70f25ae9adab844034
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd .ci/transport-host-inventory-v7
+          test -z "$(find . -type l -print -quit)"
+          test "$(sha256sum SHA256SUMS.txt | cut -d ' ' -f 1)" = "$EXPECTED_SUMS"
+          sha256sum -c SHA256SUMS.txt
+          /usr/bin/python3 -I -S -B test_inventory.py
+      - name: Inventory public tools without invoking services
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd .ci/transport-host-inventory-v7
+          task_dir="$(mktemp -d /tmp/transport-inventory.XXXXXX)"
+          /usr/bin/python3 -I -S -B stage_public.py . "$task_dir"
+          cd "$task_dir"
+          timeout -k 5 150 env -i PATH=/usr/bin:/bin LANG=C.UTF-8 WITNESS_REPOSITORY_ID="$GITHUB_REPOSITORY_ID" WITNESS_RUN_ID="$GITHUB_RUN_ID" WITNESS_ATTEMPT="$GITHUB_RUN_ATTEMPT" WITNESS_SOURCE_SHA="$GITHUB_SHA" WITNESS_IMAGE_OS="${ImageOS:-UNKNOWN}" WITNESS_IMAGE_VERSION="${ImageVersion:-UNKNOWN}" /usr/bin/python3 -I -S -B inventory.py
