@@ -19,7 +19,8 @@ type trustedSourceScopeDocument struct {
 	Tables         []SourceTableMapping `json:"tables"`
 }
 
-func LoadTrustedSourceScopeFile(path, approvedSHA256 string) (*TrustedSourceScope, error) {
+// LoadTrustedSourceScopeFile loads server-owned approval bytes pinned by an external digest.
+func LoadTrustedSourceScopeFile(path, approvedSHA256 string) (scope *TrustedSourceScope, scopeErr error) {
 	fail := func() (*TrustedSourceScope, error) { return nil, codeError(CodeSourceUnavailable) }
 	digest, err := hex.DecodeString(approvedSHA256)
 	if err != nil || len(digest) != sha256.Size || approvedSHA256 == strings.Repeat("0", 64) || !filepath.IsAbs(path) {
@@ -29,7 +30,11 @@ func LoadTrustedSourceScopeFile(path, approvedSHA256 string) (*TrustedSourceScop
 	if err != nil {
 		return fail()
 	}
-	defer file.Close()
+	defer func() {
+		if err := file.Close(); err != nil {
+			scope, scopeErr = nil, codeError(CodeSourceUnavailable)
+		}
+	}()
 	stat, err := file.Stat()
 	const maxBytes = 1 << 20
 	if err != nil || !stat.Mode().IsRegular() || stat.Size() > maxBytes {

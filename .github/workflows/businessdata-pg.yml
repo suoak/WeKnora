@@ -23,6 +23,7 @@ on:
       - internal/container/container.go
       - internal/container/container_graph_test.go
       - config/config.yaml
+      - docs/development/business-data-trusted-source-scope.md
       - internal/mcpserver/personal*
       - internal/router/routes_personal_mcp.go
       - internal/router/router.go

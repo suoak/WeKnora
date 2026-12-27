@@ -66,3 +66,19 @@ HTTP PostgreSQL race tests to run and pass. All normal/race/hardening required
 lists demand both RUN and PASS, rejecting every skipped subtest and empty
 selection. No CI run, real approval import, production connection or deployment
 is performed by adding these checks.
+
+
+Approval changes require a reviewed configuration commit and verification of the
+exact pinned bytes before enabling a deployment. External file or environment
+changes do not generate GitHub pull-request events; they require a separately
+authorized run of the isolated verification workflow and deployment review.
+The workflow watches `config/config.yaml`; it cannot observe external settings.
+Neither adding this gate nor passing synthetic tests authorizes a real import.
+
+The loader accepts an absolute symlink to a regular file: it hashes bytes read
+from the same opened descriptor and compares them with the external approval.
+It does not enforce owner, mode or a filesystem allowlist. Operators must protect
+the file, its parent directories, symlink targets and the separately managed
+digest from untrusted writes. Verify these permissions before any real approval;
+synthetic CI does not establish this deployment property. File close failures
+also refuse approval with the same redacted error code.

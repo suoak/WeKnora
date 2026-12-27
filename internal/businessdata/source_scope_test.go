@@ -18,7 +18,10 @@ func TestRuntimeTrustedSourceScopeRequiresNineTables(t *testing.T) {
 			var mappings []SourceTableMapping
 			for i := 0; i < count; i++ {
 				name := fmt.Sprintf("synthetic_%d", i)
-				mappings = append(mappings, SourceTableMapping{TableID: name, PhysicalName: name, Fields: map[string]string{"id": "id"}})
+				mappings = append(
+					mappings,
+					SourceTableMapping{TableID: name, PhysicalName: name, Fields: map[string]string{"id": "id"}},
+				)
 			}
 			scope, err := NewTrustedSourceScope(seed.binding, strings.Repeat("1", 64), mappings)
 			if err != nil {
@@ -26,8 +29,13 @@ func TestRuntimeTrustedSourceScopeRequiresNineTables(t *testing.T) {
 			}
 			calls := 0
 			_, err = BuildRuntimeAssembly(context.Background(), RuntimeAssemblyConfig{
-				Assembly: AssemblyConfig{PersonalMCPEnabled: true, BusinessFamilyConfigured: true, IdentityAvailable: true},
-				PGDSN:    "postgres://synthetic@127.0.0.1:1/synthetic", InstanceID: "synthetic", SourceID: seed.binding.SourceID,
+				Assembly: AssemblyConfig{
+					PersonalMCPEnabled:       true,
+					BusinessFamilyConfigured: true,
+					IdentityAvailable:        true,
+				},
+				PGDSN: "postgres://synthetic@127.0.0.1:1/synthetic", InstanceID: "synthetic",
+				SourceID:    seed.binding.SourceID,
 				SourceScope: scope, SystemKeyFunc: func() []byte { calls++; return nil },
 			})
 			if CodeOf(err) != CodeSourceUnavailable || (calls == 1) != (count == 9) {
@@ -61,7 +69,8 @@ func TestTrustedSourceScopeHistoryReadCannotAuthorizeData(t *testing.T) {
 	ctx := context.WithValue(context.Background(), sourceBoundaryKey{}, &sourceBoundary{})
 	for i := 0; i < 2; i++ {
 		mock.ExpectQuery("SELECT source_id, enabled, tombstone_at").WillReturnRows(sqlmock.NewRows([]string{
-			"id", "enabled", "tombstone", "host", "port", "database", "tls", "config", "catalog", "key", "key_version", "uuid",
+			"id", "enabled", "tombstone", "host", "port", "database", "tls",
+			"config", "catalog", "key", "key_version", "uuid",
 		}).AddRow("synthetic", true, nil, "127.0.0.1", 3306, "synthetic", "false", 1, 1, "key", 1, "synthetic-server"))
 		if i == 0 {
 			if _, err := readManagementSourceRowTx(ctx, tx, "synthetic", true); err != nil {
@@ -89,7 +98,13 @@ func TestTrustedSourceScopeUnboundAdmissionRollsBackBeforeLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	pools := &PGPools{business: db, maintenance: db, bizSlots: make(chan struct{}, 4), now: time.Now, sourceBoundary: &sourceBoundary{}}
+	pools := &PGPools{
+		business:       db,
+		maintenance:    db,
+		bizSlots:       make(chan struct{}, 4),
+		now:            time.Now,
+		sourceBoundary: &sourceBoundary{},
+	}
 	control, err := NewPGBeginAdmission(pools, "synthetic", nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -100,8 +115,14 @@ func TestTrustedSourceScopeUnboundAdmissionRollsBackBeforeLease(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectExec("SET LOCAL lock_timeout").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("SET LOCAL statement_timeout").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery("SELECT is_active, is_system_admin, deleted_at FROM users").WillReturnRows(sqlmock.NewRows([]string{"active", "admin", "deleted"}).AddRow(true, true, nil))
-	mock.ExpectQuery("SELECT owner_user_id, key_hash, revoked_at, expires_at, clock_timestamp").WillReturnRows(sqlmock.NewRows([]string{"owner", "hash", "revoked", "expires", "now"}).AddRow(f.userID, f.keyHash, nil, nil, time.Now()))
+	mock.ExpectQuery("SELECT is_active, is_system_admin, deleted_at FROM users").
+		WillReturnRows(sqlmock.NewRows([]string{"active", "admin", "deleted"}).AddRow(true, true, nil))
+	mock.ExpectQuery("SELECT owner_user_id, key_hash, revoked_at, expires_at, clock_timestamp").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"owner", "hash", "revoked",
+			"expires", "now",
+		}).AddRow(f.userID, f.keyHash, nil, nil,
+			time.Now()))
 	mock.ExpectRollback()
 	lease, err := control.AdmitExecution(context.Background(), attempt, AdmissionInput{
 		SourceID: "synthetic", TableID: "sample", CatalogVersion: 1, SourceVersion: 1, GrantVersion: 1,
@@ -135,8 +156,18 @@ func TestTrustedSourceScopeNineTableExactSet(t *testing.T) {
 			catalog := Catalog{SourceID: seed.binding.SourceID, Version: 1}
 			for i := 0; i < 9; i++ {
 				name := fmt.Sprintf("synthetic_%d", i)
-				mappings = append(mappings, SourceTableMapping{TableID: name, PhysicalName: name, Fields: map[string]string{"id": "id", "label": "label"}})
-				catalog.Tables = append(catalog.Tables, Table{TableID: name, PhysicalName: name, Fields: []Field{{FieldID: "id"}, {FieldID: "label"}}})
+				mappings = append(
+					mappings,
+					SourceTableMapping{
+						TableID:      name,
+						PhysicalName: name,
+						Fields:       map[string]string{"id": "id", "label": "label"},
+					},
+				)
+				catalog.Tables = append(
+					catalog.Tables,
+					Table{TableID: name, PhysicalName: name, Fields: []Field{{FieldID: "id"}, {FieldID: "label"}}},
+				)
 			}
 			scope, err := NewTrustedSourceScope(seed.binding, strings.Repeat("1", 64), mappings)
 			if err != nil {
@@ -163,9 +194,11 @@ func TestTrustedSourceScopeEmptyLiveCatalogRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mock.ExpectQuery("SELECT table_id, physical_name, catalog_version, query_enabled").WillReturnRows(sqlmock.NewRows([]string{
-		"id", "physical", "version", "query", "semantics", "stable", "rows", "primary", "indexes", "cost_version", "verified_at", "provenance", "kind", "source_version",
-	}))
+	mock.ExpectQuery("SELECT table_id, physical_name, catalog_version, query_enabled").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "physical", "version", "query", "semantics", "stable", "rows", "primary", "indexes",
+			"cost_version", "verified_at", "provenance", "kind", "source_version",
+		}))
 	ctx := context.WithValue(context.Background(), sourceBoundaryKey{}, &sourceBoundary{scope: scope})
 	if _, err := loadCatalogTx(ctx, tx, scope.binding.SourceID, 1, 1, false); CodeOf(err) != CodeSourceUnavailable {
 		t.Fatal("empty live mapping admitted")
@@ -182,7 +215,7 @@ func TestTrustedSourceScopeEmptyLiveCatalogRejected(t *testing.T) {
 func syntheticSourceScope(t *testing.T) (*TrustedSourceScope, pgSourceRow, Catalog) {
 	t.Helper()
 	row := pgSourceRow{
-		SourceID: "source-synthetic-1", Host: "127.0.0.1", Port: 3306,
+		SourceID: "source-synthetic-1", Enabled: true, Host: "127.0.0.1", Port: 3306,
 		Database: "synthetic_test", TLSMode: "false", ConfigVersion: 1, CatalogVersion: 1,
 		CredentialKeyID: "synthetic-key", CredentialVersion: 1, ServerUUID: "synthetic-server",
 	}
@@ -266,7 +299,9 @@ func TestTrustedSourceScopeMissingBindingRejectsBeforeCatalogSQL(t *testing.T) {
 	if CodeOf(err) != CodeSourceUnavailable || len(result.Tables) != 0 {
 		t.Fatal("unbound catalog not closed")
 	}
-	if err := validateTrustedSourceTx(ctx, nil, "synthetic-source", 1, 1, "synthetic", nil); CodeOf(err) != CodeSourceUnavailable {
+	if err := validateTrustedSourceTx(ctx, nil, "synthetic-source", 1, 1, "synthetic", nil); CodeOf(
+		err,
+	) != CodeSourceUnavailable {
 		t.Fatal("unbound admission/finalization admitted")
 	}
 }
@@ -283,7 +318,9 @@ func TestTrustedSourceScopeUnapprovedQueryReferencesRefusedBeforeSQL(t *testing.
 		{"logical_table", []Reference{{FieldID: "outside_field"}}},
 		{"logical_table", []Reference{{RelationID: "outside_relation"}}},
 	} {
-		if err := validateTrustedSourceTx(ctx, nil, scope.binding.SourceID, 1, 1, tc.table, tc.refs); CodeOf(err) != CodeSourceUnavailable {
+		if err := validateTrustedSourceTx(ctx, nil, scope.binding.SourceID, 1, 1, tc.table, tc.refs); CodeOf(
+			err,
+		) != CodeSourceUnavailable {
 			t.Fatal("unapproved query reference reached SQL")
 		}
 	}
@@ -406,15 +443,13 @@ func TestTrustedSourceScopeVerifiedPGMappingCannotEscape(t *testing.T) {
 }
 
 func TestTrustedSourceScopeUnboundAdminAllowRefusedBeforeWrite(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	pools := &PGPools{
-		business: db, bizSlots: make(chan struct{}, 4), now: time.Now,
-		sourceBoundary: &sourceBoundary{},
-	}
+	pools, mock := reviewPools(t)
+	pools.sourceBoundary = &sourceBoundary{}
+	reviewUnboundAdminAllow(t, pools, mock)
+}
+
+func reviewUnboundAdminAllow(t *testing.T, pools *PGPools, mock sqlmock.Sqlmock) {
+	t.Helper()
 	change := testAccessChange()
 	mock.ExpectBegin()
 	mock.ExpectExec("SET LOCAL lock_timeout").WillReturnResult(sqlmock.NewResult(0, 0))
@@ -431,7 +466,9 @@ func TestTrustedSourceScopeUnboundAdminAllowRefusedBeforeWrite(t *testing.T) {
 			"id", "enabled", "tombstone", "host", "port", "database", "tls",
 			"config", "catalog", "key", "key_version", "uuid",
 		}).
-		AddRow(change.Grant.Scope.SourceID, true, nil, "127.0.0.1", 3306, "synthetic_test", "false", 1, 1, "key", 1, "synthetic-server"))
+		AddRow(change.Grant.Scope.SourceID, true, nil, "127.0.0.1",
+			3306, "synthetic_test", "false", 1, 1, "key", 1, "synthetic-server"),
+	)
 	mock.ExpectRollback()
 	result, err := NewPGAdminAccess(pools).Put(context.Background(),
 		AccessAdminPrincipal{UserID: "synthetic-actor", Kind: "jwt"}, change)

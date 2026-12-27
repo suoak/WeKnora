@@ -5,26 +5,20 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/DATA-DOG/go-sqlmock"
 )
 
 func TestTrustedSourceScopeGoTemporaryDirectory(t *testing.T) {
 	dir := t.TempDir()
 	t.Logf("actual temporary directory: %s", dir)
-	if os.Getenv("GOTMPDIR") != "" && strings.HasPrefix(strings.ToUpper(os.Getenv("GOTMPDIR")), "E:") && !strings.HasPrefix(strings.ToUpper(dir), "E:") {
+	if os.Getenv("GOTMPDIR") != "" && strings.HasPrefix(strings.ToUpper(os.Getenv("GOTMPDIR")), "E:") &&
+		!strings.HasPrefix(strings.ToUpper(dir), "E:") {
 		t.Fatal("child temporary directory escaped E drive")
 	}
 }
 
 func TestTrustedSourceScopeDirectResolverUnbound(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	pools := &PGPools{business: db, maintenance: db, bizSlots: make(chan struct{}, 4), now: time.Now, sourceBoundary: &sourceBoundary{}}
+	pools, mock := reviewPools(t)
+	pools.sourceBoundary = &sourceBoundary{}
 	control, err := NewPGBeginAdmission(pools, "synthetic", nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -33,9 +27,7 @@ func TestTrustedSourceScopeDirectResolverUnbound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mock.ExpectBegin()
-	mock.ExpectExec("SET LOCAL lock_timeout").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("SET LOCAL statement_timeout").WillReturnResult(sqlmock.NewResult(0, 0))
+	reviewTx(mock)
 	mock.ExpectRollback()
 	material, err := resolver.ResolveCredential(context.Background(), "source-synthetic-1", "key", 1)
 	if CodeOf(err) != CodeSourceUnavailable || material.Username != "" || material.Password != "" {
@@ -47,17 +39,13 @@ func TestTrustedSourceScopeDirectResolverUnbound(t *testing.T) {
 }
 
 func TestTrustedSourceScopeServerUUIDUnbound(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	pools := &PGPools{business: db, maintenance: db, bizSlots: make(chan struct{}, 4), now: time.Now, sourceBoundary: &sourceBoundary{}}
+	pools, mock := reviewPools(t)
+	pools.sourceBoundary = &sourceBoundary{}
 	_, row, _ := syntheticSourceScope(t)
 	reviewTx(mock)
 	reviewSource(mock, row)
 	mock.ExpectRollback()
-	executor := &PGExecutor{Control: &PGBeginAdmission{pools: pools, now: time.Now}}
+	executor := &PGExecutor{Control: &PGBeginAdmission{pools: pools, now: pools.now}}
 	if executor.serverUUIDFor(context.Background(), "source-synthetic-1") != "" {
 		t.Fatal("unbound mutable server UUID treated as approved")
 	}

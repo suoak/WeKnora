@@ -103,7 +103,8 @@ func (s *TrustedSourceScope) validateSource(row pgSourceRow) error {
 	}
 	b := s.binding
 	if row.Host != b.Host || row.Port != b.Port || row.Database != b.Database || row.TLSMode != b.TLSMode ||
-		row.CredentialKeyID != b.CredentialKeyID || row.CredentialVersion != b.CredentialVersion || row.ServerUUID != b.ServerUUID {
+		row.CredentialKeyID != b.CredentialKeyID || row.CredentialVersion != b.CredentialVersion ||
+		row.ServerUUID != b.ServerUUID {
 		return codeError(CodeSourceUnavailable)
 	}
 	return nil
@@ -119,7 +120,8 @@ func (s *TrustedSourceScope) validateCatalog(c Catalog, sourceVersion int64) err
 	seenTables := make(map[string]bool, len(c.Tables))
 	for _, table := range c.Tables {
 		approved, ok := s.tables[table.TableID]
-		if !ok || seenTables[table.TableID] || table.EffectivePhysical() != approved.PhysicalName || len(table.Fields) != len(approved.Fields) {
+		if !ok || seenTables[table.TableID] || table.EffectivePhysical() != approved.PhysicalName ||
+			len(table.Fields) != len(approved.Fields) {
 			return codeError(CodeSourceUnavailable)
 		}
 		seenTables[table.TableID] = true
@@ -146,7 +148,14 @@ func boundaryFromContext(ctx context.Context) *sourceBoundary {
 
 // Recheck the complete live mapping under shared locks at admission and output.
 // Generic engine fixtures have no deployment boundary; runtime pools always do.
-func validateTrustedSourceTx(ctx context.Context, tx *sql.Tx, sourceID string, catalogVersion, sourceVersion int64, tableID string, refs []Reference) error {
+func validateTrustedSourceTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	sourceID string,
+	catalogVersion, sourceVersion int64,
+	tableID string,
+	refs []Reference,
+) error {
 	boundary := boundaryFromContext(ctx)
 	if boundary == nil {
 		return nil

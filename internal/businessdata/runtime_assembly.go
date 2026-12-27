@@ -85,6 +85,13 @@ func (r *RuntimeAssembly) Enabled() bool {
 // BUSINESS_DATA_UNSUPPORTED. A configured environment without a valid
 // AES-256 key (SystemKey or SystemKeyFunc) fails closed with SOURCE_UNAVAILABLE.
 func BuildRuntimeAssembly(ctx context.Context, cfg RuntimeAssemblyConfig) (*RuntimeAssembly, error) {
+	return buildRuntimeAssembly(ctx, cfg, OpenPGPools)
+}
+
+func buildRuntimeAssembly(
+	ctx context.Context, cfg RuntimeAssemblyConfig,
+	openPools func(context.Context, string, NowFunc) (*PGPools, error),
+) (*RuntimeAssembly, error) {
 	if err := ValidateAssemblyConfig(cfg.Assembly); err != nil {
 		return nil, err
 	}
@@ -114,7 +121,8 @@ func BuildRuntimeAssembly(ctx context.Context, cfg RuntimeAssemblyConfig) (*Runt
 	}
 	// Phase one approves exactly nine mappings. Generic compiler/engine tests
 	// may use smaller manifests; only the application deployment has this cap.
-	if cfg.SourceScope != nil && (len(cfg.SourceScope.tables) != 9 || cfg.SourceID != cfg.SourceScope.binding.SourceID) {
+	if cfg.SourceScope != nil &&
+		(len(cfg.SourceScope.tables) != 9 || cfg.SourceID != cfg.SourceScope.binding.SourceID) {
 		return nil, codeError(CodeSourceUnavailable)
 	}
 	now := cfg.Now
@@ -139,7 +147,7 @@ func BuildRuntimeAssembly(ctx context.Context, cfg RuntimeAssemblyConfig) (*Runt
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	pools, err := OpenPGPools(ctx, cfg.PGDSN, now)
+	pools, err := openPools(ctx, cfg.PGDSN, now)
 	if err != nil {
 		return nil, err
 	}

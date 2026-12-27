@@ -12,7 +12,8 @@ import (
 // Production approval must come from independent reviewed deployment evidence.
 func bindSyntheticPGScope(t *testing.T, f *pgFixture) {
 	t.Helper()
-	if _, err := f.admin.Exec(`UPDATE business_data_sources SET tls_mode='false' WHERE source_id=$1`, f.sourceID); err != nil {
+	if _, err := f.admin.Exec(`UPDATE business_data_sources SET tls_mode='false' WHERE source_id=$1`,
+		f.sourceID); err != nil {
 		t.Fatal(err)
 	}
 	configs := NewPGSourceConfigs(f.control)
@@ -26,7 +27,11 @@ func bindSyntheticPGScope(t *testing.T, f *pgFixture) {
 	}
 	var mappings []SourceTableMapping
 	for _, table := range catalog.Tables {
-		mapping := SourceTableMapping{TableID: table.TableID, PhysicalName: table.EffectivePhysical(), Fields: map[string]string{}}
+		mapping := SourceTableMapping{
+			TableID:      table.TableID,
+			PhysicalName: table.EffectivePhysical(),
+			Fields:       map[string]string{},
+		}
 		for _, field := range table.Fields {
 			mapping.Fields[field.FieldID] = field.EffectivePhysical()
 		}
@@ -69,13 +74,15 @@ func TestPGTrustedSourceScopeAdmissionAndOutputRecheck(t *testing.T) {
 				case "admission":
 					want = CodePermissionDenied
 					loader := svc.authority
-					svc.authority = personalAuthorityFunc(func(ctx context.Context, in AuthorityRequest) (Catalog, VerifiedGrant, error) {
-						catalog, grant, err := loader.LoadAuthority(ctx, in)
-						if err == nil {
-							mutate()
-						}
-						return catalog, grant, err
-					})
+					svc.authority = personalAuthorityFunc(
+						func(ctx context.Context, in AuthorityRequest) (Catalog, VerifiedGrant, error) {
+							catalog, grant, err := loader.LoadAuthority(ctx, in)
+							if err == nil {
+								mutate()
+							}
+							return catalog, grant, err
+						},
+					)
 				case "output":
 					want = CodeRevokedBeforeReturn
 					sessions.session.onQuery = mutate
@@ -114,7 +121,8 @@ func TestPGTrustedSourceScopeMetadataOutputRecheck(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := f.admin.Exec(`UPDATE business_data_sources SET credential_version=credential_version+1`); err != nil {
+			if _, err := f.admin.Exec(`UPDATE business_data_sources
+SET credential_version=credential_version+1`); err != nil {
 				t.Fatal(err)
 			}
 			result, err := f.control.Finalize(context.Background(), attempt, &lease, FinalizationCandidate{
@@ -174,13 +182,16 @@ func TestPGAdminAccessExplicitProjectAndSubjectMatrix(t *testing.T) {
 				bindSyntheticPGScope(t, f)
 				change := testAccessChange()
 				change.Grant.Fields[0].Project, change.Grant.Fields[0].Aggregate = project, []string{op}
-				_, err := NewPGAdminAccess(f.pools).Put(context.Background(), AccessAdminPrincipal{UserID: f.userID, Kind: "jwt"}, change)
+				_, err := NewPGAdminAccess(
+					f.pools,
+				).Put(context.Background(), AccessAdminPrincipal{UserID: f.userID, Kind: "jwt"}, change)
 				if op != AggCount && !project {
 					if CodeOf(err) != CodeInvalidArguments {
 						t.Fatalf("code=%s", CodeOf(err))
 					}
 					var version int64
-					if err := f.admin.QueryRow(`SELECT version FROM business_data_grants`).Scan(&version); err != nil || version != 7 {
+					if err := f.admin.QueryRow(`SELECT version FROM business_data_grants`).Scan(&version); err != nil ||
+						version != 7 {
 						t.Fatal("invalid aggregate mutated grant")
 					}
 				} else if err != nil {
@@ -194,11 +205,13 @@ func TestPGAdminAccessExplicitProjectAndSubjectMatrix(t *testing.T) {
 			f := newPGFixture(t)
 			bindSyntheticPGScope(t, f)
 			if _, err := f.admin.Exec(`INSERT INTO users(id,username,email,is_active,is_system_admin)
-VALUES ('subject-matrix','subject-matrix','subject-matrix@example.invalid',$1,false)`, state != "inactive"); err != nil {
+VALUES ('subject-matrix','subject-matrix','subject-matrix@example.invalid',
+	$1,false)`, state != "inactive"); err != nil {
 				t.Fatal(err)
 			}
 			if state == "deleted" {
-				if _, err := f.admin.Exec(`UPDATE users SET deleted_at=clock_timestamp() WHERE id='subject-matrix'`); err != nil {
+				if _, err := f.admin.Exec(`UPDATE users SET deleted_at=clock_timestamp()
+WHERE id='subject-matrix'`); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -228,10 +241,13 @@ FOR EACH ROW EXECUTE FUNCTION fail_scope_revoke_audit()`); err != nil {
 				t.Fatalf("audit failure code=%s", CodeOf(err))
 			}
 			var writes int
-			if err := f.admin.QueryRow(`SELECT count(*) FROM business_data_grants WHERE user_id='subject-matrix' AND revoked_at IS NOT NULL`).Scan(&writes); err != nil || writes != 0 {
+			if err := f.admin.QueryRow(`SELECT count(*) FROM business_data_grants WHERE user_id='subject-matrix' AND
+revoked_at IS NOT NULL`).Scan(&writes); err != nil ||
+				writes != 0 {
 				t.Fatal("failed audit committed revocation")
 			}
-			if _, err := f.admin.Exec(`DROP TRIGGER fail_scope_revoke_audit ON business_data_admin_audits`); err != nil {
+			if _, err := f.admin.Exec(`DROP TRIGGER fail_scope_revoke_audit
+ON business_data_admin_audits`); err != nil {
 				t.Fatal(err)
 			}
 			result, err = manager.Put(context.Background(), actor, change)
@@ -244,7 +260,9 @@ FOR EACH ROW EXECUTE FUNCTION fail_scope_revoke_audit()`); err != nil {
 			if _, err := manager.Get(context.Background(), actor, change.Grant.Scope); err != nil {
 				t.Fatal(err)
 			}
-			if err := f.admin.QueryRow(`SELECT count(*) FROM business_data_admin_audits WHERE operation_id=$1`, change.OperationID).Scan(&writes); err != nil || writes != 1 {
+			if err := f.admin.QueryRow(`SELECT count(*) FROM business_data_admin_audits WHERE operation_id=$1`,
+				change.OperationID).Scan(&writes); err != nil ||
+				writes != 1 {
 				t.Fatal("revoke replay lost exactly-one audit")
 			}
 		})

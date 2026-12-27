@@ -55,7 +55,8 @@ func TestBusinessDataTrustedSourceScopeConfiguration(t *testing.T) {
 	require.Equal(t, strings.Repeat("1", 64), c.TrustedSourceScopeSHA256)
 	p := businessConfigFixture(t)
 	p.Enabled, p.BusinessData.Enabled = true, true
-	p.BusinessData.PGDSN, p.BusinessData.InstanceID, p.BusinessData.SourceID = "postgres://synthetic@localhost/test", "instance", "source"
+	p.BusinessData.PGDSN = "postgres://synthetic@localhost/test"
+	p.BusinessData.InstanceID, p.BusinessData.SourceID = "instance", "source"
 	p.BusinessData.TrustedSourceScopeFile, p.BusinessData.TrustedSourceScopeSHA256 = path, c.TrustedSourceScopeSHA256
 	require.NoError(t, ValidateBusinessData(p))
 	p.BusinessData.TrustedSourceScopeSHA256 = "invalid"
