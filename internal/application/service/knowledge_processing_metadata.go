@@ -15,6 +15,13 @@ func (s *knowledgeService) GetKnowledgeProcessingMetadata(
 	if !types.IsKnowledgeProcessingMetadata(ctx, id) || types.CallerFromContext(ctx).TenantID == 0 {
 		return nil, apperrors.NewForbiddenError("Processing metadata scope required")
 	}
+	if types.IsReparseIdentity(ctx, id) {
+		reader, ok := s.repo.(reparseIdentityReader)
+		if !ok {
+			return nil, apperrors.NewServiceUnavailableError("Reparse identity unavailable")
+		}
+		return reader.GetKnowledgeReparseIdentity(ctx, id)
+	}
 	reader, ok := s.repo.(interface {
 		GetKnowledgeProcessingMetadata(context.Context, string) (*types.Knowledge, error)
 	})

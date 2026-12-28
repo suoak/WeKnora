@@ -37,6 +37,11 @@ func reparseGeneration(tx *gorm.DB, kid string, attempt int) error {
 		Find(&spans).Error; err != nil {
 		return err
 	}
+	return reparseGenerationRows(spans, attempt)
+}
+
+// Shared by locked admission and the advisory, metadata-only check.
+func reparseGenerationRows(spans []types.KnowledgeProcessingSpan, attempt int) error {
 	latestAttempt, roots := 0, 0
 	for _, span := range spans {
 		if span.Attempt == attempt {
@@ -197,10 +202,9 @@ func (r *knowledgeRepository) PrepareReparseCleanup(
 				// merely because it has a different dedup key.
 				return types.ErrReparseCleanupReview
 			}
-			if decode != nil || row.TenantID != k.TenantID || row.TaskType != types.TypeWikiIngest ||
-				row.Scope != "knowledge_base" || row.DedupKey != k.ID || row.Op != "ingest" || row.ClaimedAt != nil ||
-				row.FailCount != 0 || payload.KnowledgeID != k.ID || payload.Attempt != attempt ||
-				payload.Op != "ingest" {
+			if decode != nil || !reparseOriginalMatches(
+				k, attempt, row, payload.KnowledgeID, payload.Attempt, payload.Op,
+			) {
 				return types.ErrReparseCleanupReview
 			}
 			originals = append(originals, row)
@@ -287,6 +291,14 @@ func (r *knowledgeRepository) PrepareReparseCleanup(
 		return tx.Create(&out).Error
 	})
 	return &out, err
+}
+
+func reparseOriginalMatches(
+	k *types.Knowledge, attempt int, row types.TaskPendingOp, knowledgeID string, payloadAttempt int, op string,
+) bool {
+	return row.TenantID == k.TenantID && row.TaskType == types.TypeWikiIngest &&
+		row.Scope == "knowledge_base" && row.DedupKey == k.ID && row.Op == "ingest" &&
+		row.ClaimedAt == nil && row.FailCount == 0 && knowledgeID == k.ID && payloadAttempt == attempt && op == "ingest"
 }
 
 // TransitionReparseCleanup records intent before IO. There is no started->ready

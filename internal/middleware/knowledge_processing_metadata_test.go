@@ -29,6 +29,9 @@ func TestProcessingMetadataScopeOnlyExistsOnRegisteredStatusGET(t *testing.T) {
 	}{
 		{http.MethodGet, "/knowledge/:id/spans", true},
 		{http.MethodGet, "/knowledge/:id/stages", true},
+		{http.MethodGet, "/knowledge/:id/reparse-check", true},
+		{http.MethodPost, "/knowledge/:id/reparse-check", false},
+		{http.MethodPost, "/knowledge/:id/reparse", false},
 		{http.MethodGet, "/knowledge/:id", false},
 		{http.MethodPost, "/knowledge/:id/spans", false},
 	} {
@@ -40,6 +43,9 @@ func TestProcessingMetadataScopeOnlyExistsOnRegisteredStatusGET(t *testing.T) {
 			require.Equal(t, test.scoped, types.IsKnowledgeProcessingMetadata(ctx, "doc"))
 			require.False(t, types.IsKnowledgeProcessingMetadata(ctx, "other"))
 			require.False(t, types.IsKnowledgeDeletionMetadata(ctx, "doc"))
+			require.Equal(t, test.scoped && test.path == "/knowledge/:id/reparse-check",
+				types.IsReparseIdentity(ctx, "doc"))
+			require.False(t, types.IsReparseIdentity(ctx, "other"))
 			c.Status(http.StatusOK)
 		}
 		r.Handle(test.method, test.path, KnowledgeProcessingMetadata(&processingMetadataLookup{}), observe)
@@ -52,4 +58,22 @@ func TestProcessingMetadataScopeOnlyExistsOnRegisteredStatusGET(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code)
 		require.True(t, called)
 	}
+}
+
+type reparseMissingMetadataLookup struct{}
+
+func (*reparseMissingMetadataLookup) GetKnowledgeByIDOnly(context.Context, string) (*types.Knowledge, error) {
+	panic("a missing check projection must not fall back to a body lookup")
+}
+
+func TestReparseCheckMissingMetadataProjectionRefuses(t *testing.T) {
+	r := gin.New()
+	r.Use(ErrorHandler())
+	scope := KnowledgeProcessingMetadata(&reparseMissingMetadataLookup{})
+	r.GET("/knowledge/:id/reparse-check", scope, func(c *gin.Context) {
+		t.Fatal("missing projection reached handler")
+	})
+	response := httptest.NewRecorder()
+	r.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/knowledge/doc/reparse-check", nil))
+	require.Equal(t, http.StatusServiceUnavailable, response.Code)
 }
