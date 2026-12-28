@@ -40,8 +40,10 @@ func newReparseFailedSQLiteFixture(t *testing.T) (*knowledgeRepository, *types.K
 	user := types.User{ID: uuid.NewString(), Username: uuid.NewString(), Email: uuid.NewString() +
 		"@synthetic.invalid", PasswordHash: "synthetic-unused", IsActive: true, TenantID: tenant.ID}
 	require.NoError(t, db.Create(&user).Error)
-	require.NoError(t, db.Create(&types.TenantMember{UserID: user.ID, TenantID: tenant.ID,
-		Role: types.TenantRoleContributor, Status: types.TenantMemberStatusActive}).Error)
+	require.NoError(t, db.Create(&types.TenantMember{
+		UserID: user.ID, TenantID: tenant.ID,
+		Role: types.TenantRoleContributor, Status: types.TenantMemberStatusActive,
+	}).Error)
 	k := types.Knowledge{
 		ID: uuid.NewString(), TenantID: tenant.ID, KnowledgeBaseID: kb.ID, Type: "file", Channel: "web",
 		FileName: "source.txt", FileType: "txt", FilePath: "synthetic-source", FileSize: 10,
@@ -67,22 +69,29 @@ func addReparseSpan(t *testing.T, db *gorm.DB, kid string, kind, status, parent 
 
 func addFailedGenerationShape(t *testing.T, db *gorm.DB, kid, rootID string) {
 	t.Helper()
-	for _, status := range []string{types.SpanStatusDone, types.SpanStatusDone, types.SpanStatusDone,
-		types.SpanStatusDone, types.SpanStatusSkipped} {
+	for _, status := range []string{
+		types.SpanStatusDone, types.SpanStatusDone, types.SpanStatusDone,
+		types.SpanStatusDone, types.SpanStatusSkipped,
+	} {
 		addReparseSpan(t, db, kid, types.SpanKindStage, status, rootID)
 	}
-	for _, status := range []string{types.SpanStatusDone, types.SpanStatusDone, types.SpanStatusDone,
-		types.SpanStatusFailed, types.SpanStatusFailed, types.SpanStatusCancelled, types.SpanStatusCancelled} {
+	for _, status := range []string{
+		types.SpanStatusDone, types.SpanStatusDone, types.SpanStatusDone,
+		types.SpanStatusFailed, types.SpanStatusFailed, types.SpanStatusCancelled, types.SpanStatusCancelled,
+	} {
 		addReparseSpan(t, db, kid, types.SpanKindSubSpan, status, rootID)
 	}
 }
 
-func createOriginalReparseOp(t *testing.T, db *gorm.DB, k *types.Knowledge, payload string, failCount int) types.TaskPendingOp {
+func createOriginalReparseOp(
+	t *testing.T, db *gorm.DB, k *types.Knowledge, payload string, failCount int,
+) types.TaskPendingOp {
 	t.Helper()
 	op := types.TaskPendingOp{
 		TenantID: k.TenantID, TaskType: types.TypeWikiIngest, Scope: types.TaskScopeKnowledgeBase,
 		ScopeID: k.KnowledgeBaseID, DedupKey: k.ID, Op: "ingest",
-		Payload: json.RawMessage(payload), FailCount: failCount, EnqueuedAt: time.Now().UTC().Truncate(time.Microsecond),
+		Payload: json.RawMessage(payload), FailCount: failCount,
+		EnqueuedAt: time.Now().UTC().Truncate(time.Microsecond),
 	}
 	require.NoError(t, db.Create(&op).Error)
 	require.NoError(t, db.First(&op, op.ID).Error)
@@ -120,10 +129,12 @@ func TestReparseFailedGenerationAdmissionSQLite(t *testing.T) {
 		require.Nil(t, retained[0].Row.ClaimedAt)
 		require.Equal(t, []byte(original.Payload), retained[0].PayloadBytes)
 		var remainingOps, remainingSpans, receipts int64
-		require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("scope_id=?", k.KnowledgeBaseID).Count(&remainingOps).Error)
+		require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("scope_id=?", k.KnowledgeBaseID).
+			Count(&remainingOps).Error)
 		require.Zero(t, remainingOps)
 		require.NoError(t, db.Model(&types.KnowledgeProcessingSpan{}).Where("knowledge_id=?", k.ID).
-			Where("status IN ?", []string{types.SpanStatusFailed, types.SpanStatusCancelled}).Count(&remainingSpans).Error)
+			Where("status IN ?", []string{types.SpanStatusFailed, types.SpanStatusCancelled}).
+			Count(&remainingSpans).Error)
 		require.EqualValues(t, 4, remainingSpans)
 		require.NoError(t, db.Model(&types.KnowledgeReparseCleanup{}).Where("knowledge_id=?", k.ID).
 			Count(&receipts).Error)
@@ -210,25 +221,36 @@ func TestReparseFailedGenerationAdmissionSQLite(t *testing.T) {
 		{name: "fail_budget_five_allowed", fail: types.WikiMaxFailRetries},
 		{name: "fail_budget_six_rejected", fail: types.WikiMaxFailRetries + 1, wantErr: types.ErrReparseCleanupReview},
 		{name: "negative_fail_rejected", fail: -1, wantErr: types.ErrReparseCleanupReview},
-		{name: "derived_refresh_rejected", fail: 1, wantErr: types.ErrReparseCleanupReview,
+		{
+			name: "derived_refresh_rejected", fail: 1, wantErr: types.ErrReparseCleanupReview,
 			payload: func(id string) string {
 				return fmt.Sprintf(`{"op":"ingest","knowledge_id":%q,"attempt":1,"derived_refresh_only":true}`, id)
-			}},
-		{name: "retract_field_rejected", fail: 1, wantErr: types.ErrReparseCleanupReview,
+			},
+		},
+		{
+			name: "retract_field_rejected", fail: 1, wantErr: types.ErrReparseCleanupReview,
 			payload: func(id string) string {
 				return fmt.Sprintf(`{"op":"ingest","knowledge_id":%q,"attempt":1,"doc_title":"private"}`, id)
-			}},
-		{name: "alias_key_rejected", fail: 1, wantErr: types.ErrReparseCleanupReview,
+			},
+		},
+		{
+			name: "alias_key_rejected", fail: 1, wantErr: types.ErrReparseCleanupReview,
 			payload: func(id string) string {
 				return fmt.Sprintf(`{"op":"ingest","Knowledge_ID":%q,"attempt":1}`, id)
-			}},
-		{name: "duplicate_key_rejected", fail: 1, wantErr: types.ErrReparseCleanupReview,
+			},
+		},
+		{
+			name: "duplicate_key_rejected", fail: 1, wantErr: types.ErrReparseCleanupReview,
 			payload: func(id string) string {
 				return fmt.Sprintf(`{"op":"ingest","knowledge_id":"other","knowledge_id":%q,"attempt":1}`, id)
-			}},
+			},
+		},
 		{name: "claimed_rejected", fail: 1, claimed: true, wantErr: types.ErrReparseCleanupReview},
 		{name: "unknown_span_rejected", fail: 1, badSpan: "private-unknown", wantErr: types.ErrReparseCleanupReview},
-		{name: "running_span_rejected", fail: 1, badSpan: types.SpanStatusRunning, wantErr: types.ErrReparseCleanupReview},
+		{
+			name: "running_span_rejected", fail: 1, badSpan: types.SpanStatusRunning,
+			wantErr: types.ErrReparseCleanupReview,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			r, k, ctx, db := newReparseFailedSQLiteFixture(t)
@@ -283,13 +305,17 @@ func TestReparseFailedGenerationAdmissionSQLite(t *testing.T) {
 			require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", k.ID).
 				Update("file_hash", strings.Repeat("b", 32)).Error)
 		}},
-		{name: "new_generation_present", mutate: func(t *testing.T, db *gorm.DB, k *types.Knowledge, _ types.TaskPendingOp) {
+		{name: "new_generation_present", mutate: func(
+			t *testing.T, db *gorm.DB, k *types.Knowledge, _ types.TaskPendingOp,
+		) {
 			require.NoError(t, db.Create(&types.KnowledgeProcessingSpan{
 				KnowledgeID: k.ID, Attempt: 2, SpanID: uuid.NewString(), Kind: types.SpanKindRoot,
 				Name: "knowledge_processing", Status: types.SpanStatusRunning,
 			}).Error)
 		}},
-		{name: "duplicate_original", mutate: func(t *testing.T, db *gorm.DB, k *types.Knowledge, op types.TaskPendingOp) {
+		{name: "duplicate_original", mutate: func(
+			t *testing.T, db *gorm.DB, _ *types.Knowledge, op types.TaskPendingOp,
+		) {
 			dup := op
 			dup.ID = 0
 			require.NoError(t, db.Create(&dup).Error)
@@ -298,7 +324,9 @@ func TestReparseFailedGenerationAdmissionSQLite(t *testing.T) {
 			require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", k.ID).
 				Update("pending_subtasks_count", 2).Error)
 		}},
-		{name: "wrong_attempt_payload", mutate: func(t *testing.T, db *gorm.DB, k *types.Knowledge, op types.TaskPendingOp) {
+		{name: "wrong_attempt_payload", mutate: func(
+			t *testing.T, db *gorm.DB, k *types.Knowledge, op types.TaskPendingOp,
+		) {
 			p := fmt.Sprintf(`{"op":"ingest","knowledge_id":%q,"attempt":2}`, k.ID)
 			require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=?", op.ID).
 				Update("payload", json.RawMessage(p)).Error)
@@ -308,7 +336,9 @@ func TestReparseFailedGenerationAdmissionSQLite(t *testing.T) {
 			require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=?", op.ID).
 				Update("payload", json.RawMessage(p)).Error)
 		}},
-		{name: "claimed_by_other_worker", mutate: func(t *testing.T, db *gorm.DB, _ *types.Knowledge, op types.TaskPendingOp) {
+		{name: "claimed_by_other_worker", mutate: func(
+			t *testing.T, db *gorm.DB, _ *types.Knowledge, op types.TaskPendingOp,
+		) {
 			now := time.Now().UTC()
 			require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=?", op.ID).
 				Update("claimed_at", now).Error)
@@ -361,7 +391,8 @@ func TestReparseFailedGenerationAdmissionSQLite(t *testing.T) {
 		require.Equal(t, original.FailCount, kept.FailCount)
 		require.Equal(t, original.Payload, kept.Payload)
 		var receipts int64
-		require.NoError(t, db.Model(&types.KnowledgeReparseCleanup{}).Where("knowledge_id=?", k.ID).Count(&receipts).Error)
+		require.NoError(t, db.Model(&types.KnowledgeReparseCleanup{}).Where("knowledge_id=?", k.ID).
+			Count(&receipts).Error)
 		require.Zero(t, receipts)
 		var account types.Tenant
 		require.NoError(t, db.First(&account, k.TenantID).Error)

@@ -161,7 +161,8 @@ WHERE lower(replace(field, 'K', 'k') COLLATE "C") IN ('knowledge_id','attempt'
 AND field NOT IN ('knowledge_id','attempt','op','language'))`
 		invalid = `((dedup_key = ? OR payload->>'knowledge_id' = ?) AND (
 EXISTS (SELECT 1 FROM jsonb_object_keys(payload) AS keys(field)
-WHERE lower(replace(field, 'K', 'k') COLLATE "C") IN ('derived_refresh_only','doc_title','doc_summary','page_slugs','folder_ids'))
+WHERE lower(replace(field, 'K', 'k') COLLATE "C") IN (` + `'derived_refresh_only','doc_title','doc_summary',` +
+			`'page_slugs','folder_ids'))
 OR COALESCE(jsonb_typeof(payload->'language'), '') NOT IN ('', 'string')
 OR COALESCE(jsonb_typeof(payload->'knowledge_id'), '') NOT IN ('', 'string')
 OR COALESCE(jsonb_typeof(payload->'attempt'), '') NOT IN ('', 'number')
