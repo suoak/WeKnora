@@ -375,8 +375,10 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 				Kind: types.SpanKindRoot, Status: types.SpanStatusDone,
 			}).Error)
 			if mode == "failed_generation" {
-				for i, status := range []string{types.SpanStatusDone, types.SpanStatusFailed,
-					types.SpanStatusCancelled} {
+				for i, status := range []string{
+					types.SpanStatusDone, types.SpanStatusFailed,
+					types.SpanStatusCancelled,
+				} {
 					require.NoError(t, db.Create(&types.KnowledgeProcessingSpan{
 						KnowledgeID: doc.ID, Attempt: 1, SpanID: fmt.Sprintf("reparse-entry-child-%d", i),
 						ParentSpanID: "reparse-entry-root", Kind: types.SpanKindSubSpan,

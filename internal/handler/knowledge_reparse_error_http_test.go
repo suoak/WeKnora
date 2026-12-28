@@ -33,14 +33,22 @@ func TestReparseCleanupReviewAndBusyHTTPMapped(t *testing.T) {
 		reason string
 		raw    string
 	}{
-		{name: "review", err: types.ErrReparseCleanupReview, status: http.StatusConflict,
-			reason: "reparse_review_required", raw: "reparse cleanup requires review"},
-		{name: "busy", err: types.ErrReparseCleanupBusy, status: http.StatusConflict,
-			reason: "reparse_busy", raw: "reparse cleanup busy"},
-		{name: "wrapped_review", err: errors.Join(errors.New("private-detail"), types.ErrReparseCleanupReview),
-			status: http.StatusConflict, reason: "reparse_review_required", raw: "private-detail"},
-		{name: "unknown", err: errors.New("synthetic_scrub_refused"), status: http.StatusInternalServerError,
-			raw: "synthetic_scrub_refused"},
+		{
+			name: "review", err: types.ErrReparseCleanupReview, status: http.StatusConflict,
+			reason: "reparse_review_required", raw: "reparse cleanup requires review",
+		},
+		{
+			name: "busy", err: types.ErrReparseCleanupBusy, status: http.StatusConflict,
+			reason: "reparse_busy", raw: "reparse cleanup busy",
+		},
+		{
+			name: "wrapped_review", err: errors.Join(errors.New("private-detail"), types.ErrReparseCleanupReview),
+			status: http.StatusConflict, reason: "reparse_review_required", raw: "private-detail",
+		},
+		{
+			name: "unknown", err: errors.New("synthetic_scrub_refused"), status: http.StatusInternalServerError,
+			raw: "synthetic_scrub_refused",
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			kg := &reparseErrorHTTPService{
