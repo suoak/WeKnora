@@ -1,5 +1,87 @@
 # Component release retention
 
+## Opt-in latest verified backup
+
+This section applies only to `retention_policy = "latest-verified-backup-v1"`
+with integer `rollback_groups = 1`, 30 backup days, a component release pin
+and no derived pin on the **new** side. Unmarked configurations keep their
+existing rules. A count change alone fails. The running pair is independently
+protected. The only historical backup is the immediately preceding verified
+pair. If either acceptance is missing, stop. Do not skip a release to find a
+more convenient backup. A pending deployment blocks cleanup until acceptance
+and a successful policy update. No old business approvals are needed for the
+rest of the event history.
+
+Use the existing private content-addressed evidence directory and permissions.
+The single bundle has the following exact fields.
+
+* `format` equals the policy, `host` is the local host, and `releases` lists
+  exactly two existing component-acceptance-v1 digests, newest first. Verify
+  both components in each pair, including reused receipts. Keep original
+  receipt bytes and their scanned release directories. Approval times must
+  cover the respective component verification times.
+* `ledger_sha256` identifies an independent publisher document with `host`,
+  `events` and `inventory`. Events are newest-first objects mapping app and
+  frontend to their original receipt digests, ending at the anchor itself.
+  Include every intermediate switch. Inventory maps every canonical scanned
+  receipt path to its original SHA256. Preserve earlier ledger documents for
+  CAS. The ledger is an external input. Never generate it from a proposed
+  selection. Each subsequent rotation prepends one verified event and carries
+  the previous live approval forward unchanged.
+* `schema` is the clean current APP database version. Only 3074 and 3077
+  are supported. Preserve each component's original deployment schema. A
+  clean 3077 APP can reuse a 3074 frontend. A schema decrease fails.
+  `db_identity_sha256` binds the database identity. `current_sha256` points
+  to the actual post-deployment verification with matching schema,
+  schema_dirty false, db_identity_sha256, verified_utc, app and frontend
+  id/image objects, app_receipt_sha256, frontend_receipt_sha256,
+  frontend_revision and true auth, health, old_app_stopped, opening_authorized,
+  queue_verified, route_released, direct_app_closed and protected_unchanged.
+  Verify between the switch and acceptance. A health check alone cannot
+  establish database identity. Synthetic markers are refused. A historical
+  backup never authorizes attaching an older binary to the live database.
+  Require a separate compatible recovery plan and restore verification.
+* `reviewer`, `reviewed_utc` and `report_sha256` identify the named review,
+  its actual time and substantive .report attachment. Review the complete
+  inventory, retained dependencies, protection changes and explicit retirement
+  scope. `protection_sha256` uses the existing ordered protection hash.
+* `delta` contains the exact previous configuration byte digest `base_sha256`,
+  previous `derived_pin` and `component_pin` (null if absent), sorted
+  `removed_dirs` and `removed_images` leaving effective group protection and
+  sorted `extra_protected_paths` and `extra_protected_images` **removed**
+  from explicit lists. Keep independent files, unrelated roots and dependencies.
+  Only retired release directories and dedicated unreferenced group images
+  may leave explicit history lists. Preserve all unrelated configuration.
+* Start with `archive_files = {}` and `retire_images = []`. These lists
+  independently bound cleanup. Removing a pin grants no deletion by itself.
+  Only reviewed release zip/tar/tgz files under older event receipt directories
+  are eligible. Map canonical paths to exact archive_candidate identity rows.
+  Database dumps, data trees, directories and unknown artifacts stay outside
+  this list. Image IDs must come from older events and cannot be shared with
+  either retained pair. Existing mounts, references, stopped containers,
+  process checks, tag guards, staging grace and batch bounds still apply.
+  Single mode also requires 30 days of image age. It never retires other
+  component history. Aging alone cannot add an object to the reviewed scope.
+
+Before migration preserve the existing site validator for the old side of
+the transaction. Confirm the old config bytes, old pin, anchor, all effective
+protections and independent evidence under a coordinated writer freeze.
+Install both reviewed modules together. Use the existing locked
+`--update-config PROPOSAL --expected-config-sha256 OLD_DIGEST` path.
+Keep the prior configuration and modules available for authorized recovery.
+Recheck the inventory, runtime and protections before replacement. Any
+unrecognized evidence, conflict, pending acceptance or drift stops the update.
+Preview without `--apply` under separate authorization. The preview writes
+history and last-run. Check one selected live pair, one historical_backups
+entry, same_database_rollback_authorized false, no rollback_sources and every
+candidate against the approved delta. No container removal is part of this
+policy. Run synthetic regression with
+`python3 -B -m unittest discover -s scripts/ops -p 'test_knowhub_retention*.py'`.
+
+
+## Existing policies
+
+
 The ordinary path still requires a complete successful current APP/frontend
 pair and two complete available rollback pairs. It keeps the 30 day backup
 window, staging grace, mounts/process/config protections, all container image

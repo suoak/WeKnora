@@ -237,25 +237,174 @@ def _history_protection(item, config, evidence, directory, deployed):
         _report_text(evidence.document(directory, ref, '.report'))
 
 
+SINGLE = 'latest-verified-backup-v1'
+
+
+def single(config):
+    policy = config.get('retention_policy')
+    if 'retention_policy' not in config:
+        return False
+    require(policy == SINGLE and type(config.get('rollback_groups')) is int
+            and config['rollback_groups'] == 1 and config.get('backup_days') == 30
+            and 'derived_pair_bundle' not in config and 'component_release_sha256' in config,
+            'single policy binding')
+    return True
+
+
+def single_history(bundle, directory, records, evidence, timeline, selected, origins,
+                   revisions, source_trees, check_live):
+    """The independently pinned publisher ledger includes facts, not historical approvals."""
+    journal = evidence.document(directory, bundle['ledger_sha256'])
+    require(set(journal) == {'host', 'events', 'inventory'} and journal['host'] == bundle['host'],
+            'publisher ledger')
+    events = journal['events']
+    require(isinstance(events, list) and events[:2] == timeline and len(events) >= 2,
+            'latest two releases required')
+    receipts = {}
+    inventory = {}
+    image_sources = {}
+    for row in records:
+        path = canonical(row['path'])
+        if not check_live and str(path) not in journal['inventory']:
+            continue
+        data = row['data']
+        raw = evidence.read(path, private=False)
+        ref = sha256(raw)
+        require(ref not in receipts and str(path) not in inventory and parse(raw) == data,
+                'duplicate or changed receipt')
+        inventory[str(path)] = ref
+        receipts[ref] = (path, data)
+        source = data.get('source_sha')
+        if 'source_tree' in data:
+            tree = data['source_tree']
+            require(isinstance(tree, str) and re.fullmatch('[a-f0-9]{40}', tree)
+                    and source_trees.setdefault(source, tree) == tree, 'scanned receipt tree conflict')
+    require(inventory == journal['inventory'], 'unreviewed receipt inventory')
+    previous = None
+    used = set()
+    pairs = set()
+    for pair in reversed(events):
+        require(type(pair) is dict and set(pair) == set(PARTS)
+                and all(digest(pair[p]) in receipts for p in PARTS), 'event references')
+        current = {}
+        for part in PARTS:
+            ref = pair[part]
+            path, data = receipts[ref]
+            require(path.name.endswith('replacement-result.json') and evidence.read(path) == evidence.originals[path][0]
+                    and data.get('passed') is True and data.get('rollback_performed') is False
+                    and data.get('global_pass') is False and data.get('online_validation') == 'ROOT_PENDING'
+                    and data.get('status') == part.upper() + '_REPLACED_ONLINE_VALIDATION_ROOT_PENDING'
+                    and type(data.get('schema')) is int and data.get('schema') in (3074, 3077) and data.get('schema_dirty') is False
+                    and not WRITE_DIAGNOSTICS.intersection(data) and not data.get('synthetic')
+                    and re.fullmatch('[a-f0-9]{40}', data['source_sha']) and 'source_tree' in data
+                    and set(data[part]) == {'id', 'image'} and re.fullmatch('[a-f0-9]{64}', data[part]['id'])
+                    and re.fullmatch('sha256:[a-f0-9]{64}', data[part]['image']), 'native event')
+            if part == 'app':
+                require(data.get('scope') == 'APP_ONLY_REPLACEMENT_NO_ONLINE_PASS'
+                        and data.get('phase') == 'completed' and data.get('stage_receipt_verified') is True
+                        and data.get('new_image_verified') is True, 'app event')
+            else:
+                require(data.get('scope') == 'FRONTEND_ONLY_NO_BROWSER_PASS', 'frontend event')
+                digest(data['journal_sha256'])
+            if ref in origins:
+                require(origins[ref] == path.parent, 'receipt directory')
+            image = data[part]['image']
+            require(revisions.setdefault((part, data['source_sha']), image) == image
+                    and image_sources.setdefault(image, data['source_sha']) == data['source_sha'],
+                    'event revision conflict')
+            current[part] = data
+        key = tuple(current[p][p]['image'] for p in PARTS)
+        require(key not in pairs and len(set(key)) == 2, 'duplicate event')
+        pairs.add(key)
+        times = {p: timestamp(current[p]['finished_utc']) for p in PARTS}
+        if previous is None:
+            require(times['app'] != times['frontend'], 'ambiguous anchor time')
+            if times['app'] > times['frontend']:
+                require(current['app']['frontend_revision'] == current['frontend']['source_sha'],
+                        'frontend at anchor')
+            anchor = max(times.values())
+        else:
+            changed = [p for p in PARTS if pair[p] != previous[p]]
+            require(len(changed) == 1 and pair[changed[0]] not in used
+                    and times[changed[0]] > last and key[PARTS.index(changed[0])] != last_key[PARTS.index(changed[0])]
+                    and current['app']['schema'] >= last_schema, 'event order or downgrade')
+            if changed[0] == 'app':
+                require(current['app']['frontend_revision'] == current['frontend']['source_sha'],
+                        'frontend at app replacement')
+        require(current['frontend']['schema'] <= current['app']['schema'], 'frontend schema')
+        last, last_key, last_schema = max(times.values()), key, current['app']['schema']
+        previous = pair
+        used.update(pair.values())
+    for ref, (path, data) in receipts.items():
+        if ref in used:
+            continue
+        if path.name.endswith('replacement-result.json'):
+            require(timestamp(data['finished_utc']) < anchor and
+                    (data.get('status') == 'FAILED_OR_UNKNOWN_REQUIRES_READONLY_RECONCILIATION'
+                     and data.get('passed') is False or data.get('passed') is True
+                     and data.get('status') in {p.upper() + '_REPLACED_ONLINE_VALIDATION_ROOT_PENDING' for p in PARTS}),
+                    'unbound native event')
+        else:
+            require(path.name == 'deploy-status.json' and data.get('online_validation') != 'ROOT_PENDING'
+                    and not str(data.get('status', '')).endswith('_REPLACED_ONLINE_VALIDATION_ROOT_PENDING')
+                    and (type(data.get('passed')) is bool or 'error' in data), 'unknown legacy receipt')
+        for p in PARTS:
+            expected = revisions.get((p, data.get('source_sha')))
+            if expected:
+                values = [data.get('images', {}).get(p), data.get(p, {}).get('image'),
+                          data.get('runtime', {}).get(p, {}).get('image'),
+                          data.get('runtime' if p == 'app' else 'frontend_runtime', {}).get('image')]
+                require(expected in values and all(v in (None, expected) for v in values),
+                        'scanned receipt conflict')
+    require(selected[0]['finished'] >= selected[1]['finished'], 'acceptance order')
+    proof = evidence.document(directory, bundle['current_sha256'])
+    require(not proof.get('synthetic') and digest(proof['db_identity_sha256']) == digest(bundle['db_identity_sha256'])
+            and type(proof['schema']) is int and proof['schema_dirty'] is False and proof['schema'] == last_schema == bundle['schema']
+            and proof['frontend_revision'] == current['frontend']['source_sha']
+            and all(proof[p] == current[p][p] and proof[p + '_receipt_sha256'] == timeline[0][p] for p in PARTS)
+            and all(proof[k] is True for k in ('auth', 'health', 'old_app_stopped', 'opening_authorized',
+                                               'queue_verified', 'route_released', 'direct_app_closed',
+                                               'protected_unchanged'))
+            and last <= timestamp(proof['verified_utc']) <= selected[0]['finished'] <= timestamp(bundle['reviewed_utc']),
+            'current database or runtime proof')
+    require(isinstance(bundle['reviewer'], str) and any(c.isalnum() for c in bundle['reviewer']),
+            'named migration reviewer')
+    _report_text(evidence.document(directory, bundle['report_sha256'], '.report'))
+    selected[1]['backup_only'] = True
+    selected[1]['deployment_schema'] = receipts[timeline[1]['app']][1]['schema']
+    return journal
+
+
+
 def component_chain(config, live, images, records, evidence, *, check_live=True):
     directory = config.get('component_release_directory', '/etc/knowhub/component-releases')
     bundle = evidence.document(directory, config['component_release_sha256'])
     host = socket.gethostname()
-    require(set(bundle) == {'format', 'host', 'releases', 'legacy_pin', 'legacy_current',
-                            'legacy_groups', 'legacy_dirs', 'protection_sha256', 'schema'}, 'bundle fields')
-    require(bundle['format'] in ('component-chain-v2', 'component-chain-v3') and bundle['host'] == host
-            and bundle['schema'] == 3074, 'bundle identity/schema')
-    require(bundle['legacy_pin'] == config.get('derived_pair_bundle', {}).get('sha256'), 'legacy pin')
-    require(bundle['protection_sha256'] == protection_hash(config), 'protection drift')
-    require(type(bundle['releases']) is list and len(bundle['releases']) >= config['rollback_groups'] + 1,
-            'component rollback depth')
-    require(type(bundle['legacy_groups']) is list and len(bundle['legacy_groups']) >= config['rollback_groups'] + 1,
-            'legacy rollback depth')
-    require(type(bundle['legacy_dirs']) is list, 'legacy directories')
-    require(len({json.dumps(g, sort_keys=True) for g in bundle['legacy_groups']}) == len(bundle['legacy_groups'])
-            and len(set(bundle['legacy_dirs'])) == len(bundle['legacy_dirs']), 'duplicate legacy protection')
-    require(isinstance(bundle['legacy_current'], dict) and set(bundle['legacy_current']) == set(PARTS),
-            'legacy current pair')
+    one = single(config)
+    if one:
+        require(set(bundle) == {'format', 'host', 'releases', 'schema', 'ledger_sha256', 'current_sha256',
+                                'db_identity_sha256', 'protection_sha256', 'reviewer', 'reviewed_utc',
+                                'report_sha256', 'delta', 'archive_files', 'retire_images'}
+                and bundle['format'] == SINGLE and bundle['host'] == host and type(bundle['schema']) is int
+                and bundle['schema'] in (3074, 3077)
+                and type(bundle['releases']) is list and len(bundle['releases']) == 2
+                and bundle['protection_sha256'] == protection_hash(config), 'single bundle')
+    else:
+        require(set(bundle) == {'format', 'host', 'releases', 'legacy_pin', 'legacy_current',
+                                'legacy_groups', 'legacy_dirs', 'protection_sha256', 'schema'}, 'bundle fields')
+        require(bundle['format'] in ('component-chain-v2', 'component-chain-v3') and bundle['host'] == host
+                and bundle['schema'] == 3074, 'bundle identity/schema')
+        require(bundle['legacy_pin'] == config.get('derived_pair_bundle', {}).get('sha256'), 'legacy pin')
+        require(bundle['protection_sha256'] == protection_hash(config), 'protection drift')
+        require(type(bundle['releases']) is list and len(bundle['releases']) >= config['rollback_groups'] + 1,
+                'component rollback depth')
+        require(type(bundle['legacy_groups']) is list and len(bundle['legacy_groups']) >= config['rollback_groups'] + 1,
+                'legacy rollback depth')
+        require(type(bundle['legacy_dirs']) is list, 'legacy directories')
+        require(len({json.dumps(g, sort_keys=True) for g in bundle['legacy_groups']}) == len(bundle['legacy_groups'])
+                and len(set(bundle['legacy_dirs'])) == len(bundle['legacy_dirs']), 'duplicate legacy protection')
+        require(isinstance(bundle['legacy_current'], dict) and set(bundle['legacy_current']) == set(PARTS),
+                'legacy current pair')
     selected, dirs, seen, revisions, previous, observations, source_trees = [], [], set(), {}, {}, [], {}
     timeline, origins, deployments = [], {}, {}
     newer = time.time()
@@ -304,7 +453,8 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
                     and receipt.get(part) == {'id': cid, 'image': image}
                     and receipt.get('passed') is True and receipt.get('rollback_performed') is False
                     and WRITE_DIAGNOSTICS.isdisjoint(receipt)
-                    and receipt.get('schema') == bundle['schema'] and receipt.get('schema_dirty') is False
+                    and (receipt.get('schema') in (3074, 3077) if one else receipt.get('schema') == bundle['schema'])
+                    and receipt.get('schema_dirty') is False
                     and receipt.get('global_pass') is False and receipt.get('online_validation') == 'ROOT_PENDING'
                     and receipt.get('status') == part.upper() + '_REPLACED_ONLINE_VALIDATION_ROOT_PENDING',
                     'replacement receipt')
@@ -352,6 +502,10 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
             group['protection_only'] = True
         selected.append(group)
     require(accepted_count >= config['rollback_groups'] + 1, 'accepted component rollback depth')
+    if one:
+        journal = single_history(bundle, directory, records, evidence, timeline, selected, origins,
+                                 revisions, source_trees, check_live)
+        return selected, dirs, dict(bundle, journal=journal)
     for n, observation in enumerate(observations):
         expected = selected[n]['component_sources']['frontend']
         if observation['frontend'] > observation['app']:
@@ -449,6 +603,22 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
 
 def check_transition(old, new, old_bundle=None, new_bundle=None):
     """Only add a pin/protections, or prepend releases; no other config drift."""
+    if single(new):
+        require(new_bundle and new_bundle['format'] == SINGLE, 'single bundle required')
+        mutable = {'retention_policy', 'rollback_groups', 'derived_pair_bundle', 'component_release_sha256',
+                   'extra_protected_paths', 'extra_protected_images'}
+        if 'component_release_directory' not in old:
+            mutable.add('component_release_directory')
+        require({k: v for k, v in old.items() if k not in mutable} ==
+                {k: v for k, v in new.items() if k not in mutable}, 'unrelated config changed')
+        if single(old):
+            prior = old_bundle['journal']['events']
+            events = new_bundle['journal']['events']
+            require(events == prior or (events[1:] == prior and
+                    new_bundle['releases'][1] == old_bundle['releases'][0]), 'last verified backup lost')
+            require(new_bundle['db_identity_sha256'] == old_bundle['db_identity_sha256'], 'database identity')
+        return
+    require(not single(old), 'single policy downgrade')
     mutable = {'component_release_sha256', 'extra_protected_paths', 'extra_protected_images'}
     if 'component_release_directory' not in old:
         mutable.add('component_release_directory')
@@ -491,6 +661,8 @@ def update_config(path, expected_sha256, proposed_bytes, state_dir, validate):
         old = parse(original)
         old_bundle, new_bundle = validate(old, proposed, evidence)
         check_transition(old, proposed, old_bundle, new_bundle)
+        if single(proposed):
+            require(new_bundle['delta']['base_sha256'] == expected_sha256, 'reviewed config digest')
         evidence.unchanged()
         require(evidence.read(path) == original, 'config CAS changed')
         temporary = path.with_name('.' + path.name + '.' + uuid.uuid4().hex + '.tmp')
