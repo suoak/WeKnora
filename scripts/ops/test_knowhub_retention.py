@@ -161,13 +161,18 @@ class RetentionTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name).resolve()
+        if os.name == 'posix' and os.geteuid() != 0:
+            owner = patch.object(retention.component_evidence, 'root_owned', lambda st: st.st_uid == os.geteuid())
+            owner.start()
+            self.addCleanup(owner.stop)
         images, records, pairs = self.fixture()
+        self.images = images
         for im in images.values():
             im.update(Created='2020-01-01T00:00:00Z', RepoTags=[])
         for ident in ['reader', 'mcp']:
             images[ident] = {'Config': {'Labels': {}}, 'Created': '2020-01-01T00:00:00Z', 'RepoTags': []}
         containers = [{'Id': c, 'Name': '/WeKnora-' + c, 'Image': i, 'Config': {'Labels': {}}, 'State': {'Running': True}, 'Mounts': []} for c, i in {**pairs[-1], 'docreader': 'reader', 'mcp': 'mcp'}.items()]
-        files = []
+        files = self.files = []
         for n, record in enumerate(records):
             folder = root / ('release-' + str(n))
             folder.mkdir()
@@ -179,6 +184,7 @@ class RetentionTests(unittest.TestCase):
         rollback = root / 'release-3' / 'rollback.dump'
         for path in [old, recent, rollback]:
             path.write_bytes(b'PGDMP' + b'x' * 100)
+            path.chmod(0o600)
             files.append(path)
         now = time.time() + 40 * retention.DAY
         os.utime(recent, (now, now))
@@ -186,36 +192,126 @@ class RetentionTests(unittest.TestCase):
         def run(*args, **kwargs):
             if args[:4] == ('docker', 'volume', 'ls', '-q'):
                 return b'volume\n'
+            if args[:3] == ('docker', 'image', 'rm'):
+                calls.append(args)
+                self.assertEqual(args[3], '--no-prune')
+                self.assertRegex(args[4], '^sha256:[0-9a-f]{64}$')
+                images.pop(args[4])
+                return b''
+            if args[:3] == ('docker', 'image', 'ls'):
+                return ' '.join(i for i in images if i.startswith('sha256:')).encode()
             self.assertEqual(args[:3], ('docker', 'image', 'inspect'))
             return json.dumps([{'Id': args[3], **images[args[3]]}]).encode()
-        def docker(args, **kwargs):
-            calls.append(args)
-            if args[:3] == ['docker', 'image', 'rm']:
-                self.assertEqual(args[3], '--no-prune')
-                self.assertNotIn('--force', args)
-                images.pop(args[4])
-                return subprocess.CompletedProcess(args, 0, b'', b'')
-            self.assertEqual(args[:3], ['docker', 'image', 'inspect'])
-            exists = args[3] in images
-            return subprocess.CompletedProcess(args, 0 if exists else 1, json.dumps([{'Id': args[3], **images[args[3]]}]).encode() if exists else b'', b'')
         config = {'rollback_groups': 2, 'initial_component_history': {}, 'extra_protected_images': [], 'backup_days': 30, 'staging_grace_hours': 48, 'max_delete_files': 100, 'max_delete_archive_bytes': 1024**3, 'max_delete_images': 20}
         stack = ExitStack()
         self.addCleanup(stack.close)
         for name, value in [('docker_containers', lambda: containers), ('docker_images', lambda: images), ('healthy', lambda *a: None), ('walk_managed', lambda *a: iter(files)), ('process_usage', lambda: (set(), [])), ('storage', lambda *a: []), ('run', run)]:
             stack.enter_context(patch.object(retention, name, value))
-        stack.enter_context(patch.object(retention.subprocess, 'run', docker))
+        stack.enter_context(patch.object(retention.subprocess, 'run', side_effect=AssertionError('real Docker')))
         stack.enter_context(patch.object(retention.time, 'time', lambda: now))
-        return root, config, old, recent, rollback, calls, containers
+        path = root / 'retention.json'
+        path.write_text(json.dumps(config))
+        path.chmod(0o600)
+        return root, path, old, recent, rollback, calls, containers
 
     def test_apply_unlinks_old_backup_and_only_retires_superseded_pairs(self):
         root, config, old, recent, rollback, calls, _ = self.execution_fixture()
+        if os.name != 'posix':
+            with self.assertRaisesRegex(ValueError, 'stable archive identity unavailable'):
+                retention.execute(config, root / 'state', apply=True)
+            self.assertTrue(old.exists())
+            old.rename(root / 'held')
+            old.write_bytes(b'not an archive')
         report = retention.execute(config, root / 'state', apply=True)
-        self.assertFalse(old.exists())
+        if os.name == 'posix':
+            self.assertFalse(old.exists())
         self.assertTrue(recent.exists() and rollback.exists())
         self.assertEqual(len(report['images_removed']), 4)
-        self.assertEqual(len(report['archives_deleted']), 1)
+        self.assertEqual(len(report['archives_deleted']), int(os.name == 'posix'))
         self.assertTrue(report['passed'])
         self.assertTrue(calls)
+
+    def test_bad_native_ignored_only_by_legacy_cleanup(self):
+        root, config, _, _, _, calls, _ = self.execution_fixture()
+        bad = root / 'bad-replacement-result.json'
+        bad.write_bytes(b'{')
+        self.files.append(bad)
+        report = retention.execute(config, root / 'state')
+        self.assertTrue(report['passed'])
+        policy = json.loads(config.read_bytes())
+        policy['component_release_sha256'] = 'a'*64
+        config.write_bytes(json.dumps(policy).encode())
+        with self.assertRaises(json.JSONDecodeError):
+            retention.execute(config, root / 'state')
+        self.assertEqual(calls, [])
+
+    def test_native_receipt_scan_modes_and_mounts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            folder = root / 'knowhub-release'
+            folder.mkdir()
+            normal, native = folder / 'deploy-status.json', folder / 'fe-replacement-result.json'
+            normal.write_bytes(b'{}')
+            native.write_bytes(b'{')
+            config = dict(scan_roots=[str(root)], managed_directory_hints=['release'],
+                          max_depth=2, max_scan_directories=20)
+            self.assertEqual(retention.receipt_paths(config, [], mode='legacy'), [normal])
+            for mode in ('bootstrap', 'component'):
+                self.assertEqual(retention.receipt_paths(config, [], mode=mode), [normal, native])
+                self.assertEqual(retention.receipt_paths(config, [folder], mode=mode), [])
+
+    def test_mount_changed_after_planning(self):
+        root, config, old, _, _, calls, containers = self.execution_fixture()
+        save = retention.atomic_json
+        def remount(path, report):
+            save(path, report)
+            if report.get('deleting_archive'):
+                containers[0]['Mounts'] = [{'Source':str(root)}]
+        with patch.object(retention, 'atomic_json', remount), self.assertRaisesRegex(ValueError, 'state changed'):
+            retention.execute(config, root / 'state', apply=True)
+        self.assertTrue(old.exists())
+        self.assertEqual(calls, [])
+
+    def test_archive_replaced_at_intent(self):
+        root, config, old, _, _, calls, _ = self.execution_fixture()
+        save = retention.atomic_json
+        def replace(path, report):
+            save(path, report)
+            if report.get('deleting_archive') and not (root / 'held').exists():
+                old.rename(root / 'held')
+                old.write_bytes(b'PGDMPnew')
+        with patch.object(retention, 'atomic_json', replace), self.assertRaisesRegex(ValueError, 'archive changed'):
+            retention.execute(config, root / 'state', apply=True)
+        self.assertEqual(old.read_bytes(), b'PGDMPnew')
+        self.assertEqual(calls, [])
+
+    def test_image_retagged_at_intent(self):
+        root, config, old, _, _, calls, _ = self.execution_fixture()
+        old.write_bytes(b'held')
+        save = retention.atomic_json
+        def retag(path, report):
+            save(path, report)
+            if report.get('removing_image'):
+                self.images[report['removing_image']]['RepoTags'] = ['synthetic:live']
+        with patch.object(retention, 'atomic_json', retag), self.assertRaisesRegex(ValueError, 'tags changed'):
+            retention.execute(config, root / 'state', apply=True)
+        self.assertEqual(calls, [])
+
+    def test_tagged_images_held(self):
+        root, config, old, _, _, calls, _ = self.execution_fixture()
+        old.write_bytes(b'held')
+        for im in self.images.values():
+            im['RepoTags'] = ['synthetic:hold']
+        report = retention.execute(config, root / 'state', apply=True)
+        self.assertEqual(report['image_plan'], [])
+        self.assertEqual(calls, [])
+
+    def test_docker_inventory_failure_is_not_absence(self):
+        ident = 'sha256:'+'a'*64
+        with patch.object(retention, 'run', side_effect=[
+                json.dumps([{'Id':ident,'RepoTags':[]}]), b'', RuntimeError('inventory failed')]):
+            with self.assertRaisesRegex(RuntimeError, 'inventory failed'):
+                retention.retire_image(ident, set())
 
     def test_dry_run_keeps_real_files_and_performs_no_docker_mutation(self):
         root, config, old, recent, rollback, calls, _ = self.execution_fixture()

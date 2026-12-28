@@ -1,0 +1,458 @@
+"""Immutable component admission and serialized retention configuration updates.
+
+No Docker/HTTP/deletion operations live here. Approval is a root-owned input,
+not a conclusion inferred from a deployment receipt or a report hash.
+"""
+from contextlib import contextmanager
+import datetime as dt
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import stat
+import time
+import uuid
+
+PARTS = ('app', 'frontend')
+# The publisher omits all write diagnostics from the persisted payload.
+# Do not normalize a console object into a purported original.
+WRITE_DIAGNOSTICS = frozenset({
+    'receipt_written', 'shared_receipt_written', 'failure_receipt_written',
+    'receipt_write_error', 'failure_receipt_error', 'receipt_finalize_error',
+    'refused_without_receipt', 'refusal_reason',
+})
+REVISION = 'org.opencontainers.image.revision'
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError('component admission: ' + reason)
+
+
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result, 'duplicate JSON field')
+        result[key] = value
+    return result
+
+
+def parse(raw):
+    value = json.loads(raw, object_pairs_hook=unique_fields)
+    require(isinstance(value, dict), 'JSON object required')
+    return value
+
+
+def sha256(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def digest(value):
+    require(isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value), 'digest')
+    return value
+
+
+def timestamp(value):
+    require(isinstance(value, str), 'timestamp')
+    parsed = dt.datetime.fromisoformat(value.replace('Z', '+00:00'))
+    require(parsed.tzinfo is not None and parsed.utcoffset() == dt.timedelta(0)
+            and 0 < parsed.timestamp() <= time.time(), 'UTC timestamp')
+    return parsed.timestamp()
+
+
+def canonical(path):
+    path = Path(path)
+    require(path.is_absolute() and path.resolve(strict=True) == path, 'canonical path')
+    return path
+
+
+def root_owned(st):
+    return st.st_uid == 0
+
+
+def private_directory(path):
+    path = canonical(path)
+    st = path.lstat()
+    require(stat.S_ISDIR(st.st_mode), 'directory required')
+    if os.name == 'posix':
+        require(root_owned(st) and not st.st_mode & 0o022, 'unsafe directory owner/mode')
+    return path
+
+
+def private_bytes(path):
+    path = canonical(path)
+    fd = os.open(str(path), os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0))
+    try:
+        st = os.fstat(fd)
+        require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_size <= 256 * 1024,
+                'unsafe evidence file')
+        if os.name == 'posix':
+            require(root_owned(st) and stat.S_IMODE(st.st_mode) == 0o600,
+                    'evidence must be root0600')
+        with os.fdopen(fd, 'rb', closefd=False) as stream:
+            data = stream.read(256 * 1024 + 1)
+            after = os.fstat(fd)
+            require(len(data) == st.st_size == after.st_size and st.st_mtime_ns == after.st_mtime_ns
+                    and st.st_ctime_ns == after.st_ctime_ns and os.path.samestat(after, path.lstat()),
+                    'unsafe evidence file')
+            return data
+    finally:
+        os.close(fd)
+
+
+class Evidence:
+    """Remember every original byte read; recheck it before mutation or CAS."""
+    def __init__(self):
+        self.originals = {}
+        self.snapshots = {}
+
+    def observe(self, name, value):
+        # Freeze values even when a runtime provider reuses mutable objects.
+        snapshot = json.dumps(value, sort_keys=True)
+        require(self.snapshots.setdefault(name, snapshot) == snapshot, name + ' changed')
+
+    def read(self, path, *, private=True):
+        path = canonical(path)
+        if private:
+            raw = private_bytes(path)
+            st = path.lstat()
+            self.observe('file identity ' + str(path), (st.st_dev, st.st_ino))
+        else:
+            flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+            fd = os.open(path, flags | getattr(os, 'O_BINARY', 0))
+            try:
+                st = os.fstat(fd)
+                limit = 2 * 1024**2
+                require(stat.S_ISREG(st.st_mode) and st.st_size <= limit, 'unsafe scanned receipt')
+                with os.fdopen(fd, 'rb', closefd=False) as stream:
+                    raw = stream.read(limit + 1)
+                after = os.fstat(fd)
+                require(len(raw) == st.st_size == after.st_size and st.st_mtime_ns == after.st_mtime_ns
+                        and st.st_ctime_ns == after.st_ctime_ns and os.path.samestat(after, path.lstat()),
+                        'scanned receipt changed during read')
+                self.observe('file identity ' + str(path), (st.st_dev, st.st_ino))
+            finally:
+                os.close(fd)
+        previous = self.originals.setdefault(path, (raw, private))
+        require(previous[0] == raw, 'original changed during admission')
+        if private and not previous[1]:
+            self.originals[path] = (raw, True)
+        return raw
+
+    def document(self, directory, value, suffix='.json'):
+        path = private_directory(directory) / (digest(value) + suffix)
+        raw = self.read(path)
+        require(sha256(raw) == value, 'evidence hash mismatch')
+        return parse(raw) if suffix == '.json' else raw
+
+    def unchanged(self):
+        for path, (raw, private) in self.originals.items():
+            require(self.read(path, private=private) == raw, 'original changed before mutation')
+
+
+@contextmanager
+def execution_lock(state_dir):
+    """The same inode/path is used by cleanup and config update; never unlink it."""
+    state = Path(state_dir)
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    private_directory(state)
+    path = state / 'execution.lock'
+    fd = os.open(str(path), os.O_RDWR | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    try:
+        st = os.fstat(fd)
+        require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1, 'unsafe execution lock')
+        if os.name == 'posix':
+            require(root_owned(st) and stat.S_IMODE(st.st_mode) == 0o600, 'unsafe execution lock mode')
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            import msvcrt
+            if st.st_size == 0:
+                os.write(fd, b'0')
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        require(path.stat().st_ino == os.fstat(fd).st_ino, 'execution lock replaced')
+        yield
+    finally:
+        os.close(fd)
+
+
+def protections(config):
+    out = {}
+    for key in ('extra_protected_paths', 'extra_protected_images'):
+        values = config.get(key, [])
+        require(type(values) is list and all(isinstance(x, str) for x in values)
+                and len(set(values)) == len(values), 'protection list')
+        out[key] = values
+    return out
+
+
+def protection_hash(config):
+    return sha256(json.dumps(protections(config), sort_keys=True).encode())
+
+
+def _release_dir(value, config):
+    require(isinstance(value, str), 'release directory')
+    path = canonical(value)
+    require(str(path) == value and path.is_dir()
+            and any(Path(root) in path.parents for root in config['scan_roots']), 'rollback directory')
+    return path
+
+
+def component_chain(config, live, images, records, evidence, *, check_live=True):
+    directory = config.get('component_release_directory', '/etc/knowhub/component-releases')
+    bundle = evidence.document(directory, config['component_release_sha256'])
+    host = socket.gethostname()
+    require(set(bundle) == {'format', 'host', 'releases', 'legacy_pin', 'legacy_current',
+                            'legacy_groups', 'legacy_dirs', 'protection_sha256', 'schema'}, 'bundle fields')
+    require(bundle['format'] == 'component-chain-v2' and bundle['host'] == host
+            and bundle['schema'] == 3074, 'bundle identity/schema')
+    require(bundle['legacy_pin'] == config.get('derived_pair_bundle', {}).get('sha256'), 'legacy pin')
+    require(bundle['protection_sha256'] == protection_hash(config), 'protection drift')
+    require(type(bundle['releases']) is list and len(bundle['releases']) >= config['rollback_groups'] + 1,
+            'component rollback depth')
+    require(type(bundle['legacy_groups']) is list and len(bundle['legacy_groups']) >= config['rollback_groups'] + 1,
+            'legacy rollback depth')
+    require(type(bundle['legacy_dirs']) is list, 'legacy directories')
+    require(len({json.dumps(g, sort_keys=True) for g in bundle['legacy_groups']}) == len(bundle['legacy_groups'])
+            and len(set(bundle['legacy_dirs'])) == len(bundle['legacy_dirs']), 'duplicate legacy protection')
+    require(isinstance(bundle['legacy_current'], dict) and set(bundle['legacy_current']) == set(PARTS),
+            'legacy current pair')
+    selected, dirs, seen, revisions, previous, observations, source_trees = [], [], set(), {}, {}, [], {}
+    timeline, origins, deployments = [], {}, {}
+    newer = time.time()
+    for ref in bundle['releases']:
+        final = evidence.document(directory, ref)
+        require(set(final) == {'format', 'host', 'accepted_utc', 'components', 'pair_verified'}
+                and final['format'] == 'component-acceptance-v1' and final['host'] == host
+                and final['pair_verified'] is True and set(final['components']) == set(PARTS), 'final acceptance')
+        finished = timestamp(final['accepted_utc'])
+        require(finished < newer, 'release order')
+        newer = finished
+        pair, sources, observed = {}, {}, {}
+        for part in PARTS:
+            item = final['components'][part]
+            require(set(item) == {'receipt', 'source_sha', 'source_tree', 'container_id', 'image',
+                                  'verified', 'release_dir', 'verification_sha256'}
+                    and item['verified'] is True, 'component acceptance')
+            source, tree, cid, image = (item[k] for k in ('source_sha', 'source_tree', 'container_id', 'image'))
+            require(all(isinstance(x, str) for x in (source, tree, cid, image))
+                    and re.fullmatch('[a-f0-9]{40}', source) and re.fullmatch('[a-f0-9]{40}', tree)
+                    and re.fullmatch('[a-f0-9]{64}', cid) and re.fullmatch('sha256:[a-f0-9]{64}', image),
+                    'component identity')
+            receipt = evidence.document(directory, item['receipt'])
+            deployed = timestamp(receipt['finished_utc'])
+            require(deployments.setdefault((receipt.get('status'), deployed), item['receipt']) == item['receipt'],
+                    'conflicting deployment event')
+            if part in previous:
+                prev_time, prev_ref = previous[part]
+                require(deployed < prev_time or item['receipt'] == prev_ref, 'receipt order')
+            previous[part] = (deployed, item['receipt'])
+            require(receipt.get('source_sha') == source and receipt.get('source_tree') == tree
+                    and receipt.get(part) == {'id': cid, 'image': image}
+                    and receipt.get('passed') is True and receipt.get('rollback_performed') is False
+                    and WRITE_DIAGNOSTICS.isdisjoint(receipt)
+                    and receipt.get('schema') == bundle['schema'] and receipt.get('schema_dirty') is False
+                    and receipt.get('global_pass') is False and receipt.get('online_validation') == 'ROOT_PENDING'
+                    and receipt.get('status') == part.upper() + '_REPLACED_ONLINE_VALIDATION_ROOT_PENDING',
+                    'replacement receipt')
+            if part == 'app':
+                require(receipt.get('scope') == 'APP_ONLY_REPLACEMENT_NO_ONLINE_PASS'
+                        and receipt.get('phase') == 'completed' and receipt.get('new_image_verified') is True
+                        and receipt.get('stage_receipt_verified') is True, 'app replacement')
+                observed['frontend_revision'] = receipt.get('frontend_revision')
+            else:
+                require(receipt.get('scope') == 'FRONTEND_ONLY_NO_BROWSER_PASS', 'frontend replacement')
+                digest(receipt.get('journal_sha256'))
+            observed[part] = deployed
+            proof = evidence.document(directory, item['verification_sha256'])
+            require(set(proof) == {'host', 'component', 'receipt', 'verified_utc', 'result', 'report_sha256'}
+                    and proof['host'] == host and proof['component'] == part and proof['receipt'] == item['receipt']
+                    and proof['result'] == 'accepted' and deployed <= timestamp(proof['verified_utc']) <= finished,
+                    'component verification')
+            evidence.document(directory, proof['report_sha256'], '.report')
+            directory_path = _release_dir(item['release_dir'], config)
+            require(origins.setdefault(item['receipt'], directory_path) == directory_path,
+                    'receipt release directory changed')
+            dirs.append(directory_path)
+            im = images.get(image, {})
+            require(im.get('Id') == image and im.get('Config', {}).get('Labels', {}).get(REVISION) == source
+                    and revisions.setdefault((part, source), image) == image
+                    and source_trees.setdefault(source, tree) == tree, 'image revision or conflict')
+            if check_live and not selected:
+                current = live.get('/WeKnora-' + part, {})
+                require(current.get('Id') == cid and current.get('Image') == image
+                        and current.get('State', {}).get('Running') is True
+                        and current['State'].get('Health', {}).get('Status', 'healthy') == 'healthy', 'live identity')
+            pair[part], sources[part] = image, source
+        key = tuple(pair[p] for p in PARTS)
+        require(key not in seen and len(set(key)) == 2, 'duplicate/ambiguous component pair')
+        seen.add(key)
+        timeline.append({p: final['components'][p]['receipt'] for p in PARTS})
+        observations.append(observed)
+        selected.append(dict(component_sources=sources, images=pair, finished=finished,
+                             metadata=str(Path(directory) / (ref + '.json'))))
+    for n, observation in enumerate(observations):
+        expected = selected[n]['component_sources']['frontend']
+        if observation['frontend'] > observation['app']:
+            if n + 1 < len(selected):
+                expected = selected[n + 1]['component_sources']['frontend']
+            else:
+                expected = images.get(bundle['legacy_current']['frontend'], {}).get('Config', {}).get('Labels', {}).get(REVISION)
+        require(observation['frontend_revision'] == expected, 'frontend at app replacement')
+    # Independently maintained by the deployment authority. The updater
+    # cannot create this journal from a proposal or silently skip a release.
+    journal = parse(evidence.read(private_directory(directory) / 'deployment-history.json'))
+    require(set(journal) == {'host', 'legacy_current', 'receipts'}
+            and journal['host'] == host and journal['legacy_current'] == bundle['legacy_current']
+            and type(journal['receipts']) is list, 'deployment history identity')
+    entries = journal['receipts']
+    require((entries if check_live else entries[-len(timeline):]) == timeline,
+            'deployment history incomplete')
+    for newer_pair, older_pair in zip(timeline, timeline[1:]):
+        require(sum(newer_pair[p] != older_pair[p] for p in PARTS) == 1,
+                'missing intermediate component release')
+    # Reconstruct each post-anchor event from the actual managed originals.
+    # Never infer that an absent generation passed business acceptance.
+    anchors = [g for g in bundle['legacy_groups'] if g['images'] == bundle['legacy_current']]
+    require(len(anchors) == 1, 'ambiguous history anchor')
+    anchor_time = anchors[0]['finished']
+    expected = []
+    for index, pair in enumerate(timeline):
+        prior = selected[index+1]['images'] if index+1 < len(timeline) else bundle['legacy_current']
+        changed = [p for p in PARTS if selected[index]['images'][p] != prior[p]]
+        require(len(changed) == 1, 'missing transition from anchor')
+        part = changed[0]
+        if index+1 < len(timeline):
+            require(pair[part] != timeline[index+1][part], 'event component mismatch')
+        when = observations[index][part]
+        require(when > anchor_time and (not expected or when < expected[-1][0])
+                and observations[index][next(p for p in PARTS if p != part)] < when,
+                'deployment event order')
+        expected.append((when, pair[part]))
+    actual, witnessed = [], set()
+    for record in records:
+        raw = record['data']
+        if (raw.get('online_validation') != 'ROOT_PENDING'
+                and not str(raw.get('status', '')).endswith('_REPLACED_ONLINE_VALIDATION_ROOT_PENDING')
+                and not str(record.get('path', '')).endswith('replacement-result.json')):
+            continue
+        when = timestamp(raw.get('finished_utc'))
+        if not check_live and when > expected[0][0]:
+            continue  # The full proposed chain checks these newer events.
+        path = canonical(record['path'])
+        original = evidence.read(path, private=False)
+        ref = sha256(original)
+        if when <= anchor_time and ref not in origins:
+            require((raw.get('status'), when) not in deployments, 'conflicting deployment event')
+            continue
+        require(ref in origins and origins[ref] == path.parent, 'unbound deployment receipt')
+        require(path.name.endswith('replacement-result.json') and ref not in witnessed,
+                'ambiguous deployment original')
+        # Check root ownership, mode and single-link status on the actual
+        # source as well as its content-addressed copy, including reused parts.
+        require(evidence.read(path) == original, 'deployment original changed')
+        witnessed.add(ref)
+        if when > anchor_time:
+            actual.append((when, ref))
+    require(witnessed == set(origins) and sorted(actual, reverse=True) == expected,
+            'deployment originals incomplete')
+    for record in records:
+        raw = record['data']
+        source = raw.get('source_sha')
+        if source and 'source_tree' in raw:
+            tree = raw['source_tree']
+            require(isinstance(tree, str) and re.fullmatch('[a-f0-9]{40}', tree)
+                    and source_trees.setdefault(source, tree) == tree, 'scanned receipt tree conflict')
+        for part in PARTS:
+            image = revisions.get((part, raw.get('source_sha')))
+            if image:
+                # A native single-component receipt can share its source
+                # revision with the other component without declaring it.
+                other = 'frontend' if part == 'app' else 'app'
+                if (raw.get('status') == other.upper() + '_REPLACED_ONLINE_VALIDATION_ROOT_PENDING'
+                        and part not in raw and 'images' not in raw and 'runtime' not in raw
+                        and 'frontend_runtime' not in raw):
+                    continue
+                declared = raw.get('images', {}).get(part)
+                runtime = raw.get('runtime', {}).get(part, {}).get('image')
+                native = raw.get(part, {}).get('image')
+                values = [x for x in (declared, runtime, native) if x is not None]
+                # Paired-format records use flat runtime and frontend_runtime.
+                flat = raw.get('runtime' if part == 'app' else 'frontend_runtime', {}).get('image')
+                if flat is not None:
+                    values.append(flat)
+                require(values and all(x == image for x in values), 'scanned receipt conflict')
+    dirs.extend(_release_dir(p, config) for p in bundle['legacy_dirs'])
+    return selected, dirs, bundle
+
+
+def check_transition(old, new, old_bundle=None, new_bundle=None):
+    """Only add a pin/protections, or prepend releases; no other config drift."""
+    mutable = {'component_release_sha256', 'extra_protected_paths', 'extra_protected_images'}
+    if 'component_release_directory' not in old:
+        mutable.add('component_release_directory')
+    for key in old.keys() | new.keys():
+        if key not in mutable:
+            require(key in old and key in new and old[key] == new[key], 'unrelated config changed: ' + key)
+    for key, values in protections(old).items():
+        require(set(values).issubset(protections(new)[key]), 'protection set shrank')
+    require('component_release_sha256' in new and new_bundle is not None, 'new component chain required')
+    if old_bundle is not None:
+        require(new_bundle['legacy_pin'] == old_bundle['legacy_pin']
+                and new_bundle['legacy_current'] == old_bundle['legacy_current'], 'legacy anchor changed')
+        previous = old_bundle['releases']
+        require(new_bundle['releases'][-len(previous):] == previous, 'history must only prepend')
+        for key in ('legacy_groups', 'legacy_dirs'):
+            require(all(value in new_bundle[key] for value in old_bundle[key]), 'legacy protection shrank')
+
+
+def update_config(path, expected_sha256, proposed_bytes, state_dir, validate):
+    """CAS one existing private config after old/new admission under cleanup's lock.
+
+    validate(old, new, evidence) must inspect the same fresh runtime snapshot,
+    preserve the old effective selections, and return (old_bundle, new_bundle).
+    It must not call cleanup execute/main or mutate deployment state.
+    """
+    digest(expected_sha256)
+    with execution_lock(state_dir):
+        path = canonical(path)
+        private_directory(path.parent)
+        evidence = Evidence()
+        if isinstance(proposed_bytes, (str, Path)):
+            proposed_bytes = evidence.read(proposed_bytes)
+        require(type(proposed_bytes) is bytes and len(proposed_bytes) <= 256 * 1024,
+                'invalid proposal bytes')
+        proposed = parse(proposed_bytes)
+        original = evidence.read(path)
+        require(sha256(original) == expected_sha256, 'config CAS mismatch')
+        old = parse(original)
+        old_bundle, new_bundle = validate(old, proposed, evidence)
+        check_transition(old, proposed, old_bundle, new_bundle)
+        evidence.unchanged()
+        require(evidence.read(path) == original, 'config CAS changed')
+        temporary = path.with_name('.' + path.name + '.' + uuid.uuid4().hex + '.tmp')
+        fd = os.open(str(temporary), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+        try:
+            with os.fdopen(fd, 'wb') as stream:
+                stream.write(proposed_bytes)
+                stream.flush()
+                os.fsync(fd)
+            # Recheck after writing the candidate; original evidence is never changed.
+            require(validate(old, proposed, evidence) == (old_bundle, new_bundle),
+                    'final admission changed')
+            evidence.unchanged()
+            require(evidence.read(path) == original, 'config CAS changed')
+            os.replace(temporary, path)
+            if os.name == 'posix':
+                directory_fd = os.open(str(path.parent), os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+        finally:
+            if temporary.exists():
+                temporary.unlink()  # This process's exclusive temporary config only.
+    return sha256(proposed_bytes)
