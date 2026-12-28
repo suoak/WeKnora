@@ -31,7 +31,7 @@ class SingleTests(unittest.TestCase):
                            reviewed_utc='2020-01-05T00:00:00Z', reviewer='synthetic', report_sha256=self.report,
                            protection_sha256=ce.protection_hash(self.config), delta={}, archive_files={},
                            retire_images=['sha256:' + '1'*64])
-        self.proof = dict.fromkeys(('auth', 'health', 'direct_app_closed', 'route_released',
+        self.proof = dict.fromkeys(('auth', 'health', 'direct_app_restored', 'direct_app_scope_unchanged', 'route_released',
                                     'opening_authorized', 'protected_unchanged', 'queue_verified',
                                     'old_app_stopped'), True)
         self.proof.update(db_identity_sha256='a'*64, schema=3074, schema_dirty=False,
@@ -121,6 +121,44 @@ class SingleTests(unittest.TestCase):
                          ('synthetic',True), ('auth',False)]:
             with self.subTest(key=key), patch.dict(self.proof, {key:val}), self.assertRaises(ValueError):
                 self.preview()
+
+    def test_final_current_ingress_contract(self):
+        self.pin()
+        ce.single_current_proof(self.proof)
+        for old_value in (True, False):
+            with self.subTest(old_value=old_value), self.assertRaisesRegex(ValueError, 'current proof fields'):
+                ce.single_current_proof(dict(self.proof, direct_app_closed=old_value))
+        legacy = dict(self.proof)
+        del legacy['direct_app_restored']
+        del legacy['direct_app_scope_unchanged']
+        legacy['direct_app_closed'] = True
+        with self.assertRaisesRegex(ValueError, 'current proof fields'):
+            ce.single_current_proof(legacy)
+        for key in ('direct_app_restored', 'direct_app_scope_unchanged'):
+            missing = dict(self.proof)
+            del missing[key]
+            with self.subTest(key=key, missing=True), self.assertRaisesRegex(ValueError, 'current proof fields'):
+                ce.single_current_proof(missing)
+            for value in (False, None, 1, 'true'):
+                with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, 'current direct app ingress'):
+                    ce.single_current_proof(dict(self.proof, **{key: value}))
+        with self.assertRaisesRegex(ValueError, 'current proof fields'):
+            ce.single_current_proof(dict(self.proof, synthetic=False))
+
+    def test_final_current_full_publisher_field_shape(self):
+        self.pin()
+        expected = set(('app app_receipt_sha256 auth db_identity_sha256 direct_app_restored '
+                        'direct_app_scope_unchanged frontend frontend_receipt_sha256 frontend_revision '
+                        'health old_app_stopped opening_authorized protected_unchanged queue_verified '
+                        'route_released schema schema_dirty verified_utc').split())
+        self.assertEqual(set(self.proof), expected)
+        with patch.object(runtime, 'run', side_effect=self.inspect):
+            self.assertEqual(self.preview()['images_removed'], [])
+
+    def test_legacy_closed_field_rejected_by_real_admission(self):
+        self.proof['direct_app_closed'] = True
+        with patch.object(runtime, 'run', side_effect=self.inspect), self.assertRaisesRegex(ValueError, 'current proof fields'):
+            self.preview()
 
     def test_unverified_current_or_missing_prior(self):
         for refs in (self.refs[1:], self.refs[:1], self.refs[::2]):

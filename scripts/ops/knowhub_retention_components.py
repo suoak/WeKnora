@@ -251,6 +251,17 @@ def single(config):
     return True
 
 
+def single_current_proof(proof):
+    """Final release proof: original APP ingress is restored, never still closed."""
+    fields = set(('db_identity_sha256 schema schema_dirty verified_utc frontend_revision '
+                  'app frontend app_receipt_sha256 frontend_receipt_sha256 auth health '
+                  'old_app_stopped opening_authorized queue_verified route_released '
+                  'protected_unchanged direct_app_restored direct_app_scope_unchanged').split())
+    require(type(proof) is dict and set(proof) == fields, 'current proof fields')
+    require(proof['direct_app_restored'] is True and proof['direct_app_scope_unchanged'] is True,
+            'current direct app ingress')
+
+
 def single_history(bundle, directory, records, evidence, timeline, selected, origins,
                    revisions, source_trees, check_live):
     """The independently pinned publisher ledger includes facts, not historical approvals."""
@@ -358,12 +369,14 @@ def single_history(bundle, directory, records, evidence, timeline, selected, ori
                         'scanned receipt conflict')
     require(selected[0]['finished'] >= selected[1]['finished'], 'acceptance order')
     proof = evidence.document(directory, bundle['current_sha256'])
+    single_current_proof(proof)
     require(not proof.get('synthetic') and digest(proof['db_identity_sha256']) == digest(bundle['db_identity_sha256'])
             and type(proof['schema']) is int and proof['schema_dirty'] is False and proof['schema'] == last_schema == bundle['schema']
             and proof['frontend_revision'] == current['frontend']['source_sha']
             and all(proof[p] == current[p][p] and proof[p + '_receipt_sha256'] == timeline[0][p] for p in PARTS)
             and all(proof[k] is True for k in ('auth', 'health', 'old_app_stopped', 'opening_authorized',
-                                               'queue_verified', 'route_released', 'direct_app_closed',
+                                               'queue_verified', 'route_released', 'direct_app_restored',
+                                               'direct_app_scope_unchanged',
                                                'protected_unchanged'))
             and last <= timestamp(proof['verified_utc']) <= selected[0]['finished'] <= timestamp(bundle['reviewed_utc']),
             'current database or runtime proof')

@@ -36,7 +36,13 @@ The single bundle has the following exact fields.
   schema_dirty false, db_identity_sha256, verified_utc, app and frontend
   id/image objects, app_receipt_sha256, frontend_receipt_sha256,
   frontend_revision and true auth, health, old_app_stopped, opening_authorized,
-  queue_verified, route_released, direct_app_closed and protected_unchanged.
+  queue_verified, route_released, direct_app_restored,
+  direct_app_scope_unchanged and protected_unchanged. Both direct APP fields
+  must be the boolean true: the original authorized 8080 ingress is restored
+  without expanding its scope. This is the final post-release proof, not the
+  closed maintenance phase. Its exact field set is the fields listed here;
+  legacy direct_app_closed (even false), synthetic markers, mixed contradictory
+  fields, missing fields and non-boolean flags are refused.
   Verify between the switch and acceptance. A health check alone cannot
   establish database identity. Synthetic markers are refused. A historical
   backup never authorizes attaching an older binary to the live database.
