@@ -6,6 +6,7 @@ import (
 	"time"
 )
 
+// ErrReparseCleanupReview signals a cleanup that needs reconciliation.
 var ErrReparseCleanupReview = errors.New("reparse cleanup requires review")
 
 // KnowledgeReparseCleanup is internal evidence, never an HTTP response. The
@@ -40,6 +41,7 @@ type KnowledgeReparseCleanup struct {
 	UpdatedAt   time.Time
 }
 
+// TableName returns the durable cleanup receipt table.
 func (KnowledgeReparseCleanup) TableName() string { return "knowledge_reparse_cleanups" }
 
 // ReparseOriginalOp keeps the database-returned payload bytes independently of
@@ -51,9 +53,12 @@ type ReparseOriginalOp struct {
 
 type reparseRequestKey struct{}
 
+// WithReparseRequestKey binds a logical reparse request to the context.
 func WithReparseRequestKey(ctx context.Context, key string) context.Context {
 	return context.WithValue(ctx, reparseRequestKey{}, key)
 }
+
+// ReparseRequestKey returns the context-bound logical request key.
 func ReparseRequestKey(ctx context.Context) string {
 	key, _ := ctx.Value(reparseRequestKey{}).(string)
 	return key

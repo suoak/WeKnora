@@ -16,6 +16,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/hibiken/asynq"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -72,7 +73,7 @@ func TestReparseVerifiedInputSurvivesPathReplacement(t *testing.T) {
 			s, k, kb, path := pinnedSourceFixture(t)
 			original, err := os.Open(path)
 			require.NoError(t, err)
-			defer original.Close()
+			defer func() { assert.NoError(t, original.Close()) }()
 			before, err := original.Stat()
 			require.NoError(t, err)
 			reader := &pinnedInputReader{}
@@ -81,7 +82,11 @@ func TestReparseVerifiedInputSurvivesPathReplacement(t *testing.T) {
 			s.fileSvc = files
 			require.Same(t, reader, s.resolveDocReader(context.Background(), pinnedSyntheticEngine, "txt", false, nil))
 			payload := types.DocumentProcessPayload{TenantID: 1, KnowledgeID: k.ID, KnowledgeBaseID: k.KnowledgeBaseID, FilePath: k.FilePath, FileName: k.FileName, FileType: "txt", ReparseCleanupID: "pin-run", Attempt: 1}
-			eff := types.EffectiveProcessConfig{ChunkingConfig: types.ChunkingConfig{ParserEngineRules: []types.ParserEngineRule{{FileTypes: []string{"txt"}, Engine: pinnedSyntheticEngine}}}}
+			eff := types.EffectiveProcessConfig{ChunkingConfig: types.ChunkingConfig{
+				ParserEngineRules: []types.ParserEngineRule{
+					{FileTypes: []string{"txt"}, Engine: pinnedSyntheticEngine},
+				},
+			}}
 			var convertErr error
 			verified := false
 			err = s.withReparseOriginal(context.Background(), k, func(proof string) error {
@@ -131,7 +136,11 @@ func TestReparseInputCannotFallBackWithoutSnapshot(t *testing.T) {
 	s.fileSvc = files
 	require.Same(t, reader, s.resolveDocReader(context.Background(), pinnedSyntheticEngine, "txt", false, nil))
 	payload := types.DocumentProcessPayload{TenantID: 1, KnowledgeID: k.ID, KnowledgeBaseID: k.KnowledgeBaseID, FilePath: k.FilePath, FileName: k.FileName, FileType: "txt", ReparseCleanupID: "pin-run"}
-	eff := types.EffectiveProcessConfig{ChunkingConfig: types.ChunkingConfig{ParserEngineRules: []types.ParserEngineRule{{FileTypes: []string{"txt"}, Engine: pinnedSyntheticEngine}}}}
+	eff := types.EffectiveProcessConfig{ChunkingConfig: types.ChunkingConfig{
+		ParserEngineRules: []types.ParserEngineRule{
+			{FileTypes: []string{"txt"}, Engine: pinnedSyntheticEngine},
+		},
+	}}
 	_, err := s.convert(context.Background(), payload, kb, k, eff, false)
 	t.Logf("parser_calls=%d legacy_gets=%d error=%v", reader.calls, files.gets, err)
 	require.ErrorIs(t, err, types.ErrReparseCleanupReview)
@@ -145,8 +154,8 @@ type pinnedReadyRepo struct {
 }
 
 func (r pinnedReadyRepo) GetKnowledgeByID(context.Context, uint64, string) (*types.Knowledge, error) {
-	copy := *r.row
-	return &copy, nil
+	snapshot := *r.row
+	return &snapshot, nil
 }
 
 type pinnedReadyStore struct {
@@ -165,6 +174,7 @@ func (q *pinnedReadyQueue) Enqueue(task *asynq.Task, _ ...asynq.Option) (*asynq.
 	q.sends++
 	return &asynq.TaskInfo{ID: "pin-task", Queue: types.QueueDefault, Type: task.Type(), Payload: task.Payload()}, nil
 }
+
 func (*pinnedReadyQueue) GetTaskInfo(string, string) (*asynq.TaskInfo, error) {
 	return nil, errors.New("unexpected transport lookup for ready")
 }
@@ -213,7 +223,10 @@ type pinnedReparseProtocolReader interface {
 	LoadPersonalReparseMetadata(context.Context, string) (*repository.PersonalReparseMetadata, error)
 }
 
-func (r *replacementSaveWindowRepo) LoadPersonalReparseMetadata(ctx context.Context, id string) (*repository.PersonalReparseMetadata, error) {
+func (r *replacementSaveWindowRepo) LoadPersonalReparseMetadata(
+	ctx context.Context,
+	id string,
+) (*repository.PersonalReparseMetadata, error) {
 	r.protocolCalls++
 	return r.protocol.LoadPersonalReparseMetadata(ctx, id)
 }
@@ -243,7 +256,10 @@ func TestReplaceRechecksAfterSourceSave(t *testing.T) {
 	h := newReplaceFileHarness(t)
 	fixture := documentaccess.New(t)
 	require.NoError(t, fixture.DB.Create(&types.Tenant{ID: h.original.TenantID, Name: "synthetic-replace"}).Error)
-	require.NoError(t, fixture.DB.Create(&types.KnowledgeBase{ID: h.original.KnowledgeBaseID, TenantID: h.original.TenantID, Name: "synthetic-replace"}).Error)
+	require.NoError(t, fixture.DB.Create(&types.KnowledgeBase{
+		ID:       h.original.KnowledgeBaseID,
+		TenantID: h.original.TenantID, Name: "synthetic-replace",
+	}).Error)
 	persisted := h.original
 	require.NoError(t, fixture.DB.Create(&persisted).Error)
 	protocol, ok := repository.NewKnowledgeRepository(fixture.DB).(pinnedReparseProtocolReader)
@@ -256,7 +272,8 @@ func TestReplaceRechecksAfterSourceSave(t *testing.T) {
 	h.svc.repo = guard
 	h.svc.fileSvc = &replacementSaveWindowFiles{replaceFileStore: h.store, after: func() { guard.blocked = true }}
 	_, err = h.replace(t, "new replacement", "next.md", nil)
-	t.Logf("protocol_calls=%d checks=%d saves=%d events=%v error=%v", guard.protocolCalls, guard.checks, h.store.saved, h.events, err)
+	t.Logf("protocol_calls=%d checks=%d saves=%d events=%v error=%v", guard.protocolCalls, guard.checks, h.store.saved,
+		h.events, err)
 	require.ErrorIs(t, err, types.ErrReparseCleanupReview)
 	require.Equal(t, 1, guard.protocolCalls)
 	require.Equal(t, 2, guard.checks)

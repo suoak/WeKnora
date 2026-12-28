@@ -429,7 +429,9 @@ func (r *knowledgeRepository) UpdateKnowledge(ctx context.Context, knowledge *ty
 	}
 	err := types.WithExactDocumentWrite(ctx, r.db, knowledge.TenantID, knowledge.ID, knowledge.KnowledgeBaseID,
 		func(tx *gorm.DB) error {
-			return types.WithAssetTaskRows(ctx, tx, "knowledges", "id", []string{knowledge.ID}, func(locked *gorm.DB, ids []string) error {
+			return types.WithAssetTaskRows(ctx, tx, "knowledges", "id", []string{knowledge.ID}, func(locked *gorm.DB,
+				ids []string,
+			) error {
 				if len(ids) != 1 || ids[0] != knowledge.ID {
 					return types.ErrAssetTaskSuperseded
 				}

@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// CheckKnowledgeReparse reports eligibility for reparsing the current source.
 func (h *KnowledgeHandler) CheckKnowledgeReparse(c *gin.Context) {
 	_, ctx, err := h.resolveKnowledgeAndValidateKBAccess(c, c.Param("id"), types.OrgRoleEditor)
 	if err != nil {
@@ -34,6 +35,7 @@ func (h *KnowledgeHandler) CheckKnowledgeReparse(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
 }
+
 func reparseCheckError(c *gin.Context, err error) {
 	if app, ok := apperrors.IsAppError(err); ok {
 		_ = c.Error(&apperrors.AppError{Code: app.Code, HTTPCode: app.HTTPCode, Message: "Reparse check denied"})

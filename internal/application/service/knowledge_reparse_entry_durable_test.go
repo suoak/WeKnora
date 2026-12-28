@@ -63,8 +63,10 @@ type reparseEntryRepository struct {
 	readFault       error
 }
 
-var reparseEntryLostReceipt = errors.New("synthetic_receive_commit_ack_lost")
-var reparseEntryRetryRead = errors.New("synthetic_after_receive_read_unavailable")
+var (
+	errReparseEntryLostReceipt = errors.New("synthetic_receive_commit_ack_lost")
+	errReparseEntryRetryRead   = errors.New("synthetic_after_receive_read_unavailable")
+)
 
 type reparseEntryReadFaultKey struct{}
 
@@ -87,11 +89,11 @@ func (r *reparseEntryRepository) ReceiveReparseDocument(ctx context.Context, id,
 	if err == nil && first && r.injections == 0 {
 		if r.receiveMode == "receive_commit_lost" {
 			r.injections++
-			return admitted, false, reparseEntryLostReceipt
+			return admitted, false, errReparseEntryLostReceipt
 		}
 		if r.receiveMode == "receive_retry_error" {
 			r.injections++
-			r.readFault = reparseEntryRetryRead
+			r.readFault = errReparseEntryRetryRead
 			admitted = context.WithValue(admitted, reparseEntryReadFaultKey{}, true)
 		}
 	}
@@ -272,7 +274,11 @@ func (q *reparseEntryQueue) CancelTasksForKnowledge(context.Context, string) (in
 // The old entry is the diagnostic control. The fixed entry must reach the
 // real Prepare after validating the source; a generic early denial is a failure.
 func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
-	for _, mode := range []string{"scrub_error_twice", "claimed", "images_refused", "success_and_ack", "receive_commit_lost", "receive_retry_error", "ack_wrong_id", "ack_wrong_queue", "ack_wrong_type", "ack_wrong_payload", "ack_lost_reply", "ack_missing"} {
+	for _, mode := range []string{
+		"scrub_error_twice", "claimed", "images_refused", "success_and_ack",
+		"receive_commit_lost", "receive_retry_error", "ack_wrong_id", "ack_wrong_queue", "ack_wrong_type",
+		"ack_wrong_payload", "ack_lost_reply", "ack_missing",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			fixture := documentaccess.New(t)
 			db, err := types.EnableAssetLifecycleGuards(fixture.DB)
@@ -309,9 +315,11 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 			doc.FilePath = reference
 			require.NoError(t, db.Create(&doc).Error)
 			require.NoError(t, catalog.Bind(context.Background(), reference, types.ResourceOwnerKnowledge, doc.ID, types.ResourceRelationSourceFile))
-			chunk := types.Chunk{ID: "reparse-entry-chunk", TenantID: 1, KnowledgeBaseID: kb.ID,
+			chunk := types.Chunk{
+				ID: "reparse-entry-chunk", TenantID: 1, KnowledgeBaseID: kb.ID,
 				KnowledgeID: doc.ID, ChunkType: types.ChunkTypeText, Content: "synthetic earlier chunk",
-				Status: 2, IndexStatus: "ready", IsEnabled: true}
+				Status: 2, IndexStatus: "ready", IsEnabled: true,
+			}
 			if mode == "images_refused" {
 				chunk.ImageInfo = `[{"url":"local://synthetic-image"}]`
 			}
@@ -323,8 +331,10 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 			}).Error)
 			payload, err := json.Marshal(map[string]any{"op": "ingest", "knowledge_id": doc.ID, "attempt": 1})
 			require.NoError(t, err)
-			original := types.TaskPendingOp{TenantID: 1, TaskType: wikiTaskType, Scope: wikiTaskScope, ScopeID: kb.ID,
-				DedupKey: doc.ID, Op: WikiOpIngest, Payload: payload, EnqueuedAt: time.Now().UTC()}
+			original := types.TaskPendingOp{
+				TenantID: 1, TaskType: wikiTaskType, Scope: wikiTaskScope, ScopeID: kb.ID,
+				DedupKey: doc.ID, Op: WikiOpIngest, Payload: payload, EnqueuedAt: time.Now().UTC(),
+			}
 			if mode == "claimed" {
 				now := time.Now().UTC()
 				original.ClaimedAt = &now
@@ -372,8 +382,10 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 			require.NoError(t, err, "fixture must provide the real protocol tables and columns")
 			require.NotNil(t, metadata)
 			require.Empty(t, metadata.ID, "fixture must remain an ordinary document")
-			observed := &reparseEntryRepository{KnowledgeRepository: knowledgeRepo, reparseEntryCleanupStore: store,
-				reparseEntryExecutionStore: execution, reparseEntryFinisher: finisher, protocol: protocol}
+			observed := &reparseEntryRepository{
+				KnowledgeRepository: knowledgeRepo, reparseEntryCleanupStore: store,
+				reparseEntryExecutionStore: execution, reparseEntryFinisher: finisher, protocol: protocol,
+			}
 			index := &reparseEntryIndex{indexed: map[string]bool{doc.ID: true}}
 			chunks := &reparseEntryChunkProbe{ChunkRepository: repository.NewChunkRepository(db)}
 			queue := &reparseEntryQueue{tasks: make(map[[2]string]*asynq.TaskInfo), ackMode: mode}
@@ -436,7 +448,8 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 					assert.Equal(t, 1, chunks.imageChecks-priorImageChecks)
 					assert.Equal(t, 1, chunks.imageHits, "must actually observe the image before refusal")
 					assert.Len(t, observed.proofs[priorProofs:], 0, "image refusal must precede Prepare and original task removal")
-				} else if (mode != "success_and_ack" && !strings.HasPrefix(mode, "receive_") && !strings.HasPrefix(mode, "ack_")) || n == 1 {
+				} else if (mode != "success_and_ack" && !strings.HasPrefix(mode, "receive_") &&
+					!strings.HasPrefix(mode, "ack_")) || n == 1 {
 					assert.Equal(t, 1, queue.observations-priorObservations)
 					if assert.Len(t, observed.proofs[priorProofs:], 1, "must reach real Prepare after original authorization") {
 						proof, e := hex.DecodeString(observed.proofs[priorProofs])
@@ -486,9 +499,11 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 						Where("tenant_id=? AND knowledge_id=?", doc.TenantID, doc.ID).Count(&receipts).Error)
 					assert.EqualValues(t, 1, receipts)
 					var receipt types.KnowledgeReparseCleanup
-					require.NoError(t, db.Where("tenant_id=? AND knowledge_id=?", doc.TenantID, doc.ID).Take(&receipt).Error)
+					require.NoError(t, db.Where("tenant_id=? AND knowledge_id=?", doc.TenantID, doc.ID).
+						Take(&receipt).Error)
 					require.NotNil(t, queue.requested)
-					assert.True(t, matchesReparseDispatch(&receipt, queue.requested), "actual send must carry the frozen identity and bytes")
+					assert.True(t, matchesReparseDispatch(&receipt, queue.requested),
+						"actual send must carry the frozen identity and bytes")
 					assert.Equal(t, "accounted", receipt.State)
 					if acknowledged {
 						assert.Equal(t, "queued", receipt.DispatchState)
@@ -611,10 +626,10 @@ func exerciseReparseEntryReceive(t *testing.T, s *knowledgeService, repo *repars
 	require.Equal(t, 1, repo.injections)
 	require.Zero(t, reader.calls)
 	if mode == "receive_commit_lost" {
-		require.ErrorIs(t, got.first, reparseEntryLostReceipt)
+		require.ErrorIs(t, got.first, errReparseEntryLostReceipt)
 		require.Zero(t, repo.readFaults)
 	} else {
-		require.ErrorIs(t, got.first, reparseEntryRetryRead)
+		require.ErrorIs(t, got.first, errReparseEntryRetryRead)
 		require.Equal(t, 1, repo.readFaults)
 	}
 	require.ErrorIs(t, got.second, types.ErrReparseCleanupReview, "a transport receipt is not proof that parent processing completed")

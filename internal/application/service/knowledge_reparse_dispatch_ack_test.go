@@ -19,7 +19,12 @@ type reparseAckStore struct {
 	transitions []string
 }
 
-func (s *reparseAckStore) TransitionReparseDispatch(_ context.Context, _ *types.KnowledgeReparseCleanup, from, to string) error {
+func (s *reparseAckStore) TransitionReparseDispatch(
+	_ context.Context,
+	_ *types.KnowledgeReparseCleanup,
+	from,
+	to string,
+) error {
 	if s.state != from {
 		return types.ErrReparseCleanupReview
 	}
@@ -45,7 +50,9 @@ func TestReparseDispatchSDKExplicitOptionsEquivalent(t *testing.T) {
 			if placement == "embedded" {
 				// Reproduce the old SDK call exactly: real Asynq honors task opts.
 				info, err := client.Enqueue(asynq.NewTask(types.TypeDocumentProcess, run.TaskPayload,
-					documentProcessTaskOptions(nil, asynq.TaskID(run.TaskID), asynq.Queue(run.TaskQueue), asynq.MaxRetry(0))...))
+					documentProcessTaskOptions(
+						nil, asynq.TaskID(run.TaskID), asynq.Queue(run.TaskQueue), asynq.MaxRetry(0),
+					)...))
 				require.NoError(t, err)
 				require.True(t, matchesReparseDispatch(run, info))
 				require.Zero(t, info.MaxRetry)
@@ -68,8 +75,14 @@ func TestReparseDispatchSDKExplicitOptionsEquivalent(t *testing.T) {
 }
 
 func TestReparseDispatchRequiresEveryExactAckField(t *testing.T) {
-	run := &types.KnowledgeReparseCleanup{TaskID: "synthetic-id", TaskQueue: "synthetic-queue", TaskPayload: []byte(`{"synthetic":true}`)}
-	good := asynq.TaskInfo{ID: run.TaskID, Queue: run.TaskQueue, Type: types.TypeDocumentProcess, Payload: append([]byte(nil), run.TaskPayload...)}
+	run := &types.KnowledgeReparseCleanup{
+		TaskID: "synthetic-id", TaskQueue: "synthetic-queue",
+		TaskPayload: []byte(`{"synthetic":true}`),
+	}
+	good := asynq.TaskInfo{
+		ID: run.TaskID, Queue: run.TaskQueue, Type: types.TypeDocumentProcess,
+		Payload: append([]byte(nil), run.TaskPayload...),
+	}
 	require.True(t, matchesReparseDispatch(run, &good))
 	require.False(t, matchesReparseDispatch(run, nil))
 	for _, field := range []string{"id", "queue", "type", "payload"} {
@@ -104,6 +117,8 @@ func TestReparseDispatchRefusesNonExactInspectorBeforePrepare(t *testing.T) {
 		taskInspector: reparseAckNoInspector{},
 	}
 	// Nil embedded repository methods panic if readiness/Prepare is reached.
-	_, err := s.reparseDurableOrdinary(context.Background(), &types.Knowledge{ID: "synthetic-doc"}, &types.KnowledgeBase{ID: "synthetic-kb"}, nil)
+	_, err := s.reparseDurableOrdinary(
+		context.Background(), &types.Knowledge{ID: "synthetic-doc"}, &types.KnowledgeBase{ID: "synthetic-kb"}, nil,
+	)
 	require.ErrorIs(t, err, types.ErrReparseCleanupReview)
 }

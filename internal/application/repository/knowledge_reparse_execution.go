@@ -25,22 +25,36 @@ func (r *knowledgeRepository) ReparseExecutionReady(ctx context.Context) error {
 		return types.ErrReparseCleanupReview
 	}
 	// Fail before IO for a same-version draft schema missing execution fields.
-	return r.db.WithContext(ctx).Exec(`SELECT request_key,fingerprint,lifecycle_version,original_knowledge,target_attempt,target_root,task_id,task_queue,task_payload,dispatch_state,execution_state,execution_owner FROM knowledge_reparse_cleanups WHERE 1=0`).Error
+	return r.db.WithContext(ctx).Exec(
+		"SELECT request_key,fingerprint,lifecycle_version,original_knowledge," +
+			"target_attempt,target_root,task_id,task_queue,task_payload,dispatch_state," +
+			"execution_state,execution_owner" +
+			" FROM knowledge_reparse_cleanups WHERE 1=0").Error
 }
 
 // Find only returns the same actor's exact logical request. This is evidence
 // lookup, not a business grant, and must follow current endpoint authorization.
-func (r *knowledgeRepository) FindReparseCleanup(ctx context.Context, k *types.Knowledge, key string) (*types.KnowledgeReparseCleanup, error) {
+func (r *knowledgeRepository) FindReparseCleanup(
+	ctx context.Context,
+	k *types.Knowledge,
+	key string,
+) (*types.KnowledgeReparseCleanup, error) {
 	if k == nil || key == "" || types.PrivateKBReadUser(ctx) == "" {
 		return nil, types.ErrReparseCleanupReview
 	}
 	var run types.KnowledgeReparseCleanup
-	err := r.db.WithContext(ctx).Where("tenant_id=? AND knowledge_base_id=? AND knowledge_id=? AND actor_id=? AND request_key=?", k.TenantID, k.KnowledgeBaseID, k.ID, types.PrivateKBReadUser(ctx), key).Take(&run).Error
+	err := r.db.WithContext(ctx).
+		Where("tenant_id=? AND knowledge_base_id=? AND knowledge_id=? AND actor_id=? AND request_key=?", k.TenantID,
+			k.KnowledgeBaseID, k.ID, types.PrivateKBReadUser(ctx), key).Take(&run).Error
 	return &run, err
 }
 
 func sameReparseReceipt(saved, run *types.KnowledgeReparseCleanup) bool {
-	return run != nil && saved.ID == run.ID && saved.Owner == run.Owner && saved.ActorID == run.ActorID && saved.TenantID == run.TenantID && saved.KnowledgeBaseID == run.KnowledgeBaseID && saved.KnowledgeID == run.KnowledgeID && saved.Attempt == run.Attempt && saved.Snapshot == run.Snapshot && saved.SourceProof == run.SourceProof && saved.RequestKey == run.RequestKey && saved.LifecycleVersion == run.LifecycleVersion
+	return run != nil && saved.ID == run.ID && saved.Owner == run.Owner && saved.ActorID == run.ActorID &&
+		saved.TenantID == run.TenantID && saved.KnowledgeBaseID == run.KnowledgeBaseID &&
+		saved.KnowledgeID == run.KnowledgeID && saved.Attempt == run.Attempt && saved.Snapshot == run.Snapshot &&
+		saved.SourceProof == run.SourceProof && saved.RequestKey == run.RequestKey &&
+		saved.LifecycleVersion == run.LifecycleVersion
 }
 
 func reparseExecutionContext(ctx context.Context, run *types.KnowledgeReparseCleanup) context.Context {
@@ -51,7 +65,12 @@ func reparseExecutionContext(ctx context.Context, run *types.KnowledgeReparseCle
 
 // Finalize accounts, allocates exactly one replacement root, resets the row,
 // and freezes its dispatch bytes in ONE SQL transaction. It performs no IO.
-func (r *knowledgeRepository) FinalizeReparseCleanup(ctx context.Context, run *types.KnowledgeReparseCleanup, expected *types.Knowledge, payload types.DocumentProcessPayload) (*types.KnowledgeReparseCleanup, error) {
+func (r *knowledgeRepository) FinalizeReparseCleanup(
+	ctx context.Context,
+	run *types.KnowledgeReparseCleanup,
+	expected *types.Knowledge,
+	payload types.DocumentProcessPayload,
+) (*types.KnowledgeReparseCleanup, error) {
 	if run == nil || expected == nil || run.LifecycleVersion <= 0 {
 		return nil, types.ErrReparseCleanupReview
 	}
@@ -75,7 +94,11 @@ func (r *knowledgeRepository) FinalizeReparseCleanup(ctx context.Context, run *t
 		if out.State != "external_done" || out.DispatchState != "not_ready" {
 			return types.ErrReparseCleanupReview
 		}
-		if payload.TenantID != expected.TenantID || payload.KnowledgeID != expected.ID || payload.KnowledgeBaseID != expected.KnowledgeBaseID || payload.FilePath != expected.FilePath || payload.FileName != expected.FileName || payload.URL != "" || payload.FileURL != "" || len(payload.Passages) != 0 || payload.DispatchID != "" || payload.PersonalAttemptID != "" || payload.OrdinaryEmbeddingID != 0 {
+		if payload.TenantID != expected.TenantID || payload.KnowledgeID != expected.ID ||
+			payload.KnowledgeBaseID != expected.KnowledgeBaseID || payload.FilePath != expected.FilePath ||
+			payload.FileName != expected.FileName || payload.URL != "" || payload.FileURL != "" ||
+			len(payload.Passages) != 0 || payload.DispatchID != "" || payload.PersonalAttemptID != "" ||
+			payload.OrdinaryEmbeddingID != 0 {
 			return types.ErrReparseCleanupReview
 		}
 		if err := (&knowledgeRepository{db: tx}).SettleReparseCleanup(ctx, &out, expected); err != nil {
@@ -84,7 +107,11 @@ func (r *knowledgeRepository) FinalizeReparseCleanup(ctx context.Context, run *t
 		out.TargetAttempt = out.Attempt + 1
 		out.TargetRoot = uuid.NewString()
 		now := time.Now().UTC().Truncate(time.Microsecond)
-		root := types.KnowledgeProcessingSpan{KnowledgeID: out.KnowledgeID, Attempt: out.TargetAttempt, SpanID: out.TargetRoot, Name: "knowledge_processing", Kind: types.SpanKindRoot, Status: types.SpanStatusRunning, StartedAt: &now}
+		root := types.KnowledgeProcessingSpan{
+			KnowledgeID: out.KnowledgeID, Attempt: out.TargetAttempt,
+			SpanID: out.TargetRoot, Name: "knowledge_processing", Kind: types.SpanKindRoot,
+			Status: types.SpanStatusRunning, StartedAt: &now,
+		}
 		if err := tx.Create(&root).Error; err != nil {
 			return err
 		}
@@ -100,14 +127,26 @@ func (r *knowledgeRepository) FinalizeReparseCleanup(ctx context.Context, run *t
 		out.TaskPayload = body
 		out.State = "accounted"
 		out.DispatchState = "ready"
-		q := tx.Model(&types.Knowledge{}).Where("id=? AND tenant_id=? AND knowledge_base_id=? AND storage_size=0", expected.ID, expected.TenantID, expected.KnowledgeBaseID).Updates(map[string]any{"parse_status": types.ParseStatusPending, "enable_status": "disabled", "error_message": "", "pending_subtasks_count": 0})
+		q := tx.Model(&types.Knowledge{}).
+			Where("id=? AND tenant_id=? AND knowledge_base_id=? AND storage_size=0", expected.ID, expected.TenantID,
+				expected.KnowledgeBaseID).
+			Updates(map[string]any{
+				"parse_status": types.ParseStatusPending, "enable_status": "disabled",
+				"error_message": "", "pending_subtasks_count": 0,
+			})
 		if q.Error != nil {
 			return q.Error
 		}
 		if q.RowsAffected != 1 {
 			return types.ErrReparseCleanupReview
 		}
-		q = tx.Model(&types.KnowledgeReparseCleanup{}).Where("id=? AND owner=? AND state='accounted' AND dispatch_state='not_ready'", out.ID, out.Owner).Updates(map[string]any{"target_attempt": out.TargetAttempt, "target_root": out.TargetRoot, "task_id": out.TaskID, "task_queue": out.TaskQueue, "task_payload": out.TaskPayload, "dispatch_state": "ready"})
+		q = tx.Model(&types.KnowledgeReparseCleanup{}).
+			Where("id=? AND owner=? AND state='accounted' AND dispatch_state='not_ready'", out.ID, out.Owner).
+			Updates(map[string]any{
+				"target_attempt": out.TargetAttempt, "target_root": out.TargetRoot,
+				"task_id": out.TaskID, "task_queue": out.TaskQueue, "task_payload": out.TaskPayload,
+				"dispatch_state": "ready",
+			})
 		if q.Error != nil {
 			return q.Error
 		}
@@ -121,7 +160,8 @@ func (r *knowledgeRepository) FinalizeReparseCleanup(ctx context.Context, run *t
 		// another cleanup or a new task identity.
 		var saved types.KnowledgeReparseCleanup
 		read := r.db.WithContext(ctx).Where("id=?", run.ID).Take(&saved).Error
-		if read == nil && sameReparseReceipt(&saved, run) && saved.State == "accounted" && saved.TargetRoot != "" && len(saved.TaskPayload) > 0 {
+		if read == nil && sameReparseReceipt(&saved, run) && saved.State == "accounted" && saved.TargetRoot != "" &&
+			len(saved.TaskPayload) > 0 {
 			return &saved, nil
 		}
 		return nil, err
@@ -129,20 +169,22 @@ func (r *knowledgeRepository) FinalizeReparseCleanup(ctx context.Context, run *t
 	return &out, nil
 }
 
-func reparseDispatchDocument(tx *gorm.DB, ctx context.Context, run *types.KnowledgeReparseCleanup) error {
+func reparseDispatchDocument(ctx context.Context, tx *gorm.DB, run *types.KnowledgeReparseCleanup) error {
 	var original types.Knowledge
 	if json.Unmarshal(run.OriginalKnowledge, &original) != nil {
 		return types.ErrReparseCleanupReview
 	}
-	k, err := reparseAuthorizedDocument(tx, ctx, &original)
+	k, err := reparseAuthorizedDocument(ctx, tx, &original)
 	if err != nil {
 		return err
 	}
-	if k.FilePath != original.FilePath || k.FileHash != original.FileHash || k.FileSize != original.FileSize || run.TargetAttempt != run.Attempt+1 || run.TargetRoot == "" {
+	if k.FilePath != original.FilePath || k.FileHash != original.FileHash || k.FileSize != original.FileSize ||
+		run.TargetAttempt != run.Attempt+1 || run.TargetRoot == "" {
 		return types.ErrReparseCleanupReview
 	}
 	var roots []types.KnowledgeProcessingSpan
-	if err := tx.Where("knowledge_id=? AND kind=? AND attempt>=?", k.ID, types.SpanKindRoot, run.TargetAttempt).Find(&roots).Error; err != nil {
+	if err := tx.Where("knowledge_id=? AND kind=? AND attempt>=?", k.ID, types.SpanKindRoot, run.TargetAttempt).
+		Find(&roots).Error; err != nil {
 		return err
 	}
 	if len(roots) != 1 || roots[0].Attempt != run.TargetAttempt || roots[0].SpanID != run.TargetRoot {
@@ -151,8 +193,14 @@ func reparseDispatchDocument(tx *gorm.DB, ctx context.Context, run *types.Knowle
 	return nil
 }
 
-func (r *knowledgeRepository) TransitionReparseDispatch(ctx context.Context, run *types.KnowledgeReparseCleanup, from, to string) error {
-	if run == nil || !((from == "ready" && to == "sending") || (from == "sending" && (to == "queued" || to == "unknown")) || ((from == "unknown" || from == "queued") && to == "queued")) {
+func (r *knowledgeRepository) TransitionReparseDispatch(
+	ctx context.Context,
+	run *types.KnowledgeReparseCleanup,
+	from,
+	to string,
+) error {
+	if run == nil || !((from == "ready" && to == "sending") || (from == "sending" && (to == "queued" ||
+		to == "unknown")) || ((from == "unknown" || from == "queued") && to == "queued")) {
 		return types.ErrReparseCleanupReview
 	}
 	ctx = reparseExecutionContext(ctx, run)
@@ -164,7 +212,8 @@ func (r *knowledgeRepository) TransitionReparseDispatch(ctx context.Context, run
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", run.ID).Take(&saved).Error; err != nil {
 			return err
 		}
-		if !sameReparseReceipt(&saved, run) || saved.State != "accounted" || !bytes.Equal(saved.TaskPayload, run.TaskPayload) {
+		if !sameReparseReceipt(&saved, run) || saved.State != "accounted" ||
+			!bytes.Equal(saved.TaskPayload, run.TaskPayload) {
 			return types.ErrReparseCleanupReview
 		}
 		// Transport facts never move backwards behind an exact receive.
@@ -175,11 +224,12 @@ func (r *knowledgeRepository) TransitionReparseDispatch(ctx context.Context, run
 			return types.ErrReparseCleanupReview
 		}
 		if to == "sending" {
-			if err := reparseDispatchDocument(tx, ctx, &saved); err != nil {
+			if err := reparseDispatchDocument(ctx, tx, &saved); err != nil {
 				return err
 			}
 		}
-		q := tx.Model(&types.KnowledgeReparseCleanup{}).Where("id=? AND owner=? AND dispatch_state=?", saved.ID, saved.Owner, from).Update("dispatch_state", to)
+		q := tx.Model(&types.KnowledgeReparseCleanup{}).
+			Where("id=? AND owner=? AND dispatch_state=?", saved.ID, saved.Owner, from).Update("dispatch_state", to)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -193,7 +243,13 @@ func (r *knowledgeRepository) TransitionReparseDispatch(ctx context.Context, run
 // ReceiveReparseDocument checks an exact transport delivery before constructing
 // a current actor grant. Transport receipt and business execution are separate.
 // A claimed/uncertain delivery never ACKs as completed or re-enters the parser.
-func (r *knowledgeRepository) ReceiveReparseDocument(ctx context.Context, id, queue, taskID string, body []byte) (context.Context, bool, error) {
+func (r *knowledgeRepository) ReceiveReparseDocument(
+	ctx context.Context,
+	id,
+	queue,
+	taskID string,
+	body []byte,
+) (context.Context, bool, error) {
 	var run types.KnowledgeReparseCleanup
 	if err := r.db.WithContext(ctx).Where("id=?", id).Take(&run).Error; err != nil {
 		return ctx, false, err
@@ -239,7 +295,7 @@ func (r *knowledgeRepository) ReceiveReparseDocument(ctx context.Context, id, qu
 			return err
 		}
 		actor = grant.Context(actor)
-		if err := reparseDispatchDocument(tx.WithContext(actor), actor, &run); err != nil {
+		if err := reparseDispatchDocument(actor, tx.WithContext(actor), &run); err != nil {
 			return err
 		}
 		token := uuid.NewString()
@@ -296,7 +352,7 @@ func (r *knowledgeRepository) FinishReparseDocument(ctx context.Context, id stri
 		}
 		target := "review"
 		if processErr == nil {
-			if err := reparseDispatchDocument(tx, ctx, &run); err != nil {
+			if err := reparseDispatchDocument(ctx, tx, &run); err != nil {
 				return err
 			}
 			var k types.Knowledge

@@ -16,7 +16,11 @@ type reparseScrubHTTPService struct {
 	calls int
 }
 
-func (s *reparseScrubHTTPService) ReparseKnowledge(ctx context.Context, id string, _ *types.KnowledgeProcessOverrides) (*types.Knowledge, error) {
+func (s *reparseScrubHTTPService) ReparseKnowledge(
+	ctx context.Context,
+	_ string,
+	_ *types.KnowledgeProcessOverrides,
+) (*types.Knowledge, error) {
 	s.calls++
 	s.writeGrant = access.RequireKBWrite(ctx, &types.KnowledgeBase{ID: "kb", TenantID: 7}) == nil
 	return nil, errors.New("synthetic_scrub_refused")

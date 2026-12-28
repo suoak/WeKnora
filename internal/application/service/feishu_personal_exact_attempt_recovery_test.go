@@ -23,7 +23,9 @@ func TestAttemptRecoveryExactResume(t *testing.T) {
 			t.Setenv("FEISHU_PERSONAL_EXACT_RECOVERY", "1")
 			t.Setenv("FEISHU_PERSONAL_EXACT_RECOVERY_KNOWLEDGE_IDS", kid)
 			require.NoError(t, f.db.AutoMigrate(&types.KnowledgeProcessingSpan{}))
-			require.NoError(t, f.db.Exec("CREATE UNIQUE INDEX recovery_span ON knowledge_processing_spans(knowledge_id, attempt, span_id)").Error)
+			require.NoError(t, f.db.
+				Exec("CREATE UNIQUE INDEX recovery_span ON knowledge_processing_spans(knowledge_id,"+
+					" attempt, span_id)").Error)
 			tracker := NewSpanTracker(repository.NewKnowledgeSpanRepository(f.db), nil)
 			f.ks.spanTracker = tracker
 			root, first, err := tracker.OpenAttempt(ctx, kid, "")
@@ -36,7 +38,8 @@ func TestAttemptRecoveryExactResume(t *testing.T) {
 			_, err = f.p.checkExactPersonalSource(ctx, observed, false, check)
 			require.NoError(t, err)
 			require.NotNil(t, check.source)
-			require.NoError(t, f.p.repo.QueueExactResume(ctx, observed, exactSourceReceipt(check.source), check.validate))
+			require.NoError(t, f.p.repo.QueueExactResume(ctx, observed, exactSourceReceipt(check.source),
+				check.validate))
 			preflight, err := f.p.preflightExactPersonalDocument(ctx, mustPersonalAttempt(t, f, observed.ID))
 			require.NoError(t, err)
 			owner, err := f.p.claimExactPreflight(ctx, preflight)

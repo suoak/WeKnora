@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -57,7 +58,7 @@ func reparseCleanupPG(t *testing.T) *gorm.DB {
 	defer cancel()
 	conn, err := admin.Conn(ctx)
 	require.NoError(t, err)
-	defer conn.Close()
+	defer func() { assert.NoError(t, conn.Close()) }()
 	var database, role, host string
 	var version int
 	require.NoError(t, conn.QueryRowContext(ctx, "SELECT current_database(),current_user,host(inet_server_addr()),current_setting('server_version_num')::integer").Scan(&database, &role, &host, &version))

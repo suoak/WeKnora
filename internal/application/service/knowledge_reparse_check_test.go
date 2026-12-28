@@ -3,12 +3,13 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"testing"
+
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
-	"testing"
 )
 
 type reparseCheckRepo struct {
@@ -20,12 +21,14 @@ type reparseCheckRepo struct {
 func (r reparseCheckRepo) GetKnowledgeByID(context.Context, uint64, string) (*types.Knowledge, error) {
 	return r.k, nil
 }
+
 func (r reparseCheckRepo) LoadPersonalReparseMetadata(context.Context, string) (*repository.PersonalReparseMetadata, error) {
 	if r.managed {
 		return &repository.PersonalReparseMetadata{ID: r.k.ID, TenantID: 7, KnowledgeBaseID: "kb", LegacySourceManaged: true}, nil
 	}
 	return &repository.PersonalReparseMetadata{}, nil
 }
+
 func TestKnowledgeReparseCheckReadOnlyAndUnknown(t *testing.T) {
 	kb := &types.KnowledgeBase{ID: "kb", TenantID: 7}
 	ctx := types.WithCaller(context.Background(), types.Caller{TenantID: 7, UserID: "actor", Role: types.TenantRoleAdmin})

@@ -14,7 +14,12 @@ type ReparseCleanupRepository interface {
 	PrepareReparseCleanup(context.Context, *types.Knowledge, int, string) (*types.KnowledgeReparseCleanup, error)
 	TransitionReparseCleanup(context.Context, *types.KnowledgeReparseCleanup, string, string) error
 	SettleReparseCleanup(context.Context, *types.KnowledgeReparseCleanup, *types.Knowledge) error
-	FinalizeReparseCleanup(context.Context, *types.KnowledgeReparseCleanup, *types.Knowledge, types.DocumentProcessPayload) (*types.KnowledgeReparseCleanup, error)
+	FinalizeReparseCleanup(
+		context.Context,
+		*types.KnowledgeReparseCleanup,
+		*types.Knowledge,
+		types.DocumentProcessPayload,
+	) (*types.KnowledgeReparseCleanup, error)
 	TransitionReparseDispatch(context.Context, *types.KnowledgeReparseCleanup, string, string) error
 	ReceiveReparseDocument(context.Context, string, string, string, []byte) (context.Context, bool, error)
 	FinishReparseDocument(context.Context, string, error) error

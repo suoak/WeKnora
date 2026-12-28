@@ -5038,7 +5038,11 @@ func (s *knowledgeService) convert(
 					werrors.ErrCodeDocReaderParseFailed, "failed to get file", err)
 				return s.failKnowledge(ctx, knowledge, isLastRetry, "failed to get file: %v", err)
 			}
-			defer fileReader.Close()
+			defer func() {
+				if err := fileReader.Close(); err != nil {
+					logger.Warn(ctx, "Failed to close document reader")
+				}
+			}()
 			contentBytes, err = io.ReadAll(fileReader)
 			if err != nil {
 				s.failStage(ctx, knowledge.ID, types.StageDocReader,

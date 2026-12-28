@@ -2591,14 +2591,14 @@ func (h *KnowledgeHandler) ReparseKnowledge(c *gin.Context) {
 	id := secutils.SanitizeForLog(c.Param("id"))
 	if id == "" {
 		logger.Error(ctx, "Knowledge ID is empty")
-		c.Error(errors.NewBadRequestError("Knowledge ID cannot be empty"))
+		_ = c.Error(errors.NewBadRequestError("Knowledge ID cannot be empty"))
 		return
 	}
 
 	// Validate KB access with editor permission (reparse requires write access)
 	_, effCtx, err := h.resolveKnowledgeAndValidateKBAccess(c, id, types.OrgRoleEditor)
 	if err != nil {
-		c.Error(err)
+		_ = c.Error(err)
 		return
 	}
 
@@ -2611,7 +2611,7 @@ func (h *KnowledgeHandler) ReparseKnowledge(c *gin.Context) {
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			logger.Error(ctx, "Failed to parse reparse request body", err)
-			c.Error(errors.NewBadRequestError("Invalid reparse request body"))
+			_ = c.Error(errors.NewBadRequestError("Invalid reparse request body"))
 			return
 		}
 		processOverrides = req.ProcessConfig
@@ -2621,13 +2621,16 @@ func (h *KnowledgeHandler) ReparseKnowledge(c *gin.Context) {
 	knowledge, err := h.kgService.ReparseKnowledge(effCtx, id, processOverrides)
 	if err != nil {
 		if appErr, ok := errors.IsAppError(err); ok {
-			c.Error(&errors.AppError{Code: appErr.Code, HTTPCode: appErr.HTTPCode, Message: "Knowledge reparse request failed"})
+			_ = c.Error(&errors.AppError{
+				Code: appErr.Code, HTTPCode: appErr.HTTPCode,
+				Message: "Knowledge reparse request failed",
+			})
 			return
 		}
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{
 			"knowledge_id": id,
 		})
-		c.Error(errors.NewInternalServerError("Knowledge reparse request failed"))
+		_ = c.Error(errors.NewInternalServerError("Knowledge reparse request failed"))
 		return
 	}
 

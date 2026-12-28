@@ -12,14 +12,16 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
-type reparseInputKey struct{}
-type verifiedReparseInput struct {
-	tenant                                                uint64
-	kb, knowledge, cleanup, owner, path, name, kind, hash string
-	objectType, channel, storedKind                       string
-	size                                                  int64
-	content                                               []byte
-}
+type (
+	reparseInputKey      struct{}
+	verifiedReparseInput struct {
+		tenant                                                uint64
+		kb, knowledge, cleanup, owner, path, name, kind, hash string
+		objectType, channel, storedKind                       string
+		size                                                  int64
+		content                                               []byte
+	}
+)
 
 // captureReparseInput reads ONLY the descriptor whose source binding has just
 // been verified. Its digest is checked again over the captured bytes, so an

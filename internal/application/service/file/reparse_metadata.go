@@ -3,11 +3,13 @@ package file
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	secutils "github.com/Tencent/WeKnora/internal/utils"
@@ -73,6 +75,12 @@ func checkLocalMetadata(ctx context.Context, base string, prefix []string, inner
 	return walkLocalMetadata(ctx, base, prefix, inner, tenant, knowledge, nil)
 }
 
+func closeReparseReadHandle(ctx context.Context, handle io.Closer) {
+	if err := handle.Close(); err != nil {
+		logger.Warn(ctx, "Failed to close reparse source handle")
+	}
+}
+
 func walkLocalMetadata(ctx context.Context, base string, prefix []string, inner string, tenant uint64, knowledge string, visit func(*os.Root, string, os.FileInfo) error) string {
 	if !strings.HasPrefix(inner, localScheme) {
 		return "unknown"
@@ -92,7 +100,7 @@ func walkLocalMetadata(ctx context.Context, base string, prefix []string, inner 
 	if err != nil {
 		return "unknown"
 	}
-	defer root.Close()
+	defer closeReparseReadHandle(ctx, root)
 
 	// Hold each directory root, and compare its opened identity to Lstat,
 	// so a rename/symlink swap cannot select a different tenant directory.
@@ -129,7 +137,7 @@ func walkLocalMetadata(ctx context.Context, base string, prefix []string, inner 
 		if err != nil {
 			return "unknown"
 		}
-		defer next.Close()
+		defer closeReparseReadHandle(ctx, next)
 		actual, err := next.Stat(".")
 		if err != nil || !os.SameFile(info, actual) {
 			return "unknown"
@@ -192,7 +200,7 @@ func WithCurrentLocalBackendFile(ctx context.Context, backend *types.StorageBack
 			failure = err
 			return err
 		}
-		defer file.Close()
+		defer closeReparseReadHandle(ctx, file)
 		opened, err := file.Stat()
 		if err != nil {
 			failure = err

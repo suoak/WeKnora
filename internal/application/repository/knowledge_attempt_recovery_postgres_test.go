@@ -11,7 +11,10 @@ import (
 
 func TestAttemptRecoveryPostgresAdmission(t *testing.T) {
 	db := reparseCleanupPG(t)
-	for _, status := range []string{"future", types.SpanStatusFailed, types.SpanStatusRunning, types.SpanStatusPending, types.SpanStatusSkipped} {
+	for _, status := range []string{
+		"future", types.SpanStatusFailed, types.SpanStatusRunning, types.SpanStatusPending,
+		types.SpanStatusSkipped,
+	} {
 		t.Run(status, func(t *testing.T) {
 			r, k, ctx := newReparseRaceFixture(t, db)
 			child := types.KnowledgeProcessingSpan{
@@ -37,7 +40,8 @@ func TestAttemptRecoveryPostgresAdmission(t *testing.T) {
 			}
 			require.ErrorIs(t, err, types.ErrReparseCleanupReview)
 			var count int64
-			require.NoError(t, db.Model(&types.KnowledgeReparseCleanup{}).Where("knowledge_id=?", k.ID).Count(&count).Error)
+			require.NoError(t, db.Model(&types.KnowledgeReparseCleanup{}).
+				Where("knowledge_id=?", k.ID).Count(&count).Error)
 			require.Zero(t, count)
 			if status == types.SpanStatusRunning || status == types.SpanStatusFailed {
 				next, err := spans.CreateOrdinaryRootAttempt(ctx, request)
@@ -50,7 +54,8 @@ func TestAttemptRecoveryPostgresAdmission(t *testing.T) {
 
 func TestAttemptRecoveryPostgresOwnership(t *testing.T) {
 	db := reparseCleanupPG(t)
-	require.NoError(t, db.Exec("CREATE UNIQUE INDEX recovery_span ON knowledge_processing_spans(knowledge_id, attempt, span_id)").Error)
+	require.NoError(t, db.Exec("CREATE UNIQUE INDEX recovery_span ON knowledge_processing_spans(knowledge_id,"+
+		" attempt, span_id)").Error)
 	r, k, ctx := newReparseRaceFixture(t, db)
 	spans := &knowledgeSpanRepository{db: db}
 	request := &types.KnowledgeProcessingSpan{

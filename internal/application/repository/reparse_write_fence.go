@@ -13,7 +13,7 @@ import (
 
 func reparseJournalPresent(tx *gorm.DB) (bool, error) {
 	var present bool
-	switch tx.Dialector.Name() {
+	switch tx.Name() {
 	case "postgres":
 		err := tx.Raw("SELECT to_regclass('knowledge_reparse_cleanups') IS NOT NULL").Scan(&present).Error
 		return present, err
@@ -27,7 +27,7 @@ func reparseJournalPresent(tx *gorm.DB) (bool, error) {
 }
 
 func lockReparseGroup(tx *gorm.DB, kb string) error {
-	if tx.Dialector.Name() != "postgres" {
+	if tx.Name() != "postgres" {
 		return nil
 	}
 	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "reparse:"+kb).Error
@@ -106,11 +106,18 @@ func (r *knowledgeSpanRepository) CreateRootAttempt(ctx context.Context, row *ty
 
 // CreateOrdinaryRootAttempt starts a distinct delivery, which can supersede
 // interrupted work. A cleanup receipt still owns its document exclusively.
-func (r *knowledgeSpanRepository) CreateOrdinaryRootAttempt(ctx context.Context, row *types.KnowledgeProcessingSpan) (int, error) {
+func (r *knowledgeSpanRepository) CreateOrdinaryRootAttempt(
+	ctx context.Context,
+	row *types.KnowledgeProcessingSpan,
+) (int, error) {
 	return r.createRootAttempt(ctx, row, true)
 }
 
-func (r *knowledgeSpanRepository) createRootAttempt(ctx context.Context, row *types.KnowledgeProcessingSpan, supersede bool) (int, error) {
+func (r *knowledgeSpanRepository) createRootAttempt(
+	ctx context.Context,
+	row *types.KnowledgeProcessingSpan,
+	supersede bool,
+) (int, error) {
 	if row == nil || row.KnowledgeID == "" || row.SpanID == "" || row.Kind != types.SpanKindRoot || row.ParentSpanID != "" {
 		return 0, types.ErrReparseCleanupReview
 	}
@@ -139,7 +146,7 @@ func (r *knowledgeSpanRepository) createRootAttempt(ctx context.Context, row *ty
 			if err := rejectReparseHeldWrite(tx, live.TenantID, live.KnowledgeBaseID, live.ID); err != nil {
 				return err
 			}
-		} else if tx.Dialector.Name() == "postgres" {
+		} else if tx.Name() == "postgres" {
 			if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "reparse-span:"+row.KnowledgeID).Error; err != nil {
 				return err
 			}

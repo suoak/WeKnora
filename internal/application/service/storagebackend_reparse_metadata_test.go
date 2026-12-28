@@ -22,7 +22,7 @@ type reparseMetadataBackends struct {
 	err error
 }
 
-func (r *reparseMetadataBackends) GetByID(_ context.Context, tenant uint64, id string) (*types.StorageBackend, error) {
+func (r *reparseMetadataBackends) GetByID(_ context.Context, _ uint64, id string) (*types.StorageBackend, error) {
 	if r.err != nil {
 		return nil, r.err
 	}

@@ -284,7 +284,10 @@ func (s *knowledgeService) sendReparseIntent(ctx context.Context, store interfac
 	// The public enqueuer interface receives options explicitly. Asynq merges
 	// these with task defaults; adapters need not inspect its private task opts.
 	task := asynq.NewTask(types.TypeDocumentProcess, run.TaskPayload)
-	info, sendErr := s.task.Enqueue(task, documentProcessTaskOptions(s.config, asynq.TaskID(run.TaskID), asynq.Queue(run.TaskQueue), asynq.MaxRetry(0))...)
+	opts := documentProcessTaskOptions(
+		s.config, asynq.TaskID(run.TaskID), asynq.Queue(run.TaskQueue), asynq.MaxRetry(0),
+	)
+	info, sendErr := s.task.Enqueue(task, opts...)
 	if sendErr == nil && matchesReparseDispatch(run, info) {
 		return store.TransitionReparseDispatch(ctx, run, "sending", "queued")
 	}
@@ -295,5 +298,6 @@ func (s *knowledgeService) sendReparseIntent(ctx context.Context, store interfac
 }
 
 func matchesReparseDispatch(run *types.KnowledgeReparseCleanup, info *asynq.TaskInfo) bool {
-	return run != nil && info != nil && info.ID == run.TaskID && info.Queue == run.TaskQueue && info.Type == types.TypeDocumentProcess && bytes.Equal(info.Payload, run.TaskPayload)
+	return run != nil && info != nil && info.ID == run.TaskID && info.Queue == run.TaskQueue &&
+		info.Type == types.TypeDocumentProcess && bytes.Equal(info.Payload, run.TaskPayload)
 }

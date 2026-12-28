@@ -12,6 +12,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
@@ -151,18 +152,18 @@ func TestReparseRootAndCleanupPostgresFence(t *testing.T) {
 				ownerOnce.Do(func() {
 					var pid int
 					if err := tx.Statement.ConnPool.QueryRowContext(tx.Statement.Context, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
-						tx.AddError(err)
+						_ = tx.AddError(err)
 						return
 					}
 					ownerPID <- pid
 					select {
 					case <-release:
 					case <-tx.Statement.Context.Done():
-						tx.AddError(tx.Statement.Context.Err())
+						_ = tx.AddError(tx.Statement.Context.Err())
 					}
 				})
 			}))
-			defer db.Callback().Create().Remove(name)
+			defer func() { assert.NoError(t, db.Callback().Create().Remove(name)) }()
 			require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register(name, func(tx *gorm.DB) {
 				actor, _ := tx.Statement.Context.Value(reparseRaceActor{}).(string)
 				if actor != waiterActor || !strings.Contains(tx.Statement.SQL.String(), "pg_advisory_xact_lock") {
@@ -171,13 +172,13 @@ func TestReparseRootAndCleanupPostgresFence(t *testing.T) {
 				waiterOnce.Do(func() {
 					var pid int
 					if err := tx.Statement.ConnPool.QueryRowContext(tx.Statement.Context, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
-						tx.AddError(err)
+						_ = tx.AddError(err)
 						return
 					}
 					waiterPID <- pid
 				})
 			}))
-			defer db.Callback().Raw().Remove(name)
+			defer func() { assert.NoError(t, db.Callback().Raw().Remove(name)) }()
 			roots := &knowledgeSpanRepository{db: db}
 			rootResult, cleanupResult := make(chan error, 1), make(chan error, 1)
 			var workers sync.WaitGroup
@@ -293,7 +294,8 @@ func TestReparseRootPostgresCommitReceipt(t *testing.T) {
 	require.ErrorIs(t, err, types.ErrReparseCleanupReview)
 	_, err = (&knowledgeSpanRepository{db: db}).CreateRootAttempt(ctx, &types.KnowledgeProcessingSpan{KnowledgeID: k.ID, SpanID: uuid.NewString(), Kind: types.SpanKindRoot, Status: types.SpanStatusRunning, Name: "knowledge_processing"})
 	require.ErrorIs(t, err, types.ErrReparseCleanupReview)
-	var max int
-	require.NoError(t, db.Model(&types.KnowledgeProcessingSpan{}).Where("knowledge_id=?", k.ID).Select("MAX(attempt)").Scan(&max).Error)
-	require.Equal(t, 2, max)
+	var latestAttempt int
+	require.NoError(t, db.Model(&types.KnowledgeProcessingSpan{}).Where("knowledge_id=?", k.ID).Select("MAX(attempt)").
+		Scan(&latestAttempt).Error)
+	require.Equal(t, 2, latestAttempt)
 }

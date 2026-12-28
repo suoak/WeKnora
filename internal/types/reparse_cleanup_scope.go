@@ -6,13 +6,18 @@ import (
 	"gorm.io/gorm"
 )
 
-type reparseCleanupOwnerKey struct{}
-type reparseDocumentClaimKey struct{}
-type reparseDocumentClaim struct{ id, owner string }
+type (
+	reparseCleanupOwnerKey  struct{}
+	reparseDocumentClaimKey struct{}
+	reparseDocumentClaim    struct{ id, owner string }
+)
 
+// WithReparseDocumentClaim binds the receipt and execution owner to the context.
 func WithReparseDocumentClaim(ctx context.Context, id, owner string) context.Context {
 	return context.WithValue(ctx, reparseDocumentClaimKey{}, reparseDocumentClaim{id, owner})
 }
+
+// ReparseDocumentClaim returns a complete context-bound document claim.
 func ReparseDocumentClaim(ctx context.Context) (string, string, bool) {
 	claim, ok := ctx.Value(reparseDocumentClaimKey{}).(reparseDocumentClaim)
 	return claim.id, claim.owner, ok && claim.id != "" && claim.owner != ""
@@ -39,6 +44,7 @@ func WithReparseCleanupOwner(ctx context.Context, run *KnowledgeReparseCleanup) 
 	return context.WithValue(ctx, reparseCleanupOwnerKey{}, reparseCleanupOwner{run.ID, run.Owner, run.ActorID, run.KnowledgeID, run.KnowledgeBaseID, run.TenantID, run.LifecycleVersion, run.SourceProof})
 }
 
+// ReparseOriginalProof returns the receipt proof for this knowledge ID.
 func ReparseOriginalProof(ctx context.Context, knowledge string) string {
 	owner, ok := ctx.Value(reparseCleanupOwnerKey{}).(reparseCleanupOwner)
 	if !ok || owner.knowledge != knowledge {
@@ -47,6 +53,7 @@ func ReparseOriginalProof(ctx context.Context, knowledge string) string {
 	return owner.proof
 }
 
+// ReparseCleanupOwner reports whether the context contains the scoped receipt owner.
 func ReparseCleanupOwner(ctx context.Context, knowledge string) bool {
 	owner, ok := ctx.Value(reparseCleanupOwnerKey{}).(reparseCleanupOwner)
 	return ok && owner.id != "" && owner.knowledge == knowledge
