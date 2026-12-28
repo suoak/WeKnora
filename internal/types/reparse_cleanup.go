@@ -9,6 +9,15 @@ import (
 // ErrReparseCleanupReview signals a cleanup that needs reconciliation.
 var ErrReparseCleanupReview = errors.New("reparse cleanup requires review")
 
+// ErrReparseCleanupBusy signals that bounded cleanup admission lost its lock
+// wait before any persistent change; callers may retry later.
+var ErrReparseCleanupBusy = errors.New("reparse cleanup busy")
+
+// WikiMaxFailRetries is the in-batch failure budget for a wiki ingest op.
+// A pending row outside 0..WikiMaxFailRetries cannot be evidence of ordinary
+// unfinished work. The wiki service and reparse admission share this value.
+const WikiMaxFailRetries = 5
+
 // KnowledgeReparseCleanup is internal evidence, never an HTTP response. The
 // original task rows survive in OriginalOps even after their guarded removal.
 type KnowledgeReparseCleanup struct {

@@ -2570,6 +2570,28 @@ func (h *KnowledgeHandler) UpdateManualKnowledge(c *gin.Context) {
 	})
 }
 
+// reparseCleanupError maps the durable cleanup protocol's closed refusal
+// classes to actionable business errors. Raw errors, SQL state and source
+// details never leave the handler.
+func reparseCleanupError(err error) *errors.AppError {
+	switch {
+	case goerrors.Is(err, types.ErrReparseCleanupBusy):
+		return &errors.AppError{
+			Code: errors.ErrConflict, HTTPCode: http.StatusConflict,
+			Message: "Knowledge reparse is busy; retry later",
+			Details: map[string]any{"reason": "reparse_busy"},
+		}
+	case goerrors.Is(err, types.ErrReparseCleanupReview):
+		return &errors.AppError{
+			Code: errors.ErrConflict, HTTPCode: http.StatusConflict,
+			Message: "Knowledge reparse requires review before retrying",
+			Details: map[string]any{"reason": "reparse_review_required"},
+		}
+	default:
+		return nil
+	}
+}
+
 // ReparseKnowledge godoc
 // @Summary      重新解析知识
 // @Description  删除知识中现有的文档内容并重新解析，使用异步任务方式处理
@@ -2625,6 +2647,10 @@ func (h *KnowledgeHandler) ReparseKnowledge(c *gin.Context) {
 				Code: appErr.Code, HTTPCode: appErr.HTTPCode,
 				Message: "Knowledge reparse request failed",
 			})
+			return
+		}
+		if mapped := reparseCleanupError(err); mapped != nil {
+			_ = c.Error(mapped)
 			return
 		}
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{

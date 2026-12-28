@@ -171,7 +171,7 @@ func (s *knowledgeService) reparseDurableOrdinary(
 			return nil, err
 		}
 		if busy {
-			return nil, types.ErrReparseCleanupReview
+			return nil, types.ErrReparseCleanupBusy
 		}
 		images, err := s.chunkService.GetRepository().ListImageInfoByKnowledgeIDs(ctx, k.TenantID, []string{k.ID})
 		if err != nil {

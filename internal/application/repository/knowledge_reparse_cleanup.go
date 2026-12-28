@@ -1,12 +1,15 @@
 package repository
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"strings"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/assetlifecycle"
@@ -45,11 +48,12 @@ func reparseGenerationRows(spans []types.KnowledgeProcessingSpan, attempt int) e
 	latestAttempt, roots := 0, 0
 	for _, span := range spans {
 		if span.Attempt == attempt {
-			// Only supported, known-quiescent outcomes establish admission.
-			// Failure/cancellation still need their own outcome reconciliation;
-			// unknown strings must never count as proof that work has stopped.
+			// Only known terminal outcomes establish a quiet generation. A
+			// failed or cancelled span is a completed outcome of this attempt;
+			// pending/running work and unknown strings remain unsafe.
 			switch span.Status {
-			case types.SpanStatusDone, types.SpanStatusSkipped:
+			case types.SpanStatusDone, types.SpanStatusSkipped,
+				types.SpanStatusFailed, types.SpanStatusCancelled:
 			default:
 				return types.ErrReparseCleanupReview
 			}
@@ -166,6 +170,9 @@ func (r *knowledgeRepository) PrepareReparseCleanup(
 	}
 	var out types.KnowledgeReparseCleanup
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := setReparseAdmissionLockTimeout(tx); err != nil {
+			return err
+		}
 		k, err := reparseCleanupDocument(ctx, tx, expected, attempt)
 		if err != nil {
 			return err
@@ -187,24 +194,21 @@ func (r *knowledgeRepository) PrepareReparseCleanup(
 		}
 		var originals []types.TaskPendingOp
 		for _, row := range rows {
-			var payload struct {
+			var projected struct {
 				KnowledgeID string `json:"knowledge_id"`
-				Attempt     int    `json:"attempt"`
-				Op          string `json:"op"`
 			}
-			decode := json.Unmarshal(row.Payload, &payload)
-			if row.DedupKey != k.ID && payload.KnowledgeID != k.ID {
+			_ = json.Unmarshal(row.Payload, &projected)
+			if row.DedupKey != k.ID && projected.KnowledgeID != k.ID {
 				if (row.TaskType == types.TypeWikiIngest && row.Scope == types.TaskScopeKnowledgeBase &&
-					row.DedupKey != "") || payload.KnowledgeID != "" {
+					row.DedupKey != "") || projected.KnowledgeID != "" {
 					continue
 				}
 				// A sidecar without a provable foreign source cannot be dismissed
 				// merely because it has a different dedup key.
 				return types.ErrReparseCleanupReview
 			}
-			if decode != nil || !reparseOriginalMatches(
-				k, attempt, row, payload.KnowledgeID, payload.Attempt, payload.Op,
-			) {
+			identity, valid := decodeReparseOriginalIdentity(row.Payload)
+			if !valid || !reparseOriginalMatches(k, attempt, row, identity) {
 				return types.ErrReparseCleanupReview
 			}
 			originals = append(originals, row)
@@ -290,15 +294,123 @@ func (r *knowledgeRepository) PrepareReparseCleanup(
 		}
 		return tx.Create(&out).Error
 	})
+	if isReparseLockTimeout(err) {
+		// The transaction rolled back without persisting a cleanup receipt.
+		// Report a retryable admission refusal instead of a generic fault.
+		return nil, types.ErrReparseCleanupBusy
+	}
 	return &out, err
 }
 
+func setReparseAdmissionLockTimeout(tx *gorm.DB) error {
+	if tx.Name() != "postgres" {
+		return nil
+	}
+	// Bound only this admission transaction's lock waits, including the KB
+	// FOR UPDATE row lock. The setting reverts when the transaction ends.
+	return tx.Exec("SET LOCAL lock_timeout = '5s'").Error
+}
+
+func isReparseLockTimeout(err error) bool {
+	var state interface{ SQLState() string }
+	return errors.As(err, &state) && state.SQLState() == "55P03"
+}
+
+// reparseOriginalIdentity is the decoded contract of one original normal
+// ingest pending operation. Duplicate/aliased required keys and fields that
+// change worker semantics are rejected by decodeReparseOriginalIdentity.
+type reparseOriginalIdentity struct {
+	KnowledgeID string
+	Attempt     int
+	Op          string
+}
+
+func decodeReparseOriginalIdentity(payload []byte) (reparseOriginalIdentity, bool) {
+	var out reparseOriginalIdentity
+	dec := json.NewDecoder(bytes.NewReader(payload))
+	tok, err := dec.Token()
+	if err != nil {
+		return out, false
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+		return out, false
+	}
+	seen := make(map[string]bool)
+	present := make(map[string]bool)
+	for dec.More() {
+		keyToken, err := dec.Token()
+		if err != nil {
+			return out, false
+		}
+		key, ok := keyToken.(string)
+		if !ok || seen[key] {
+			return out, false
+		}
+		seen[key] = true
+		folded := strings.ToLower(strings.ReplaceAll(key, "\u212A", "k"))
+		switch folded {
+		case "knowledge_id", "attempt", "op", "language":
+			if folded != key {
+				return out, false
+			}
+		case "derived_refresh_only", "doc_title", "doc_summary", "page_slugs", "folder_ids":
+			// Semantic mode fields (even with case-folded aliases) are not
+			// part of the original normal ingest contract.
+			return out, false
+		}
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return out, false
+		}
+		switch key {
+		case "op":
+			var value string
+			if json.Unmarshal(raw, &value) != nil || value == "" || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+				return out, false
+			}
+			out.Op = value
+			present[key] = true
+		case "knowledge_id":
+			var value string
+			if json.Unmarshal(raw, &value) != nil || value == "" || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+				return out, false
+			}
+			out.KnowledgeID = value
+			present[key] = true
+		case "attempt":
+			if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || json.Unmarshal(raw, &out.Attempt) != nil {
+				return out, false
+			}
+			present[key] = true
+		case "language":
+			var language string
+			if json.Unmarshal(raw, &language) != nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+				return out, false
+			}
+		default:
+			// Inert historical fields stay frozen in OriginalOps.
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return out, false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return out, false
+	}
+	if !present["op"] || !present["knowledge_id"] || !present["attempt"] {
+		return out, false
+	}
+	return out, true
+}
+
 func reparseOriginalMatches(
-	k *types.Knowledge, attempt int, row types.TaskPendingOp, knowledgeID string, payloadAttempt int, op string,
+	k *types.Knowledge, attempt int, row types.TaskPendingOp, identity reparseOriginalIdentity,
 ) bool {
-	return row.TenantID == k.TenantID && row.TaskType == types.TypeWikiIngest &&
-		row.Scope == "knowledge_base" && row.DedupKey == k.ID && row.Op == "ingest" &&
-		row.ClaimedAt == nil && row.FailCount == 0 && knowledgeID == k.ID && payloadAttempt == attempt && op == "ingest"
+	return attempt > 0 && row.TenantID == k.TenantID && row.TaskType == types.TypeWikiIngest &&
+		row.Scope == "knowledge_base" && row.ScopeID == k.KnowledgeBaseID &&
+		row.DedupKey == k.ID && row.Op == "ingest" && row.ClaimedAt == nil &&
+		row.FailCount >= 0 && row.FailCount <= types.WikiMaxFailRetries &&
+		identity.KnowledgeID == k.ID && identity.Attempt == attempt && identity.Op == "ingest"
 }
 
 // TransitionReparseCleanup records intent before IO. There is no started->ready

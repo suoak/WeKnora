@@ -26,7 +26,8 @@ func TestReparseSupportedQuiescentSpansPostgres(t *testing.T) {
 			var count int64
 			require.NoError(t, db.Model(&types.KnowledgeReparseCleanup{}).
 				Where("knowledge_id=?", k.ID).Count(&count).Error)
-			if status == types.SpanStatusDone || status == types.SpanStatusSkipped {
+			if status == types.SpanStatusDone || status == types.SpanStatusSkipped ||
+				status == types.SpanStatusFailed || status == types.SpanStatusCancelled {
 				require.NoError(t, err)
 				require.EqualValues(t, 1, count)
 			} else {
