@@ -4,6 +4,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -11,6 +12,10 @@ import stat
 import subprocess
 import time
 import urllib.request
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import knowhub_retention_components as component_evidence
 
 DAY = 86400
 REVISION = 'org.opencontainers.image.revision'
@@ -29,7 +34,7 @@ def load_json(path):
     path = Path(path)
     if path.is_symlink() or path.stat().st_size > 2 * 1024**2:
         raise ValueError('unsafe metadata: ' + str(path))
-    return json.loads(path.read_text())
+    return component_evidence.parse(path.read_bytes())
 
 
 def atomic_json(path, value):
@@ -44,28 +49,126 @@ def atomic_json(path, value):
     os.replace(temporary, path)
 
 
+# These keys are exclusive to the paired release schema; legacy receipts also have production_changed.
+PAIRED_RECEIPT_FIELDS = ('started_utc', 'finished_utc', 'frontend_runtime', 'pair', 'provenance')
+
+
+def _utc_timestamp(value):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value[:-1] + '+00:00' if value.endswith('Z') else value
+    try:
+        parsed = dt.datetime.fromisoformat(text)
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            return None
+        timestamp = parsed.timestamp()
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return timestamp if math.isfinite(timestamp) and timestamp > 0 else None
+
+
+def _paired_images(receipt, sha):
+    runtime = receipt.get('runtime')
+    frontend = receipt.get('frontend_runtime')
+    pair = receipt.get('pair')
+    if not all(isinstance(value, dict) for value in (runtime, frontend, pair)):
+        return None
+    if 'app' in runtime or 'frontend' in runtime:
+        return None
+    app_image, frontend_image = runtime.get('image'), frontend.get('image')
+    if not all(isinstance(image, str) and image for image in (app_image, frontend_image)):
+        return None
+    if frontend.get('source_revision') != sha:
+        return None
+    if pair.get('source_sha') != sha or pair.get('app_source_revision') != sha or pair.get('frontend_source_revision') != sha:
+        return None
+    if pair.get('frontend_static_verified') is not True:
+        return None
+    if pair.get('app_image') != app_image or pair.get('frontend_image') != frontend_image:
+        return None
+    return {'app': app_image, 'frontend': frontend_image}
+
+
+def normalize_paired_receipt(raw):
+    """Normalize the established paired production receipt; reject hybrids and incomplete records."""
+    if not any(field in raw for field in PAIRED_RECEIPT_FIELDS):
+        return None
+    if 'finished' in raw or 'images' in raw:
+        return None
+    sha = raw.get('source_sha')
+    if not isinstance(sha, str) or not re.fullmatch('[a-f0-9]{40}', sha):
+        return None
+    if raw.get('passed') is not True or raw.get('production_changed') is not True:
+        return None
+    if raw.get('automatic_rollback') not in (None, False):
+        return None
+    started, finished = _utc_timestamp(raw.get('started_utc')), _utc_timestamp(raw.get('finished_utc'))
+    if started is None or finished is None or finished < started:
+        return None
+    images = _paired_images(raw, sha)
+    provenance = raw.get('provenance')
+    if images is None or not isinstance(provenance, dict):
+        return None
+    if provenance.get('candidate_sha') != sha or provenance.get('app_image') != images['app'] or provenance.get('frontend_image') != images['frontend']:
+        return None
+    main_hashes = set()
+    def same_main(holder):
+        if 'main_sha' not in holder:
+            return True
+        value = holder['main_sha']
+        if not isinstance(value, str) or not re.fullmatch('[a-f0-9]{40}', value):
+            return False
+        main_hashes.add(value)
+        return True
+    for holder in (raw, raw['pair'], provenance):
+        if not same_main(holder):
+            return None
+    fresh = raw.get('fresh_main_challenge')
+    if fresh is not None:
+        if not isinstance(fresh, dict) or fresh.get('source_sha') != sha or not same_main(fresh):
+            return None
+    supplemental = raw.get('supplemental_verification')
+    if supplemental is not None:
+        if not isinstance(supplemental, dict) or supplemental.get('passed') is not True or supplemental.get('source_sha') != sha:
+            return None
+        if _paired_images(supplemental, sha) != images or not same_main(supplemental):
+            return None
+    if len(main_hashes) > 1:
+        return None
+    return {'source_sha': sha, 'finished': finished, 'images': images}
+
+
+
 def choose_groups(records, images, current, rollback_count):
     """Only complete, verified successful production pairs qualify as rollback."""
     groups = {}
     for record in records:
         raw = record['data']
-        sha = raw.get('source_sha', '')
-        if raw.get('passed') is not True or raw.get('automatic_rollback') or not re.fullmatch('[a-f0-9]{40}', sha):
+        paired = normalize_paired_receipt(raw)
+        if paired is not None:
+            sha, pair, finished = paired['source_sha'], paired['images'], paired['finished']
+        elif any(field in raw for field in PAIRED_RECEIPT_FIELDS):
             continue
-        runtime = raw.get('runtime', {})
-        pair = {c: runtime.get(c, {}).get('image') for c in ('app', 'frontend')}
-        if 'images' in raw:
-            declared = raw['images']
-            if not isinstance(declared, dict):
+        else:
+            sha = raw.get('source_sha', '')
+            if raw.get('passed') is not True or raw.get('automatic_rollback') or not re.fullmatch('[a-f0-9]{40}', sha):
                 continue
-            declared_pair = {c: declared.get(c) for c in ('app', 'frontend')}
-            if any(pair.values()) and pair != declared_pair:
+            runtime = raw.get('runtime', {})
+            if not isinstance(runtime, dict):
                 continue
-            pair = declared_pair
+            pair = {c: runtime.get(c, {}).get('image') for c in ('app', 'frontend')}
+            if 'images' in raw:
+                declared = raw['images']
+                if not isinstance(declared, dict):
+                    continue
+                declared_pair = {c: declared.get(c) for c in ('app', 'frontend')}
+                if any(pair.values()) and pair != declared_pair:
+                    continue
+                pair = declared_pair
+            finished = raw.get('finished')
+            if isinstance(finished, bool) or not isinstance(finished, (int, float)) or not math.isfinite(finished) or finished <= 0:
+                continue
         if not all(isinstance(i, str) and i in images and images[i]['Config'].get('Labels', {}).get(REVISION) == sha for i in pair.values()):
-            continue
-        finished = raw.get('finished')
-        if not isinstance(finished, (int, float)) or finished <= 0:
             continue
         candidate = {'source_sha': sha, 'finished': finished, 'images': pair, 'metadata': record['path']}
         if sha not in groups or groups[sha]['finished'] < finished:
@@ -202,7 +305,117 @@ def healthy(config, containers):
             raise ValueError('frontend health failed')
 
 
+def _extra_protected_paths(config):
+    """Validated exact absolute protected paths from optional config.extra_protected_paths.
+    Default [] compatible. Each entry must be canonical inside a configured scan root, no symlink/prefix tricks."""
+    raw = config.get('extra_protected_paths', [])
+    if not isinstance(raw, list):
+        raise ValueError('extra_protected_paths must be list')
+    roots = [Path(r) for r in config['scan_roots']] if raw else []
+    out = []
+    for value in raw:
+        if not isinstance(value, str) or not value or '\x00' in value or '..' in Path(value).parts:
+            raise ValueError('extra_protected_paths entry invalid')
+        p = Path(value)
+        if not p.is_absolute(): raise ValueError('extra_protected_paths entry not absolute')
+        try:
+            st = os.lstat(str(p))
+        except OSError:
+            raise ValueError('extra_protected_paths target missing')
+        if stat.S_ISLNK(st.st_mode): raise ValueError('extra_protected_paths symlink refused')
+        rp = Path(os.path.realpath(str(p)))
+        if str(rp) != value: raise ValueError('extra_protected_paths non-canonical path')
+        if not any(p == r or r in p.parents for r in roots):
+            raise ValueError('extra_protected_paths outside scan roots')
+        out.append(p)
+    return out
+
+
+def accepted_derived_record(config, current, images, records, *, historical=False, evidence=None):
+    """Installation adapter seam. Site-specific fixed acceptance never ships here.
+
+    A site with an existing derived pin must retain its independently reviewed
+    exact validator as a separate installation delta. Refuse without it.
+    """
+    if 'derived_pair_bundle' in config:
+        raise ValueError('derived acceptance adapter required; preserve existing site validator')
+    return None, [], {}
+
+
+def release_selection(config, by_name, images, current, records, evidence, *, historical=False):
+    mixed = 'component_release_sha256' in config
+    chain, chain_dirs, bundle = component_evidence.component_chain(
+        config, by_name, images, records, evidence, check_live=not historical) if mixed else ([], [], None)
+    derived, derived_dirs, report = accepted_derived_record(
+        config, current, images, records, historical=mixed or historical, evidence=evidence)
+    if derived is not None:
+        records = records + [derived]
+    anchor = bundle['legacy_current'] if mixed else (derived['data']['images'] if historical and derived else current)
+    if mixed and 'derived_pair_bundle' in config:
+        component_evidence.require(derived is not None and anchor == derived['data']['images'], 'historical anchor')
+    selected, all_groups = choose_groups(records, images, anchor, config['rollback_groups'])
+    if mixed:
+        # Frozen original selections remain protected even if newer legacy
+        # records would otherwise displace one under the old time ordering.
+        pinned = bundle['legacy_groups']
+        component_evidence.require(all(g in all_groups for g in pinned)
+                                   and all(g in pinned for g in selected), 'legacy chain changed or incomplete')
+        for group in pinned:
+            for record in records:
+                raw = record['data']
+                if raw.get('source_sha') != group['source_sha']:
+                    continue
+                paired = normalize_paired_receipt(raw)
+                declared = paired['images'] if paired else raw.get('images', {})
+                runtime = raw.get('runtime', {})
+                for part in ('app', 'frontend'):
+                    values = [v for v in (declared.get(part), runtime.get(part, {}).get('image')) if v is not None]
+                    component_evidence.require(values and all(v == group['images'][part] for v in values),
+                                               'legacy receipt conflict')
+        component_evidence.require(all(str(d) in bundle['legacy_dirs'] for d in derived_dirs),
+                                   'historical directories missing')
+        selected = chain + pinned
+    return selected, all_groups, chain_dirs + derived_dirs, report, bundle
+
+
+def validate_update(old, new, evidence):
+    """Read runtime/evidence only; never run cleanup as part of an update."""
+    component_evidence.require(old.get('rollback_groups') == 2 and old.get('backup_days') == 30,
+                               'existing retention policy')
+    evidence.read(__file__, private=False)
+    evidence.read(component_evidence.__file__, private=False)
+    process_usage()
+    before = docker_containers()
+    healthy(old, before)
+    images = docker_images()
+    for config in (old, new):
+        component_evidence.require(all(i in images for i in config.get('extra_protected_images', [])),
+                                   'extra protected image missing')
+    by_name = {c['Name']: c for c in before}
+    current = {c: by_name['/WeKnora-' + c]['Image'] for c in ('app', 'frontend')}
+    def select(config, historical):
+        paths = [p for p in walk_managed(config, [], True) if p.name == 'deploy-status.json']
+        records = [{'path': str(p), 'data': component_evidence.parse(evidence.read(p, private=False))} for p in paths]
+        _extra_protected_paths(config)
+        return release_selection(config, by_name, images, current, records, evidence, historical=historical)
+    previous = select(old, True)
+    proposed = select(new, False)
+    component_evidence.require(all(g in proposed[0] for g in previous[0])
+                               and set(previous[2]).issubset(proposed[2]), 'effective history protection shrank')
+    component_evidence.require(identity(docker_containers()) == identity(before), 'deployment changed during update')
+    process_usage()
+    evidence.unchanged()
+    return previous[4], proposed[4]
+
+
 def execute(config, state_dir, apply=False):
+    """Programmatic entry uses the same lease as the CLI/config updater."""
+    with component_evidence.execution_lock(state_dir):
+        return _execute(config, state_dir, apply)
+
+
+def _execute(config, state_dir, apply=False, *, evidence=None):
+    evidence = evidence or component_evidence.Evidence()
     before = docker_containers()
     healthy(config, before)
     images = docker_images()
@@ -211,8 +424,10 @@ def execute(config, state_dir, apply=False):
     mounts = [Path(m['Source']).resolve() for c in before for m in c['Mounts']]
     open_inodes, arguments = process_usage()
     files = list(walk_managed(config, mounts))
-    records = [{'path': str(p), 'data': load_json(p)} for p in walk_managed(config, mounts, True) if p.name == 'deploy-status.json']
-    selected, all_groups = choose_groups(records, images, current, config['rollback_groups'])
+    receipt_paths = [p for p in walk_managed(config, mounts, True) if p.name == 'deploy-status.json']
+    records = [{'path': str(p), 'data': component_evidence.parse(evidence.read(p, private=False))} for p in receipt_paths]
+    selected, all_groups, accepted_dirs, acceptance_report, bundle = release_selection(
+        config, by_name, images, current, records, evidence)
     component_state = Path(state_dir) / 'component-history.json'
     component_history = load_json(component_state) if component_state.exists() else config['initial_component_history']
     other_current = {c: by_name['/WeKnora-' + c]['Image'] for c in ('docreader', 'mcp')}
@@ -230,11 +445,14 @@ def execute(config, state_dir, apply=False):
             if path and Path(path).is_file():
                 configs[path] = Path(path).read_bytes()
     references = [raw.decode(errors='replace') for raw in configs.values()] + [json.dumps(c['Config']) for c in before]
-    protected_dirs = [Path(g['metadata']).parent for g in selected]
-    shas = [g['source_sha'] for g in selected]
+    extra_protected = _extra_protected_paths(config)
+    protected_dirs = [Path(g['metadata']).parent for g in selected] + accepted_dirs + extra_protected
+    shas = [g['source_sha'] for g in selected if 'source_sha' in g]
+    shas.extend(s for g in selected for s in g.get('component_sources', {}).values())
     shas.extend(images[i]['Config'].get('Labels', {}).get(REVISION, '') for ids in components.values() for i in ids)
     shas = [sha for sha in shas if re.fullmatch('[a-f0-9]{40}', sha)]
     now = time.time()
+    evidence.unchanged()
     archives = [row for p in files if (row := archive_candidate(p, config, now, protected_dirs, shas, mounts, open_inodes, arguments, references))]
     # Only retire images proven to belong to superseded successful production pairs.
     # Unknown builds, other components, infrastructure and configured sandbox images remain.
@@ -247,6 +465,10 @@ def execute(config, state_dir, apply=False):
     if len(archives) > config['max_delete_files'] or sum(x['allocated_bytes'] for x in archives) > config['max_delete_archive_bytes'] or len(image_plan) > config['max_delete_images']:
         raise ValueError('deletion batch exceeds configured bounds; preserve everything')
     report = {'started': now, 'apply': apply, 'selected_groups': selected, 'other_component_images': components, 'protected_images': sorted(protected), 'archive_plan': archives, 'image_plan': image_plan, 'archives_deleted': [], 'images_removed': [], 'images_retained_by_docker': [], 'storage_before': storage(config)}
+    if bundle:
+        report['component_release_sha256'] = config['component_release_sha256']
+    if acceptance_report:
+        report['derived_pair_index'] = acceptance_report
     history = Path(state_dir) / 'history'
     history.mkdir(mode=0o700, parents=True, exist_ok=True)
     target = history / (dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ') + '.json')
@@ -254,8 +476,16 @@ def execute(config, state_dir, apply=False):
         atomic_json(target, report)
         atomic_json(Path(state_dir) / 'last-run.json', report)
     def unchanged():
-        if identity(docker_containers()) != identity(before):
+        evidence.unchanged()
+        _extra_protected_paths(config)
+        actual = docker_containers()
+        if identity(actual) != identity(before):
             raise ValueError('deployment/container state changed; stop cleanup')
+        if bundle:
+            fresh_paths = [p for p in walk_managed(config, mounts, True) if p.name == 'deploy-status.json']
+            component_evidence.require(fresh_paths == receipt_paths, 'scanned receipt inventory changed')
+            fresh = release_selection(config, {c['Name']: c for c in actual}, docker_images(), current, records, evidence)
+            component_evidence.require(fresh[0] == selected and fresh[2] == accepted_dirs, 'release selection changed')
         if any(Path(p).read_bytes() != data for p, data in configs.items()):
             raise ValueError('Compose file changed; stop cleanup')
     save()
@@ -265,7 +495,7 @@ def execute(config, state_dir, apply=False):
                 unchanged()
                 inodes, args = process_usage()
                 fresh = archive_candidate(row['path'], config, time.time(), protected_dirs, shas, mounts, inodes, args, references)
-                if fresh != row:
+                if fresh is None or fresh != row or any(Path(row['path']) == p or p in Path(row['path']).parents for p in extra_protected):
                     raise ValueError('archive changed/opened since planning; preserve it')
                 report['deleting_archive'] = row['path']
                 save()
@@ -311,26 +541,41 @@ def execute(config, state_dir, apply=False):
 
 
 def main():
-    import fcntl
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', default='/etc/knowhub/retention.json')
     parser.add_argument('--state-dir', default='/var/lib/knowhub-retention')
     parser.add_argument('--apply', action='store_true')
+    parser.add_argument('--update-config', metavar='PROPOSED_JSON')
+    parser.add_argument('--expected-config-sha256')
     args = parser.parse_args()
     os.umask(0o077)
-    config = load_json(args.config)
-    if config['rollback_groups'] != 2 or config['backup_days'] != 30:
-        raise ValueError('expected two rollback pairs and30day retention')
     state = Path(args.state_dir)
-    state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if state.resolve() != state:
-        raise ValueError('unsafe state directory')
-    with (state / 'execution.lock').open('a+') as lease:
-        fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if args.update_config:
+        if args.apply or not args.expected_config_sha256:
+            parser.error('config update requires an expected config digest and excludes --apply')
+        candidate = component_evidence.private_bytes(args.update_config)
+        result = component_evidence.update_config(args.config, args.expected_config_sha256, candidate,
+                                                  state, validate_update)
+        print(json.dumps({'config_updated': True, 'sha256': result, 'cleanup_executed': False}))
+        return
+    if args.expected_config_sha256:
+        parser.error('--expected-config-sha256 requires --update-config')
+    with component_evidence.execution_lock(state):
+        # Load inside the lock: an updater cannot replace the config between
+        # loading it and acquiring the cleanup lease.
         started = time.time()
         try:
-            report = execute(config, state, args.apply)
+            evidence = component_evidence.Evidence()
+            evidence.read(__file__, private=False)
+            evidence.read(component_evidence.__file__, private=False)
+            config = component_evidence.parse(evidence.read(args.config))
+            if config['rollback_groups'] != 2 or config['backup_days'] != 30:
+                raise ValueError('expected two rollback pairs and30day retention')
+            report = _execute(config, state, args.apply, evidence=evidence)
         except Exception as error:
+            # Always emit the first failure before attempting state writes.
+            print(json.dumps({'phase': 'retention_failed', 'error_type': type(error).__name__,
+                              'reason': str(error)[:300]}), file=sys.stderr, flush=True)
             last = load_json(state / 'last-run.json') if (state / 'last-run.json').exists() else {}
             if last.get('finished', 0) < started:
                 failure = {'passed': False, 'apply': args.apply, 'phase': 'admission_failed', 'started': started, 'finished': time.time(), 'error_type': type(error).__name__, 'error': str(error)[:300]}
@@ -339,7 +584,7 @@ def main():
                 atomic_json(history / (dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ') + '.json'), failure)
                 atomic_json(state / 'last-run.json', failure)
             raise
-    print(json.dumps({'passed': report['passed'], 'apply': args.apply, 'rollback_sources': [g['source_sha'] for g in report['selected_groups'][1:]], 'archive_candidates': len(report['archive_plan']), 'archives_deleted': len(report['archives_deleted']), 'image_candidates': len(report['image_plan']), 'images_removed': len(report['images_removed'])}))
+    print(json.dumps({'passed': report['passed'], 'apply': args.apply, 'rollback_sources': [g.get('source_sha', g.get('component_sources')) for g in report['selected_groups'][1:]], 'archive_candidates': len(report['archive_plan']), 'archives_deleted': len(report['archives_deleted']), 'image_candidates': len(report['image_plan']), 'images_removed': len(report['images_removed'])}))
 
 
 if __name__ == '__main__':
