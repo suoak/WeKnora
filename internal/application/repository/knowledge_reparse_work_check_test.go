@@ -194,8 +194,8 @@ func TestReparseWorkCheckGenerationUsesAdmissionPredicate(t *testing.T) {
 		{"skipped", "quiescent"},
 		{"running", "active"},
 		{"pending", "active"},
-		{"failed", "review"},
-		{"cancelled", "review"},
+		{"failed", "quiescent"},
+		{"cancelled", "quiescent"},
 		{"", "review"},
 		{"private-unknown", "review"},
 	} {

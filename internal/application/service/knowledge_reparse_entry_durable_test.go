@@ -310,7 +310,7 @@ func (q *reparseEntryQueue) CancelTasksForKnowledge(context.Context, string) (in
 // real Prepare after validating the source; a generic early denial is a failure.
 func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 	for _, mode := range []string{
-		"scrub_error_twice", "claimed", "images_refused", "success_and_ack",
+		"scrub_error_twice", "claimed", "images_refused", "success_and_ack", "failed_generation",
 		"receive_commit_lost", "receive_retry_error", "ack_wrong_id", "ack_wrong_queue", "ack_wrong_type",
 		"ack_wrong_payload", "ack_lost_reply", "ack_missing",
 	} {
@@ -374,6 +374,16 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 				KnowledgeID: doc.ID, Attempt: 1, SpanID: "reparse-entry-root", Name: "knowledge_processing",
 				Kind: types.SpanKindRoot, Status: types.SpanStatusDone,
 			}).Error)
+			if mode == "failed_generation" {
+				for i, status := range []string{types.SpanStatusDone, types.SpanStatusFailed,
+					types.SpanStatusCancelled} {
+					require.NoError(t, db.Create(&types.KnowledgeProcessingSpan{
+						KnowledgeID: doc.ID, Attempt: 1, SpanID: fmt.Sprintf("reparse-entry-child-%d", i),
+						ParentSpanID: "reparse-entry-root", Kind: types.SpanKindSubSpan,
+						Name: fmt.Sprintf("child-%d", i), Status: status,
+					}).Error)
+				}
+			}
 			payload, err := json.Marshal(map[string]any{"op": "ingest", "knowledge_id": doc.ID, "attempt": 1})
 			require.NoError(t, err)
 			original := types.TaskPendingOp{
@@ -383,6 +393,9 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 			if mode == "claimed" {
 				now := time.Now().UTC()
 				original.ClaimedAt = &now
+			}
+			if mode == "failed_generation" {
+				original.FailCount = 1
 			}
 			require.NoError(t, db.Create(&original).Error)
 			require.NoError(t, db.First(&original, original.ID).Error)
@@ -474,7 +487,8 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 			require.Equal(t, types.ParseStatusFinalizing, before.ParseStatus)
 			require.NotEmpty(t, account.RetrieverEngines.Engines)
 			requests := 1
-			if mode == "scrub_error_twice" || mode == "success_and_ack" || strings.HasPrefix(mode, "ack_") {
+			if mode == "scrub_error_twice" || mode == "success_and_ack" || mode == "failed_generation" ||
+				strings.HasPrefix(mode, "ack_") {
 				requests = 2
 			}
 			for n := 1; n <= requests; n++ {
@@ -500,8 +514,8 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 					assert.Equal(t, 1, chunks.imageHits, "must actually observe the image before refusal")
 					assert.Len(t, observed.proofs[priorProofs:], 0,
 						"image refusal must precede Prepare and original task removal")
-				} else if (mode != "success_and_ack" && !strings.HasPrefix(mode, "receive_") &&
-					!strings.HasPrefix(mode, "ack_")) || n == 1 {
+				} else if (mode != "success_and_ack" && mode != "failed_generation" &&
+					!strings.HasPrefix(mode, "receive_") && !strings.HasPrefix(mode, "ack_")) || n == 1 {
 					assert.Equal(t, 1, queue.observations-priorObservations)
 					if assert.Len(t, observed.proofs[priorProofs:], 1,
 						"must reach real Prepare after original authorization") {
@@ -510,7 +524,8 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 						assert.Len(t, proof, 32)
 					}
 				}
-				if mode == "success_and_ack" || strings.HasPrefix(mode, "receive_") || strings.HasPrefix(mode, "ack_") {
+				if mode == "success_and_ack" || mode == "failed_generation" ||
+					strings.HasPrefix(mode, "receive_") || strings.HasPrefix(mode, "ack_") {
 					acknowledged := !strings.HasPrefix(mode, "ack_") || (mode == "ack_lost_reply" && n == 2)
 					if acknowledged {
 						assert.NoError(t, callErr)

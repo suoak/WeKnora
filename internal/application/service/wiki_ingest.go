@@ -148,8 +148,9 @@ const (
 	// archived to task_dead_letters. 5 retries ≈ five full batch cycles
 	// (each with a ~30 s delay), giving transient LLM errors a fair chance
 	// to recover without letting a persistently-broken doc clog the queue
-	// indefinitely.
-	wikiMaxFailRetries = 5
+	// indefinitely. Shared with reparse admission so settleable original work
+	// is bounded by the same budget.
+	wikiMaxFailRetries = types.WikiMaxFailRetries
 
 	// wikiIngestMaxRetry controls asynq retry budget for wiki:ingest tasks.
 	// Keep this moderate: lock conflicts already retry every 15s via

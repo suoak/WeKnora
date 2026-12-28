@@ -152,22 +152,39 @@ func (r *knowledgeRepository) observeReparseOriginals(
 '{"knowledge_id":' || COALESCE(CAST(payload->'knowledge_id' AS TEXT),'null') ||
 ',"attempt":' || COALESCE(CAST(payload->'attempt' AS TEXT),'null') ||
 ',"op":' || COALESCE(CAST(payload->'op' AS TEXT),'null') || '}' AS projected`
-	var ambiguous string
+	var ambiguous, invalid string
 	switch r.db.Name() {
 	case "postgres":
 		ambiguous = `EXISTS (
 SELECT 1 FROM jsonb_object_keys(payload) AS keys(field)
-WHERE lower(replace(field, 'K', 'k') COLLATE "C") IN ('knowledge_id','attempt','op')
-AND field NOT IN ('knowledge_id','attempt','op'))`
+WHERE lower(replace(field, 'K', 'k') COLLATE "C") IN ('knowledge_id','attempt','op','language')
+AND field NOT IN ('knowledge_id','attempt','op','language'))`
+		invalid = `((dedup_key = ? OR payload->>'knowledge_id' = ?) AND (
+EXISTS (SELECT 1 FROM jsonb_object_keys(payload) AS keys(field)
+WHERE lower(replace(field, 'K', 'k') COLLATE "C") IN ('derived_refresh_only','doc_title','doc_summary','page_slugs','folder_ids'))
+OR COALESCE(jsonb_typeof(payload->'language'), '') NOT IN ('', 'string')
+OR COALESCE(jsonb_typeof(payload->'knowledge_id'), '') NOT IN ('', 'string')
+OR COALESCE(jsonb_typeof(payload->'attempt'), '') NOT IN ('', 'number')
+OR COALESCE(jsonb_typeof(payload->'op'), '') NOT IN ('', 'string')
+))`
 	case "sqlite":
 		// SQLite also permits duplicate keys and escaped spellings whose
 		// decoded names are not necessarily found by exact path lookup.
 		ambiguous = `EXISTS (
 SELECT 1 FROM json_each(payload)
-WHERE lower(replace(key, 'K', 'k')) IN ('knowledge_id','attempt','op')
+WHERE lower(replace(key, 'K', 'k')) IN ('knowledge_id','attempt','op','language')
 GROUP BY key
-HAVING key NOT IN ('knowledge_id','attempt','op') OR count(*) <> 1
+HAVING key NOT IN ('knowledge_id','attempt','op','language') OR count(*) <> 1
 OR json_type(payload, '$.' || key) IS NULL)`
+		invalid = `((dedup_key = ? OR payload->>'knowledge_id' = ?) AND (
+EXISTS (SELECT 1 FROM json_each(payload)
+WHERE lower(replace(key, 'K', 'k')) IN ('derived_refresh_only','doc_title','doc_summary','page_slugs','folder_ids'))
+OR EXISTS (SELECT 1 FROM json_each(payload) GROUP BY key HAVING count(*) <> 1)
+OR COALESCE(json_type(payload, '$.language'), '') NOT IN ('', 'text')
+OR COALESCE(json_type(payload, '$.knowledge_id'), '') NOT IN ('', 'text')
+OR COALESCE(json_type(payload, '$.attempt'), '') NOT IN ('', 'integer')
+OR COALESCE(json_type(payload, '$.op'), '') NOT IN ('', 'text')
+))`
 	default:
 		return "unknown"
 	}
@@ -175,16 +192,22 @@ OR json_type(payload, '$.' || key) IS NULL)`
 		types.TaskPendingOp
 		Projected string
 		Ambiguous bool
+		Invalid   bool
+	}
+	query := columns + ", " + ambiguous + " AS ambiguous, " + invalid + " AS invalid"
+	args := []any{k.ID, k.ID}
+	if r.db.Name() != "postgres" && r.db.Name() != "sqlite" {
+		return "unknown"
 	}
 	err := r.db.WithContext(ctx).Model(&types.TaskPendingOp{}).
-		Select(columns+", "+ambiguous+" AS ambiguous").
+		Select(query, args...).
 		Where("scope_id=?", k.KnowledgeBaseID).Order("id").Limit(257).Scan(&observed).Error
 	if err != nil || len(observed) > 256 {
 		return "unknown"
 	}
 	rows := make([]types.TaskPendingOp, len(observed))
 	for i, sample := range observed {
-		if sample.Ambiguous {
+		if sample.Ambiguous || sample.Invalid {
 			return "review"
 		}
 		rows[i] = sample.TaskPendingOp
@@ -247,10 +270,8 @@ func reparseObservedOriginals(k *types.Knowledge, attempt int, rows []types.Task
 	for _, row := range rows {
 		var payload struct {
 			KnowledgeID string `json:"knowledge_id"`
-			Attempt     int    `json:"attempt"`
-			Op          string `json:"op"`
 		}
-		err := json.Unmarshal(row.Payload, &payload)
+		_ = json.Unmarshal(row.Payload, &payload)
 		if row.DedupKey != k.ID && payload.KnowledgeID != k.ID {
 			if (row.TaskType == types.TypeWikiIngest && row.Scope == types.TaskScopeKnowledgeBase &&
 				row.DedupKey != "") ||
@@ -262,16 +283,13 @@ func reparseObservedOriginals(k *types.Knowledge, attempt int, rows []types.Task
 		}
 		count++
 		// Observe fail only for the exact original normal operation identity.
-		zeroFail := row
-		zeroFail.FailCount = 0
-		if err == nil && reparseOriginalMatches(
-			k, attempt, zeroFail, payload.KnowledgeID, payload.Attempt, payload.Op,
-		) && row.FailCount != 0 {
-			failed = true
-		} else if err != nil || !reparseOriginalMatches(
-			k, attempt, row, payload.KnowledgeID, payload.Attempt, payload.Op,
-		) {
+		identity, valid := decodeReparseOriginalIdentity(row.Payload)
+		if !valid || !reparseOriginalMatches(k, attempt, row, identity) {
 			review = true
+		} else if row.FailCount < 0 || row.FailCount > types.WikiMaxFailRetries {
+			review = true
+		} else if row.FailCount != 0 {
+			failed = true
 		}
 	}
 	if failed {
