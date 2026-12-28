@@ -16,6 +16,13 @@ import time
 import uuid
 
 PARTS = ('app', 'frontend')
+# The publisher omits all write diagnostics from the persisted payload.
+# Do not normalize a console object into a purported original.
+WRITE_DIAGNOSTICS = frozenset({
+    'receipt_written', 'shared_receipt_written', 'failure_receipt_written',
+    'receipt_write_error', 'failure_receipt_error', 'receipt_finalize_error',
+    'refused_without_receipt', 'refusal_reason',
+})
 REVISION = 'org.opencontainers.image.revision'
 
 
@@ -86,7 +93,10 @@ def private_bytes(path):
                     'evidence must be root0600')
         with os.fdopen(fd, 'rb', closefd=False) as stream:
             data = stream.read(256 * 1024 + 1)
-            require(len(data) == st.st_size, 'unsafe evidence file')
+            after = os.fstat(fd)
+            require(len(data) == st.st_size == after.st_size and st.st_mtime_ns == after.st_mtime_ns
+                    and st.st_ctime_ns == after.st_ctime_ns and os.path.samestat(after, path.lstat()),
+                    'unsafe evidence file')
             return data
     finally:
         os.close(fd)
@@ -107,6 +117,8 @@ class Evidence:
         path = canonical(path)
         if private:
             raw = private_bytes(path)
+            st = path.lstat()
+            self.observe('file identity ' + str(path), (st.st_dev, st.st_ino))
         else:
             flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
             fd = os.open(path, flags | getattr(os, 'O_BINARY', 0))
@@ -125,6 +137,8 @@ class Evidence:
                 os.close(fd)
         previous = self.originals.setdefault(path, (raw, private))
         require(previous[0] == raw, 'original changed during admission')
+        if private and not previous[1]:
+            self.originals[path] = (raw, True)
         return raw
 
     def document(self, directory, value, suffix='.json'):
@@ -207,7 +221,7 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
     require(isinstance(bundle['legacy_current'], dict) and set(bundle['legacy_current']) == set(PARTS),
             'legacy current pair')
     selected, dirs, seen, revisions, previous, observations, source_trees = [], [], set(), {}, {}, [], {}
-    timeline, origins = [], {}
+    timeline, origins, deployments = [], {}, {}
     newer = time.time()
     for ref in bundle['releases']:
         final = evidence.document(directory, ref)
@@ -230,6 +244,8 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
                     'component identity')
             receipt = evidence.document(directory, item['receipt'])
             deployed = timestamp(receipt['finished_utc'])
+            require(deployments.setdefault((receipt.get('status'), deployed), item['receipt']) == item['receipt'],
+                    'conflicting deployment event')
             if part in previous:
                 prev_time, prev_ref = previous[part]
                 require(deployed < prev_time or item['receipt'] == prev_ref, 'receipt order')
@@ -237,7 +253,7 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
             require(receipt.get('source_sha') == source and receipt.get('source_tree') == tree
                     and receipt.get(part) == {'id': cid, 'image': image}
                     and receipt.get('passed') is True and receipt.get('rollback_performed') is False
-                    and receipt.get('refused_without_receipt', False) is False
+                    and WRITE_DIAGNOSTICS.isdisjoint(receipt)
                     and receipt.get('schema') == bundle['schema'] and receipt.get('schema_dirty') is False
                     and receipt.get('global_pass') is False and receipt.get('online_validation') == 'ROOT_PENDING'
                     and receipt.get('status') == part.upper() + '_REPLACED_ONLINE_VALIDATION_ROOT_PENDING',
@@ -248,9 +264,8 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
                         and receipt.get('stage_receipt_verified') is True, 'app replacement')
                 observed['frontend_revision'] = receipt.get('frontend_revision')
             else:
-                require(receipt.get('scope') == 'FRONTEND_ONLY_NO_BROWSER_PASS'
-                        and receipt.get('receipt_written') is True and receipt.get('shared_receipt_written') is True,
-                        'frontend replacement')
+                require(receipt.get('scope') == 'FRONTEND_ONLY_NO_BROWSER_PASS', 'frontend replacement')
+                digest(receipt.get('journal_sha256'))
             observed[part] = deployed
             proof = evidence.document(directory, item['verification_sha256'])
             require(set(proof) == {'host', 'component', 'receipt', 'verified_utc', 'result', 'report_sha256'}
@@ -317,7 +332,7 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
                 and observations[index][next(p for p in PARTS if p != part)] < when,
                 'deployment event order')
         expected.append((when, pair[part]))
-    actual = []
+    actual, witnessed = [], set()
     for record in records:
         raw = record['data']
         if (raw.get('online_validation') != 'ROOT_PENDING'
@@ -325,13 +340,25 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
                 and not str(record.get('path', '')).endswith('replacement-result.json')):
             continue
         when = timestamp(raw.get('finished_utc'))
-        if when <= anchor_time or (not check_live and when > expected[0][0]):
-            continue
+        if not check_live and when > expected[0][0]:
+            continue  # The full proposed chain checks these newer events.
         path = canonical(record['path'])
-        ref = sha256(evidence.read(path, private=False))
+        original = evidence.read(path, private=False)
+        ref = sha256(original)
+        if when <= anchor_time and ref not in origins:
+            require((raw.get('status'), when) not in deployments, 'conflicting deployment event')
+            continue
         require(ref in origins and origins[ref] == path.parent, 'unbound deployment receipt')
-        actual.append((when, ref))
-    require(sorted(actual, reverse=True) == expected, 'deployment originals incomplete')
+        require(path.name.endswith('replacement-result.json') and ref not in witnessed,
+                'ambiguous deployment original')
+        # Check root ownership, mode and single-link status on the actual
+        # source as well as its content-addressed copy, including reused parts.
+        require(evidence.read(path) == original, 'deployment original changed')
+        witnessed.add(ref)
+        if when > anchor_time:
+            actual.append((when, ref))
+    require(witnessed == set(origins) and sorted(actual, reverse=True) == expected,
+            'deployment originals incomplete')
     for record in records:
         raw = record['data']
         source = raw.get('source_sha')

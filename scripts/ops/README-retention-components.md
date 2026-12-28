@@ -34,8 +34,11 @@ Keep the journal outside proposal generation. Verify completeness against the
 independent deployment records before bootstrap and serialize journal changes
 with maintenance. Admission also compares the ordered event timestamps, exact
 original receipt hashes and parent directories discovered independently under
-the configured managed roots. The scan includes deploy-status.json and names
-ending in replacement-result.json. Each post-anchor event needs one original
+the configured managed roots. Legacy cleanup without a component pin reads
+only deploy-status.json, even when a derived adapter is installed. Bootstrap
+scans both the current and proposed views for deploy-status.json and names
+ending in replacement-result.json. Component updates and cleanup use the same
+expanded scan and exclude the same container mounts at every recheck. Each post-anchor event needs one original
 and a single-component transition, including the first transition from the
 anchor. No transition may be omitted merely because it lacks acceptance.
 Do not invent approval for an intermediate deployment. Keep cleanup blocked
@@ -64,6 +67,16 @@ object binds receipt digest, full source SHA and tree, full container ID/image,
 verification binds host, component, receipt, verification time, `result=accepted`
 and the original report digest. It must postdate deployment and predate pair
 acceptance. Reusing an unchanged frontend's original receipt is supported.
+
+Each component needs a single root-owned 0600 original named with the
+replacement-result.json suffix in its approved release directory. This also
+applies to a reused frontend carried over from the historical anchor. The
+content-addressed copy must match every byte. Do not strip fields, reserialize
+JSON, reconstruct missing files from stdout or treat a second copy as another
+event. A successful frontend payload includes its journal digest and excludes
+write diagnostics. The publisher adds receipt_written and shared_receipt_written
+to its console result after persisting the file. Those flags cannot attest to
+the contents or replace independent component and pair approval.
 
 The original component replacement receipts remain
 `online_validation=ROOT_PENDING` and `global_pass=false`. Supported scopes are

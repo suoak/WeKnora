@@ -65,7 +65,7 @@ class ComponentTests(unittest.TestCase):
                     receipt.update(scope='APP_ONLY_REPLACEMENT_NO_ONLINE_PASS', phase='completed',
                                    new_image_verified=True, stage_receipt_verified=True, frontend_revision='f'*40)
                 else:
-                    receipt.update(scope='FRONTEND_ONLY_NO_BROWSER_PASS', receipt_written=True, shared_receipt_written=True)
+                    receipt.update(scope='FRONTEND_ONLY_NO_BROWSER_PASS', journal_sha256='e'*64)
                 receipt_ref = self.store(receipt)
                 proof = self.store(dict(host='test', component=part, receipt=receipt_ref, verified_utc=when,
                                         result='accepted', report_sha256=report))
@@ -94,6 +94,9 @@ class ComponentTests(unittest.TestCase):
                            legacy_dirs=[str(self.release)], protection_sha256=evidence.protection_hash(self.config), schema=3074)
         self.timeline = [{p: json.loads((self.documents / (ref + '.json')).read_bytes())
                           ['components'][p]['receipt'] for p in evidence.PARTS} for ref in finals]
+        inherited = self.release / 'base-fe-replacement-result.json'
+        self.write(inherited, (self.documents / (self.timeline[-1]['frontend'] + '.json')).read_bytes())
+        self.originals.append(dict(path=str(inherited), data=json.loads(inherited.read_bytes())))
         self.journal = self.documents / 'deployment-history.json'
         self.write(self.journal, json.dumps(dict(host='test', legacy_current=self.groups[0]['images'],
                                                  receipts=self.timeline)).encode())
@@ -112,6 +115,108 @@ class ComponentTests(unittest.TestCase):
         change(final)
         self.bundle['releases'][0] = self.store(final)
         self.pin()
+
+    def frontend_event(self, *, approved=True, **changes):
+        # Deploy the frontend from the same revision as the last APP.
+        final = json.loads((self.documents / (self.bundle['releases'][0] + '.json')).read_bytes())
+        item = final['components']['frontend']
+        receipt = json.loads((self.documents / (item['receipt'] + '.json')).read_bytes())
+        source, cid, image = '3'*40, 'd'*64, 'sha256:'+'d'*64
+        receipt.update(source_sha=source, frontend=dict(id=cid, image=image),
+                       finished_utc='2020-01-04T01:00:00Z')
+        receipt.update(changes)
+        payload = json.dumps(receipt, ensure_ascii=False, indent=2, sort_keys=True).encode()
+        ref = self.store(payload)
+        path = self.release / 'fe-replacement-result.json'
+        self.write(path, payload)
+        self.originals.insert(0, dict(path=str(path), data=receipt))
+        proof = json.loads((self.documents / (item['verification_sha256'] + '.json')).read_bytes())
+        proof.update(receipt=ref, verified_utc=receipt['finished_utc'],
+                     result='accepted' if approved else 'pending')
+        item.update(source_sha=source, container_id=cid, image=image, receipt=ref,
+                    verification_sha256=self.store(proof))
+        final['accepted_utc'] = '2020-01-04T02:00:00Z'
+        self.images[image] = dict(Id=image, Config={'Labels':{evidence.REVISION:source}})
+        self.live['/WeKnora-frontend'] = dict(Id=cid, Image=image, State={'Running':True})
+        self.bundle['releases'].insert(0, self.store(final))
+        self.timeline.insert(0, dict(self.timeline[0], frontend=ref))
+        self.write(self.journal, json.dumps(dict(host='test', legacy_current=self.groups[0]['images'],
+                                                 receipts=self.timeline)).encode())
+        self.pin()
+        return path
+
+    def test_native_frontend_disk_payload_bootstrap(self):
+        path = self.frontend_event()
+        self.assertTrue(evidence.WRITE_DIAGNOSTICS.isdisjoint(json.loads(path.read_bytes())))
+        self.assertEqual(evidence.sha256(path.read_bytes()), self.timeline[0]['frontend'])
+        self.assertEqual(len(self.admit()[0]), 4)
+        self.bootstrap()
+
+    def test_stdout_without_original_rejected(self):
+        path = self.frontend_event()
+        path.rename(self.release / 'stdout.json')
+        self.originals.pop(0)
+        with self.assertRaisesRegex(ValueError, 'originals incomplete'):
+            self.admit()
+
+    def test_stdout_flags_rejected_even_with_matching_hash(self):
+        self.frontend_event(receipt_written=True, shared_receipt_written=True)
+        with self.assertRaisesRegex(ValueError, 'replacement receipt'):
+            self.admit()
+
+    def test_native_failure_rejected_even_with_approval(self):
+        self.frontend_event(passed=False)
+        with self.assertRaisesRegex(ValueError, 'replacement receipt'):
+            self.admit()
+
+    def test_native_success_needs_independent_approval(self):
+        self.frontend_event(approved=False)
+        with self.assertRaisesRegex(ValueError, 'component verification'):
+            self.admit()
+
+    def test_native_original_byte_drift_rejected(self):
+        path = self.frontend_event()
+        self.write(path, path.read_bytes() + b' ')
+        with self.assertRaisesRegex(ValueError, 'unbound deployment receipt'):
+            self.admit()
+
+    def test_native_conflicting_copy_rejected(self):
+        self.frontend_event()
+        other = dict(self.originals[0]['data'], frontend=dict(id='a'*64, image='sha256:'+'e'*64))
+        path = self.release / 'other-replacement-result.json'
+        self.write(path, json.dumps(other).encode())
+        with self.assertRaisesRegex(ValueError, 'unbound deployment receipt'):
+            self.admit([dict(path=str(path), data=other)])
+
+    def test_reused_frontend_conflicting_copy_rejected(self):
+        other = dict(self.originals[-1]['data'], frontend=dict(id='a'*64, image='sha256:'+'f'*64))
+        path = self.release / 'conflict-replacement-result.json'
+        self.write(path, json.dumps(other).encode())
+        with self.assertRaisesRegex(ValueError, 'conflicting deployment event'):
+            self.admit([dict(path=str(path), data=other)])
+
+    def test_promoted_original_preserves_inode_check(self):
+        path = self.frontend_event()
+        watched = evidence.Evidence()
+        raw = watched.read(path, private=False)
+        watched.read(path)
+        path.rename(self.release / 'held')
+        self.write(path, raw)
+        with self.assertRaisesRegex(ValueError, 'file identity'):
+            watched.unchanged()
+
+    def test_native_duplicate_copy_rejected(self):
+        original = self.frontend_event()
+        path = self.release / 'copy-replacement-result.json'
+        self.write(path, original.read_bytes())
+        with self.assertRaisesRegex(ValueError, 'ambiguous deployment original'):
+            self.admit([dict(path=str(path), data=json.loads(path.read_bytes()))])
+
+    def test_native_bad_json_blocks_bootstrap(self):
+        self.bootstrap('bad_native')
+
+    def test_mounted_native_blocks_bootstrap(self):
+        self.bootstrap('native_mount')
 
     def test_split_reuses_unchanged_frontend_and_keeps_legacy(self):
         selected, dirs, bundle = self.admit()
@@ -459,6 +564,10 @@ class ComponentTests(unittest.TestCase):
         anchor = dict(path=self.groups[0]['metadata'], data=json.loads(paths[0].read_bytes()))
         paths.extend(Path(r['path']) for r in self.originals)
         containers = [dict(c, Name=name, Mounts=[]) for name,c in self.live.items()]
+        if fault == 'bad_native':
+            self.write(paths[3], b'{')
+        if fault == 'native_mount':
+            containers[0]['Mounts'] = [{'Source':str(paths[3])}]
         if fault == 'mounted':
             containers[0]['Mounts'] = [{'Source':str(paths[2].parent)}]
         config_path = self.root / 'config.json'
@@ -473,8 +582,10 @@ class ComponentTests(unittest.TestCase):
             stack.enter_context(patch.object(retention, 'healthy'))
             stack.enter_context(patch.object(retention, 'process_usage', return_value=(set(), [])))
             cleanup = stack.enter_context(patch.object(retention, 'execute'))
-            if fault == 'mounted':
-                with self.assertRaisesRegex(ValueError, 'fewer than two'):
+            if fault in ('mounted', 'native_mount', 'bad_native'):
+                reason = {'mounted':'fewer than two', 'native_mount':'originals incomplete',
+                          'bad_native':'property name'}[fault]
+                with self.assertRaisesRegex(ValueError, reason):
                     evidence.update_config(config_path, evidence.sha256(before), json.dumps(self.config).encode(),
                                            self.root / 'state', retention.validate_update)
                 self.assertEqual(config_path.read_bytes(), before)

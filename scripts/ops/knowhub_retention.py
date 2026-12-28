@@ -192,13 +192,15 @@ def mounted_paths(containers):
                    if m.get('Source')})
 
 
-def receipt_paths(config, mounts):
-    return sorted(p for p in walk_managed(config, mounts, True)
-                  if receipt_name(p.name) and not any(m == p or m in p.parents for m in mounts))
+def receipt_paths(config, mounts, *, mode):
+    component_evidence.require(mode in ('legacy', 'bootstrap', 'component'), 'receipt scan mode')
+    native = mode != 'legacy'
+    return sorted(p for p in walk_managed(config, mounts, True, native)
+                  if receipt_name(p.name, native) and not any(m == p or m in p.parents for m in mounts))
 
 
-def receipt_name(name):
-    return name == 'deploy-status.json' or name.endswith('replacement-result.json')
+def receipt_name(name, native):
+    return name == 'deploy-status.json' or (native and name.endswith('replacement-result.json'))
 
 
 def observe_objects(evidence, paths):
@@ -233,7 +235,7 @@ def docker_images():
     return result
 
 
-def walk_managed(config, mounts, receipts_only=False):
+def walk_managed(config, mounts, receipts_only=False, native=False):
     count = 0
     for base in map(Path, config['scan_roots']):
         if base.resolve() != base or not base.is_dir():
@@ -256,7 +258,7 @@ def walk_managed(config, mounts, receipts_only=False):
                 if count > config['max_scan_directories']:
                     raise ValueError('directory scan limit exceeded')
                 for name in names:
-                    if not receipts_only or receipt_name(name):
+                    if not receipts_only or receipt_name(name, native):
                         yield parent / name
 
 
@@ -481,8 +483,12 @@ def validate_update(old, new, evidence):
                          [(str(p), st.st_dev, st.st_ino, st.st_mode)
                           for p in extras for st in (p.lstat(),)])
 
+    # Bootstrap must see native originals on both sides of the CAS.
+    component_evidence.require('component_release_sha256' in new, 'new component chain required')
+    mode = 'component' if 'component_release_sha256' in old else 'bootstrap'
+
     def select(config, historical):
-        paths = receipt_paths(config, mounts)
+        paths = receipt_paths(config, mounts, mode=mode)
         evidence.observe('receipt inventory', sorted(map(str, paths)))
         records = [{'path': str(p), 'data': component_evidence.parse(evidence.read(p, private=False))} for p in paths]
         observe_paths(config, historical)
@@ -498,7 +504,7 @@ def validate_update(old, new, evidence):
     component_evidence.require(identity(docker_containers()) == initial_identity, 'deployment changed during update')
     process_usage()
     evidence.observe('image inventory', docker_images())
-    evidence.observe('receipt inventory', list(map(str, receipt_paths(new, mounts))))
+    evidence.observe('receipt inventory', list(map(str, receipt_paths(new, mounts, mode=mode))))
     observe_paths(old, True)
     observe_paths(new, False)
     evidence.unchanged()
@@ -519,7 +525,8 @@ def execute(config_path, state_dir, apply=False):
         initial_identity = identity(before)
         open_inodes, arguments = process_usage()
         files = list(walk_managed(config, mounts))
-        scanned = receipt_paths(config, mounts)
+        mode = 'component' if 'component_release_sha256' in config else 'legacy'
+        scanned = receipt_paths(config, mounts, mode=mode)
         records = [{'path': str(p), 'data': component_evidence.parse(evidence.read(p, private=False))} for p in scanned]
         selected, all_groups, accepted_dirs, acceptance_report, bundle = release_selection(
             config, by_name, images, current, records, evidence)
@@ -582,7 +589,7 @@ def execute(config_path, state_dir, apply=False):
             actual = docker_containers()
             if identity(actual) != initial_identity:
                 raise ValueError('deployment/container state changed; stop cleanup')
-            component_evidence.require(receipt_paths(config, mounts) == scanned, 'scanned receipt inventory changed')
+            component_evidence.require(receipt_paths(config, mounts, mode=mode) == scanned, 'scanned receipt inventory changed')
             if bundle:
                 fresh = release_selection(config, {c['Name']: c for c in actual}, docker_images(), current, records, evidence)
                 component_evidence.require(fresh[0] == selected and fresh[2] == accepted_dirs, 'release selection changed')

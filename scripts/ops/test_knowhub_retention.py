@@ -172,7 +172,7 @@ class RetentionTests(unittest.TestCase):
         for ident in ['reader', 'mcp']:
             images[ident] = {'Config': {'Labels': {}}, 'Created': '2020-01-01T00:00:00Z', 'RepoTags': []}
         containers = [{'Id': c, 'Name': '/WeKnora-' + c, 'Image': i, 'Config': {'Labels': {}}, 'State': {'Running': True}, 'Mounts': []} for c, i in {**pairs[-1], 'docreader': 'reader', 'mcp': 'mcp'}.items()]
-        files = []
+        files = self.files = []
         for n, record in enumerate(records):
             folder = root / ('release-' + str(n))
             folder.mkdir()
@@ -230,6 +230,35 @@ class RetentionTests(unittest.TestCase):
         self.assertEqual(len(report['archives_deleted']), int(os.name == 'posix'))
         self.assertTrue(report['passed'])
         self.assertTrue(calls)
+
+    def test_bad_native_ignored_only_by_legacy_cleanup(self):
+        root, config, _, _, _, calls, _ = self.execution_fixture()
+        bad = root / 'bad-replacement-result.json'
+        bad.write_bytes(b'{')
+        self.files.append(bad)
+        report = retention.execute(config, root / 'state')
+        self.assertTrue(report['passed'])
+        policy = json.loads(config.read_bytes())
+        policy['component_release_sha256'] = 'a'*64
+        config.write_bytes(json.dumps(policy).encode())
+        with self.assertRaises(json.JSONDecodeError):
+            retention.execute(config, root / 'state')
+        self.assertEqual(calls, [])
+
+    def test_native_receipt_scan_modes_and_mounts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            folder = root / 'knowhub-release'
+            folder.mkdir()
+            normal, native = folder / 'deploy-status.json', folder / 'fe-replacement-result.json'
+            normal.write_bytes(b'{}')
+            native.write_bytes(b'{')
+            config = dict(scan_roots=[str(root)], managed_directory_hints=['release'],
+                          max_depth=2, max_scan_directories=20)
+            self.assertEqual(retention.receipt_paths(config, [], mode='legacy'), [normal])
+            for mode in ('bootstrap', 'component'):
+                self.assertEqual(retention.receipt_paths(config, [], mode=mode), [normal, native])
+                self.assertEqual(retention.receipt_paths(config, [folder], mode=mode), [])
 
     def test_mount_changed_after_planning(self):
         root, config, old, _, _, calls, containers = self.execution_fixture()
