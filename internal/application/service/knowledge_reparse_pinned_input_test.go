@@ -25,6 +25,10 @@ type pinnedInputReader struct {
 	content []byte
 }
 
+// An unregistered engine routes only to the injected reader in both ordinary
+// and anydoc builds. Selecting anydoc would instantiate a real local parser.
+const pinnedSyntheticEngine = "synthetic-pinned-reader"
+
 func (r *pinnedInputReader) Read(_ context.Context, req *types.ReadRequest) (*types.ReadResult, error) {
 	r.calls++
 	r.content = append([]byte(nil), req.FileContent...)
@@ -75,8 +79,9 @@ func TestReparseVerifiedInputSurvivesPathReplacement(t *testing.T) {
 			files := &pinnedInputFiles{path: path}
 			s.documentReader = reader
 			s.fileSvc = files
+			require.Same(t, reader, s.resolveDocReader(context.Background(), pinnedSyntheticEngine, "txt", false, nil))
 			payload := types.DocumentProcessPayload{TenantID: 1, KnowledgeID: k.ID, KnowledgeBaseID: k.KnowledgeBaseID, FilePath: k.FilePath, FileName: k.FileName, FileType: "txt", ReparseCleanupID: "pin-run", Attempt: 1}
-			eff := types.EffectiveProcessConfig{ChunkingConfig: types.ChunkingConfig{ParserEngineRules: []types.ParserEngineRule{{FileTypes: []string{"txt"}, Engine: "anydoc"}}}}
+			eff := types.EffectiveProcessConfig{ChunkingConfig: types.ChunkingConfig{ParserEngineRules: []types.ParserEngineRule{{FileTypes: []string{"txt"}, Engine: pinnedSyntheticEngine}}}}
 			var convertErr error
 			verified := false
 			err = s.withReparseOriginal(context.Background(), k, func(proof string) error {
@@ -124,8 +129,9 @@ func TestReparseInputCannotFallBackWithoutSnapshot(t *testing.T) {
 	files := &pinnedInputFiles{path: path}
 	s.documentReader = reader
 	s.fileSvc = files
+	require.Same(t, reader, s.resolveDocReader(context.Background(), pinnedSyntheticEngine, "txt", false, nil))
 	payload := types.DocumentProcessPayload{TenantID: 1, KnowledgeID: k.ID, KnowledgeBaseID: k.KnowledgeBaseID, FilePath: k.FilePath, FileName: k.FileName, FileType: "txt", ReparseCleanupID: "pin-run"}
-	eff := types.EffectiveProcessConfig{ChunkingConfig: types.ChunkingConfig{ParserEngineRules: []types.ParserEngineRule{{FileTypes: []string{"txt"}, Engine: "anydoc"}}}}
+	eff := types.EffectiveProcessConfig{ChunkingConfig: types.ChunkingConfig{ParserEngineRules: []types.ParserEngineRule{{FileTypes: []string{"txt"}, Engine: pinnedSyntheticEngine}}}}
 	_, err := s.convert(context.Background(), payload, kb, k, eff, false)
 	t.Logf("parser_calls=%d legacy_gets=%d error=%v", reader.calls, files.gets, err)
 	require.ErrorIs(t, err, types.ErrReparseCleanupReview)
@@ -197,8 +203,19 @@ func TestReparseReadyRechecksActualSource(t *testing.T) {
 
 type replacementSaveWindowRepo struct {
 	interfaces.KnowledgeRepository
-	blocked bool
-	checks  int
+	blocked       bool
+	checks        int
+	protocol      pinnedReparseProtocolReader
+	protocolCalls int
+}
+
+type pinnedReparseProtocolReader interface {
+	LoadPersonalReparseMetadata(context.Context, string) (*repository.PersonalReparseMetadata, error)
+}
+
+func (r *replacementSaveWindowRepo) LoadPersonalReparseMetadata(ctx context.Context, id string) (*repository.PersonalReparseMetadata, error) {
+	r.protocolCalls++
+	return r.protocol.LoadPersonalReparseMetadata(ctx, id)
 }
 
 func (r *replacementSaveWindowRepo) CheckReparseReplacement(context.Context, *types.Knowledge) error {
@@ -224,12 +241,24 @@ func (f *replacementSaveWindowFiles) SaveFile(ctx context.Context, file *multipa
 
 func TestReplaceRechecksAfterSourceSave(t *testing.T) {
 	h := newReplaceFileHarness(t)
-	guard := &replacementSaveWindowRepo{KnowledgeRepository: h.repo}
+	fixture := documentaccess.New(t)
+	require.NoError(t, fixture.DB.Create(&types.Tenant{ID: h.original.TenantID, Name: "synthetic-replace"}).Error)
+	require.NoError(t, fixture.DB.Create(&types.KnowledgeBase{ID: h.original.KnowledgeBaseID, TenantID: h.original.TenantID, Name: "synthetic-replace"}).Error)
+	persisted := h.original
+	require.NoError(t, fixture.DB.Create(&persisted).Error)
+	protocol, ok := repository.NewKnowledgeRepository(fixture.DB).(pinnedReparseProtocolReader)
+	require.True(t, ok)
+	metadata, err := protocol.LoadPersonalReparseMetadata(h.ctx, h.original.ID)
+	require.NoError(t, err, "fixture must provide the real protocol tables and projection")
+	require.NotNil(t, metadata)
+	require.Empty(t, metadata.ID, "ordinary source must not be admitted by a forged protocol projection")
+	guard := &replacementSaveWindowRepo{KnowledgeRepository: h.repo, protocol: protocol}
 	h.svc.repo = guard
 	h.svc.fileSvc = &replacementSaveWindowFiles{replaceFileStore: h.store, after: func() { guard.blocked = true }}
-	_, err := h.replace(t, "new replacement", "next.md", nil)
-	t.Logf("checks=%d saves=%d events=%v error=%v", guard.checks, h.store.saved, h.events, err)
+	_, err = h.replace(t, "new replacement", "next.md", nil)
+	t.Logf("protocol_calls=%d checks=%d saves=%d events=%v error=%v", guard.protocolCalls, guard.checks, h.store.saved, h.events, err)
 	require.ErrorIs(t, err, types.ErrReparseCleanupReview)
+	require.Equal(t, 1, guard.protocolCalls)
 	require.Equal(t, 2, guard.checks)
 	require.Equal(t, 1, h.store.saved)
 	require.Equal(t, h.original, h.repo.row)
