@@ -145,6 +145,239 @@ class ComponentTests(unittest.TestCase):
         self.pin()
         return path
 
+    def protection_inventory(self, parts, extra_paths=(), extra_images=(), *, complete=True,
+                             report=None, review_changes=None, attachment=b'Synthetic archive and image inventory'):
+        scope = dict(host='test', components=parts, extra_protected_paths=list(extra_paths),
+                     extra_protected_images=list(extra_images))
+        if report is None:
+            proof = self.store(attachment, '.report')
+            report = dict(format='component-retention-review-v1', scope=scope, reviewer='fixture reviewer',
+                          reviewed_utc='2020-01-06T01:00:00Z', evidence_sha256=[proof])
+            report.update(review_changes or {})
+            report = json.dumps(report).encode()
+        return self.store(dict(format='component-retention-inventory-v1', inventory_complete=complete,
+                               report_sha256=self.store(report, '.report'), **scope))
+
+    def historical_hold(self, index=2, *, with_inventory=True, extra_paths=None,
+                        extra_images=None, inventory_matches=True, **review):
+        self.bundle['format'] = 'component-chain-v3'
+        final = json.loads((self.documents / (self.bundle['releases'][index] + '.json')).read_bytes())
+        parts = final['components']
+        for item in parts.values():
+            del item['verified']
+            del item['verification_sha256']
+        held = dict(format='component-protection-v1', host='test', components=parts)
+        if with_inventory:
+            held['retention_inventory_sha256'] = self.protection_inventory(
+                parts, extra_paths or (), extra_images or (), complete=inventory_matches, **review)
+        else:
+            held['retention_inventory_sha256'] = '0'*64
+        self.bundle['releases'][index] = self.store(held)
+        self.pin()
+        return held
+
+    def test_history_only_is_protected_but_not_a_rollback(self):
+        self.frontend_event()
+        extra = self.root / 'outside.dump'
+        self.write(extra, b'PGDMP outside release directory')
+        self.config['extra_protected_paths'] = [str(extra)]
+        self.config['extra_protected_images'] = [self.groups[1]['images']['app']]
+        self.bundle['protection_sha256'] = evidence.protection_hash(self.config)
+        hold = self.historical_hold(extra_paths=[str(extra)], extra_images=self.config['extra_protected_images'])
+        hold_image = hold['components']['app']['image']
+        self.bootstrap(preview_holds=(hold_image, extra))
+
+    def test_history_only_reports_reject_empty_and_unsubstantiated_evidence(self):
+        self.frontend_event()
+        for options, reason in (
+            ({'report': b''}, 'empty or invalid evidence report'),
+            ({'report': ' \t\r\n\u00a0'.encode()}, 'empty or invalid evidence report'),
+            ({'report': b'{}'}, 'empty or invalid evidence report'),
+            ({'review_changes': {'evidence_sha256': []}}, 'missing historical protection evidence'),
+            ({'review_changes': {'scope': {}}}, 'invalid historical protection review'),
+            ({'attachment': b'  \t\n'}, 'empty or invalid evidence report'),
+            ({'attachment': b'---'}, 'empty or invalid evidence report'),
+        ):
+            with self.subTest(options=options):
+                ref = self.bundle['releases'][2]
+                self.historical_hold(**options)
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.admit()
+                self.bundle['releases'][2] = ref
+        self.historical_hold()
+        self.assertEqual(len(self.admit()[0]), 4)
+
+    def test_history_only_pair_conflicts_with_legacy_receipt_before_any_plan(self):
+        self.frontend_event()
+        final = json.loads((self.documents / (self.bundle['releases'][0] + '.json')).read_bytes())
+        app = final['components']['app']
+        raw = json.loads((self.documents / (app['receipt'] + '.json')).read_bytes())
+        image, source, cid = 'sha256:' + '4'*64, '4'*40, '4'*64
+        when = '2020-01-05T01:00:00Z'
+        raw.update(source_sha=source, app=dict(id=cid, image=image), finished_utc=when,
+                   frontend_revision=final['components']['frontend']['source_sha'])
+        ref = self.store(raw)
+        path = self.release / 'next-app-replacement-result.json'
+        self.write(path, (self.documents / (ref + '.json')).read_bytes())
+        self.originals.insert(0, dict(path=str(path), data=raw))
+        prior = json.loads((self.documents / (app['verification_sha256'] + '.json')).read_bytes())
+        prior.update(receipt=ref, verified_utc=when)
+        app.update(source_sha=source, image=image, container_id=cid, receipt=ref,
+                   verification_sha256=self.store(prior))
+        final['accepted_utc'] = when
+        self.images[image] = dict(Id=image, Config={'Labels':{evidence.REVISION:source}})
+        self.live['/WeKnora-app'] = dict(Id=cid, Image=image, State={'Running':True})
+        self.bundle['releases'].insert(0, self.store(final))
+        self.timeline.insert(0, dict(self.timeline[0], app=ref))
+        self.write(self.journal, json.dumps(dict(host='test', legacy_current=self.bundle['legacy_current'],
+                                                 receipts=self.timeline)).encode())
+        hold = self.historical_hold(1)
+        collision = dict(source_sha='3'*40, finished=1578128400,
+                         images={part:item['image'] for part, item in hold['components'].items()})
+        self.bootstrap(collision=collision)
+
+    def test_legacy_pair_guard_applies_to_normalized_proof(self):
+        source = self.groups[1]['source_sha']
+        pair = self.groups[1]['images']
+        raw = dict(source_sha=source, passed=True, production_changed=True,
+                   started_utc='2020-01-01T00:00:00Z', finished_utc='2020-01-01T01:00:00Z',
+                   runtime={'image':pair['app']}, frontend_runtime={'image':pair['frontend'], 'source_revision':source},
+                   pair=dict(source_sha=source, app_source_revision=source, frontend_source_revision=source,
+                             frontend_static_verified=True, app_image=pair['app'], frontend_image=pair['frontend']),
+                   provenance=dict(candidate_sha=source, app_image=pair['app'], frontend_image=pair['frontend']))
+        rows = [dict(data=raw, path='normalized')]
+        with self.assertRaisesRegex(ValueError, 'protection-only pair conflicts with legacy rollback evidence'):
+            retention.choose_groups(rows, self.images, pair, 0,
+                                    protection_only_pairs={(pair['app'], pair['frontend'])})
+
+    def test_empty_component_acceptance_report_rejected(self):
+        def replace_report(final):
+            item = final['components']['app']
+            proof = json.loads((self.documents / (item['verification_sha256'] + '.json')).read_bytes())
+            proof['report_sha256'] = self.store(b' \t\r\n', '.report')
+            item['verification_sha256'] = self.store(proof)
+        self.change_component(replace_report)
+        with self.assertRaisesRegex(ValueError, 'empty or invalid evidence report'):
+            self.admit()
+
+    def bootstrap_report(self, raw, refusal=None, *, attachment=False):
+        self.frontend_event()
+        if attachment:
+            self.historical_hold(attachment=raw)
+        else:
+            def replace_report(final):
+                item = final['components']['app']
+                proof = json.loads((self.documents / (item['verification_sha256'] + '.json')).read_bytes())
+                proof['report_sha256'] = self.store(raw, '.report')
+                item['verification_sha256'] = self.store(proof)
+            self.change_component(replace_report)
+        self.bootstrap(report_refusal=refusal)
+
+    def test_report_text_refusal_keeps_configuration_and_stops_before_plan(self):
+        for raw, reason in (
+            (bytes.fromhex('c2a0e38080'), 'empty or invalid evidence report'),
+            (bytes.fromhex('efbbbf200a'), 'empty or invalid evidence report'),
+            ('\u200b\u2060'.encode(), 'empty or invalid evidence report'),
+            ('真实文本\u200b'.encode(), 'empty or invalid evidence report'),
+            (b'invalid-\xff-utf8', 'invalid evidence report text'),
+        ):
+            for attachment in (False, True):
+                with self.subTest(raw=raw, attachment=attachment):
+                    case = ComponentTests()
+                    try:
+                        case.setUp()
+                        case.bootstrap_report(raw, reason, attachment=attachment)
+                    finally:
+                        case.doCleanups()
+
+    def test_chinese_business_report_and_inventory_attachment_with_optional_bom(self):
+        text = '独立中文证明，保留原字节。\n'.encode()
+        for raw in (text, bytes.fromhex('efbbbf') + text):
+            for attachment in (False, True):
+                with self.subTest(raw=raw, attachment=attachment):
+                    case = ComponentTests()
+                    try:
+                        case.setUp()
+                        case.bootstrap_report(raw, attachment=attachment)
+                        source = case.documents / (evidence.sha256(raw) + '.report')
+                        self.assertEqual(source.read_bytes(), raw)
+                    finally:
+                        case.doCleanups()
+
+    def test_history_only_requires_two_accepted_rollbacks(self):
+        self.historical_hold(1)
+        with self.assertRaisesRegex(ValueError, 'accepted component rollback depth'):
+            self.admit()
+
+    def test_history_only_cannot_be_current(self):
+        self.frontend_event()
+        self.historical_hold(0)
+        with self.assertRaisesRegex(ValueError, 'historical protection only'):
+            self.admit()
+
+    def test_history_only_requires_inventory_and_explicit_assets(self):
+        self.frontend_event()
+        self.historical_hold(with_inventory=False)
+        with self.assertRaises(FileNotFoundError):
+            self.admit()
+        with self.subTest('incomplete inventory'):
+            ref = self.bundle['releases'][2]
+            held = json.loads((self.documents / (ref + '.json')).read_bytes())
+            held['retention_inventory_sha256'] = self.protection_inventory(held['components'], complete=False)
+            self.bundle['releases'][2] = self.store(held)
+            self.pin()
+            with self.assertRaisesRegex(ValueError, 'historical protection inventory'):
+                self.admit()
+            held['retention_inventory_sha256'] = self.protection_inventory(
+                held['components'], extra_images=['sha256:'+'a'*64])
+            self.bundle['releases'][2] = self.store(held)
+            self.pin()
+        with self.assertRaisesRegex(ValueError, 'historical protection not in config'):
+            self.admit()
+
+    def test_history_only_cannot_omit_original_or_its_image(self):
+        self.frontend_event()
+        hold = self.historical_hold()
+        image = hold['components']['app']['image']
+        saved = self.images.pop(image)
+        with self.assertRaisesRegex(ValueError, 'image revision or conflict'):
+            self.admit()
+        self.images[image] = saved
+        del self.originals[2]
+        with self.assertRaisesRegex(ValueError, 'originals incomplete'):
+            self.admit()
+
+    def test_history_only_missing_or_rewritten_event_rejected(self):
+        self.frontend_event()
+        self.historical_hold()
+        del self.bundle['releases'][2]
+        self.pin()
+        with self.assertRaisesRegex(ValueError, 'deployment history incomplete'):
+            self.admit()
+
+    def test_v2_rejects_history_only(self):
+        self.frontend_event()
+        self.historical_hold()
+        self.bundle['format'] = 'component-chain-v2'
+        self.pin()
+        with self.assertRaisesRegex(ValueError, 'historical protection only'):
+            self.admit()
+
+    def test_v3_transition_cannot_remove_protection_or_downgrade(self):
+        self.frontend_event()
+        self.historical_hold()
+        old = self.bundle
+        with self.assertRaisesRegex(ValueError, 'history must only prepend'):
+            evidence.check_transition(self.config, self.config, old,
+                                      dict(old, releases=old['releases'][:2] + old['releases'][3:]))
+        with self.assertRaisesRegex(ValueError, 'format downgrade'):
+            evidence.check_transition(self.config, self.config, old, dict(old, format='component-chain-v2'))
+
+    def test_history_only_inventory_byte_drift_fails_cas(self):
+        self.frontend_event()
+        hold = self.historical_hold()
+        self.bootstrap(fault='hold_inventory', bad_inventory=hold['retention_inventory_sha256'])
+
     def test_native_frontend_disk_payload_bootstrap(self):
         path = self.frontend_event()
         self.assertTrue(evidence.WRITE_DIAGNOSTICS.isdisjoint(json.loads(path.read_bytes())))
@@ -542,17 +775,23 @@ class ComponentTests(unittest.TestCase):
     def test_full_synthetic_bootstrap_cas_keeps_original_legacy_selection(self):
         self.bootstrap()
 
-    def bootstrap(self, fault=None):
+    def bootstrap(self, fault=None, *, preview_holds=None, bad_inventory=None, collision=None,
+                  report_refusal=None):
         extra = self.root / 'protected'
         extra.mkdir()
-        self.config['extra_protected_paths'] = [str(extra)]
+        self.config['extra_protected_paths'].append(str(extra))
         self.bundle['protection_sha256'] = evidence.protection_hash(self.config)
         old_pin = dict(path='synthetic-only', sha256='a'*64)
         self.config['derived_pair_bundle'] = old_pin
         self.bundle['legacy_pin'] = old_pin['sha256']
         self.pin()
+        if preview_holds:
+            self.config.update(staging_grace_hours=48, max_delete_files=10,
+                               max_delete_archive_bytes=2**20, max_delete_images=10)
         old = {k:v for k,v in self.config.items() if k != 'component_release_sha256'}
         paths = []
+        if collision:
+            self.groups.append(collision)
         for group in self.groups:
             path = self.release / group['source_sha'] / 'deploy-status.json'
             path.parent.mkdir()
@@ -570,6 +809,16 @@ class ComponentTests(unittest.TestCase):
             containers[0]['Mounts'] = [{'Source':str(paths[3])}]
         if fault == 'mounted':
             containers[0]['Mounts'] = [{'Source':str(paths[2].parent)}]
+        execute = retention.execute
+        if preview_holds:
+            for name, group in zip(('docreader','mcp'), self.groups[1:]):
+                ident = group['images']['frontend']
+                containers.append(dict(Id=name, Name='/WeKnora-'+name, Image=ident,
+                                       State={'Running': True}, Config={}, Mounts=[]))
+            for container in containers:
+                container.setdefault('Config', {})
+            for image in self.images.values():
+                image.update(RepoTags=[], Created='2020-01-01T00:00:00Z')
         config_path = self.root / 'config.json'
         before = json.dumps(old).encode()
         self.write(config_path, before)
@@ -582,6 +831,22 @@ class ComponentTests(unittest.TestCase):
             stack.enter_context(patch.object(retention, 'healthy'))
             stack.enter_context(patch.object(retention, 'process_usage', return_value=(set(), [])))
             cleanup = stack.enter_context(patch.object(retention, 'execute'))
+            if collision or report_refusal:
+                rejected = report_refusal or 'protection-only pair conflicts with legacy rollback evidence'
+                with self.assertRaisesRegex(ValueError, rejected):
+                    evidence.update_config(config_path, evidence.sha256(before), json.dumps(self.config).encode(),
+                                           self.root / 'state', retention.validate_update)
+                self.assertEqual(config_path.read_bytes(), before)
+                proposal = json.dumps(self.config).encode()
+                self.write(config_path, proposal)
+                with patch.object(retention, 'archive_candidate') as plan, (
+                        patch.object(retention, 'run')) as docker:
+                    with self.assertRaisesRegex(ValueError, rejected):
+                        execute(config_path, self.root / 'state')
+                    plan.assert_not_called()
+                    docker.assert_not_called()
+                self.assertEqual(config_path.read_bytes(), proposal)
+                return
             if fault in ('mounted', 'native_mount', 'bad_native'):
                 reason = {'mounted':'fewer than two', 'native_mount':'originals incomplete',
                           'bad_native':'property name'}[fault]
@@ -600,11 +865,13 @@ class ComponentTests(unittest.TestCase):
                         paths.append(added)
                     elif fault == 'image':
                         self.images['new'] = {'Id':'new'}
+                    elif fault == 'hold_inventory':
+                        self.write(self.documents / (bad_inventory + '.json'), b'{}')
                     else:
                         extra.rename(self.root / 'moved')
                 with patch.object(os, 'fsync', side_effect=inject), self.assertRaisesRegex(
                         ValueError, {'receipt':'receipt inventory', 'image':'image inventory',
-                                     'path':'target missing'}[fault]):
+                                     'path':'target missing', 'hold_inventory':'original changed during admission'}[fault]):
                     evidence.update_config(config_path, evidence.sha256(before), json.dumps(self.config).encode(),
                                            self.root / 'state', retention.validate_update)
                 self.assertEqual(config_path.read_bytes(), before)
@@ -614,6 +881,44 @@ class ComponentTests(unittest.TestCase):
                                               self.root / 'state', retention.validate_update)
             self.assertEqual(updated, evidence.sha256(config_path.read_bytes()))
             cleanup.assert_not_called()
+
+            if preview_holds:
+                held_image, external_archive = preview_holds
+                in_release = self.release / 'held.dump'
+                unrelated = self.root / 'unrelated.dump'
+                for archive in (in_release, unrelated):
+                    self.write(archive, b'PGDMP example')
+                paths.extend((in_release, external_archive, unrelated))
+                def run(*args):
+                    if args[:3] == ('docker','image','inspect'):
+                        return json.dumps([self.images[args[3]]]).encode()
+                    self.assertEqual(args, ('docker','volume','ls','-q'))
+                    return b'example'
+                future = retention.time.time() + 40 * retention.DAY
+                with patch.object(retention, 'run', run), patch.object(retention, 'storage', return_value=[]), (
+                        patch.object(retention.time, 'time', return_value=future)), (
+                        patch.object(retention, 'unlink_archive')) as unlink, (
+                        patch.object(retention, 'retire_image')) as retire:
+                    report = execute(config_path, self.root / 'state')
+                self.assertEqual(len(report['historical_protection_groups']), 1)
+                held_pair = report['historical_protection_groups'][0]['images']
+                self.assertFalse(any(g['images'] == held_pair for g in report['selected_groups']))
+                self.assertTrue(any(g['images']['frontend'] == held_pair['frontend']
+                                    and g['images']['app'] != held_pair['app']
+                                    and 'source_sha' in g for g in report['selected_groups']))
+                output = io.StringIO()
+                with patch.object(retention, 'execute', return_value=report), (
+                        patch.object(sys, 'argv', ['retention'])), patch.object(sys, 'stdout', output), (
+                        patch.object(retention.os, 'umask')):
+                    retention.main()
+                sources = json.loads(output.getvalue())['rollback_sources']
+                self.assertNotIn(report['historical_protection_groups'][0]['component_sources'], sources)
+                self.assertIn(self.groups[1]['source_sha'], sources)
+                self.assertIn(held_image, report['protected_images'])
+                self.assertNotIn(held_image, {entry['id'] for entry in report['image_plan']})
+                self.assertEqual([entry['path'] for entry in report['archive_plan']], [str(unrelated)])
+                unlink.assert_not_called()
+                retire.assert_not_called()
 
     def test_legacy_adapter_cannot_be_silently_dropped(self):
         with self.assertRaisesRegex(ValueError, 'adapter required'):

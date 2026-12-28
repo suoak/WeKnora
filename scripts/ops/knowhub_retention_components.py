@@ -201,13 +201,49 @@ def _release_dir(value, config):
     return path
 
 
+def _report_text(raw):
+    try:
+        value = raw.decode('utf-8-sig')
+    except UnicodeDecodeError as exc:
+        raise ValueError('component admission: invalid evidence report text') from exc
+    require(any(c.isalnum() for c in value)
+            and all(c.isprintable() or c in '\t\r\n' for c in value), 'empty or invalid evidence report')
+    return value
+
+
+def _history_protection(item, config, evidence, directory, deployed):
+    # The pinned record authorizes preservation only. Its release inventory is
+    # reviewed separately from any business acceptance, including off-directory assets.
+    inventory = evidence.document(directory, item['retention_inventory_sha256'])
+    require(set(inventory) == {'format', 'host', 'components', 'inventory_complete',
+                               'extra_protected_paths', 'extra_protected_images', 'report_sha256'}
+            and inventory['format'] == 'component-retention-inventory-v1'
+            and inventory['host'] == item['host'] and inventory['components'] == item['components']
+            and inventory['inventory_complete'] is True, 'historical protection inventory')
+    configured = protections(config)
+    for key, values in protections(inventory).items():
+        require(set(values).issubset(configured[key]), 'historical protection not in config')
+    report = parse(_report_text(evidence.document(directory, inventory['report_sha256'], '.report')))
+    scope = {key: inventory[key] for key in ('host', 'components', 'extra_protected_paths', 'extra_protected_images')}
+    require(set(report) == {'format', 'scope', 'reviewer', 'reviewed_utc', 'evidence_sha256'}
+            and report['format'] == 'component-retention-review-v1'
+            and report['scope'] == scope and isinstance(report['reviewer'], str)
+            and any(c.isalnum() for c in report['reviewer'])
+            and timestamp(report['reviewed_utc']) >= deployed, 'invalid historical protection review')
+    attachments = report['evidence_sha256']
+    require(type(attachments) is list and attachments and all(isinstance(ref, str) for ref in attachments)
+            and len(set(attachments)) == len(attachments), 'missing historical protection evidence')
+    for ref in attachments:
+        _report_text(evidence.document(directory, ref, '.report'))
+
+
 def component_chain(config, live, images, records, evidence, *, check_live=True):
     directory = config.get('component_release_directory', '/etc/knowhub/component-releases')
     bundle = evidence.document(directory, config['component_release_sha256'])
     host = socket.gethostname()
     require(set(bundle) == {'format', 'host', 'releases', 'legacy_pin', 'legacy_current',
                             'legacy_groups', 'legacy_dirs', 'protection_sha256', 'schema'}, 'bundle fields')
-    require(bundle['format'] == 'component-chain-v2' and bundle['host'] == host
+    require(bundle['format'] in ('component-chain-v2', 'component-chain-v3') and bundle['host'] == host
             and bundle['schema'] == 3074, 'bundle identity/schema')
     require(bundle['legacy_pin'] == config.get('derived_pair_bundle', {}).get('sha256'), 'legacy pin')
     require(bundle['protection_sha256'] == protection_hash(config), 'protection drift')
@@ -223,20 +259,34 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
     selected, dirs, seen, revisions, previous, observations, source_trees = [], [], set(), {}, {}, [], {}
     timeline, origins, deployments = [], {}, {}
     newer = time.time()
+    accepted_count = 0
     for ref in bundle['releases']:
         final = evidence.document(directory, ref)
-        require(set(final) == {'format', 'host', 'accepted_utc', 'components', 'pair_verified'}
-                and final['format'] == 'component-acceptance-v1' and final['host'] == host
-                and final['pair_verified'] is True and set(final['components']) == set(PARTS), 'final acceptance')
-        finished = timestamp(final['accepted_utc'])
-        require(finished < newer, 'release order')
-        newer = finished
+        identity_fields = {'format', 'host', 'components'}
+        protected_only = final.get('format') == 'component-protection-v1'
+        require(final.get('host') == host and isinstance(final.get('components'), dict)
+                and set(final['components']) == set(PARTS), 'release identity')
+        if protected_only:
+            require(bundle['format'] == 'component-chain-v3' and selected
+                    and set(final) == identity_fields | {'retention_inventory_sha256'},
+                    'historical protection only')
+        else:
+            require(set(final) == identity_fields | {'accepted_utc', 'pair_verified'}
+                    and final['format'] == 'component-acceptance-v1' and final['pair_verified'] is True,
+                    'final acceptance')
+            finished = timestamp(final['accepted_utc'])
+            if bundle['format'] == 'component-chain-v2':
+                require(finished < newer, 'release order')
+                newer = finished
+            accepted_count += 1
         pair, sources, observed = {}, {}, {}
         for part in PARTS:
             item = final['components'][part]
-            require(set(item) == {'receipt', 'source_sha', 'source_tree', 'container_id', 'image',
-                                  'verified', 'release_dir', 'verification_sha256'}
-                    and item['verified'] is True, 'component acceptance')
+            fields = {'receipt', 'source_sha', 'source_tree', 'container_id', 'image', 'release_dir'}
+            if not protected_only:
+                fields.update(('verified', 'verification_sha256'))
+            require(isinstance(item, dict) and set(item) == fields
+                    and (protected_only or item['verified'] is True), 'component acceptance')
             source, tree, cid, image = (item[k] for k in ('source_sha', 'source_tree', 'container_id', 'image'))
             require(all(isinstance(x, str) for x in (source, tree, cid, image))
                     and re.fullmatch('[a-f0-9]{40}', source) and re.fullmatch('[a-f0-9]{40}', tree)
@@ -267,12 +317,13 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
                 require(receipt.get('scope') == 'FRONTEND_ONLY_NO_BROWSER_PASS', 'frontend replacement')
                 digest(receipt.get('journal_sha256'))
             observed[part] = deployed
-            proof = evidence.document(directory, item['verification_sha256'])
-            require(set(proof) == {'host', 'component', 'receipt', 'verified_utc', 'result', 'report_sha256'}
-                    and proof['host'] == host and proof['component'] == part and proof['receipt'] == item['receipt']
-                    and proof['result'] == 'accepted' and deployed <= timestamp(proof['verified_utc']) <= finished,
-                    'component verification')
-            evidence.document(directory, proof['report_sha256'], '.report')
+            if not protected_only:
+                proof = evidence.document(directory, item['verification_sha256'])
+                require(set(proof) == {'host', 'component', 'receipt', 'verified_utc', 'result', 'report_sha256'}
+                        and proof['host'] == host and proof['component'] == part and proof['receipt'] == item['receipt']
+                        and proof['result'] == 'accepted' and deployed <= timestamp(proof['verified_utc']) <= finished,
+                        'component verification')
+                _report_text(evidence.document(directory, proof['report_sha256'], '.report'))
             directory_path = _release_dir(item['release_dir'], config)
             require(origins.setdefault(item['receipt'], directory_path) == directory_path,
                     'receipt release directory changed')
@@ -292,8 +343,15 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
         seen.add(key)
         timeline.append({p: final['components'][p]['receipt'] for p in PARTS})
         observations.append(observed)
-        selected.append(dict(component_sources=sources, images=pair, finished=finished,
-                             metadata=str(Path(directory) / (ref + '.json'))))
+        if protected_only:
+            _history_protection(final, config, evidence, directory, max(observed[p] for p in PARTS))
+        group = dict(component_sources=sources, images=pair,
+                     finished=max(observed[p] for p in PARTS) if protected_only else finished,
+                     metadata=str(Path(directory) / (ref + '.json')))
+        if protected_only:
+            group['protection_only'] = True
+        selected.append(group)
+    require(accepted_count >= config['rollback_groups'] + 1, 'accepted component rollback depth')
     for n, observation in enumerate(observations):
         expected = selected[n]['component_sources']['frontend']
         if observation['frontend'] > observation['app']:
@@ -403,6 +461,8 @@ def check_transition(old, new, old_bundle=None, new_bundle=None):
     if old_bundle is not None:
         require(new_bundle['legacy_pin'] == old_bundle['legacy_pin']
                 and new_bundle['legacy_current'] == old_bundle['legacy_current'], 'legacy anchor changed')
+        if old_bundle.get('format') == 'component-chain-v3':
+            require(new_bundle.get('format') == 'component-chain-v3', 'component chain format downgrade')
         previous = old_bundle['releases']
         require(new_bundle['releases'][-len(previous):] == previous, 'history must only prepend')
         for key in ('legacy_groups', 'legacy_dirs'):
