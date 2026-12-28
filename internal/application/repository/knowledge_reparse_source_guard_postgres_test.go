@@ -11,16 +11,21 @@ import (
 
 func TestReparseSupportedQuiescentSpansPostgres(t *testing.T) {
 	db := reparseCleanupPG(t)
-	for _, status := range []string{types.SpanStatusDone, types.SpanStatusSkipped, types.SpanStatusPending, types.SpanStatusRunning, types.SpanStatusFailed, types.SpanStatusCancelled, "unexpected"} {
+	for _, status := range []string{
+		types.SpanStatusDone, types.SpanStatusSkipped, types.SpanStatusPending,
+		types.SpanStatusRunning, types.SpanStatusFailed, types.SpanStatusCancelled, "unexpected",
+	} {
 		t.Run(status, func(t *testing.T) {
 			r, k, ctx := newReparseRaceFixture(t, db)
-			q := db.Model(&types.KnowledgeProcessingSpan{}).Where("knowledge_id=? AND attempt=1", k.ID).Update("status", status)
+			q := db.Model(&types.KnowledgeProcessingSpan{}).
+				Where("knowledge_id=? AND attempt=1", k.ID).Update("status", status)
 			require.NoError(t, q.Error)
 			require.EqualValues(t, 1, q.RowsAffected)
 			run, err := r.PrepareReparseCleanup(ctx, k, 1, strings.Repeat("a", 64))
 			t.Logf("status=%s error=%v prepared=%t", status, err, err == nil && run != nil)
 			var count int64
-			require.NoError(t, db.Model(&types.KnowledgeReparseCleanup{}).Where("knowledge_id=?", k.ID).Count(&count).Error)
+			require.NoError(t, db.Model(&types.KnowledgeReparseCleanup{}).
+				Where("knowledge_id=?", k.ID).Count(&count).Error)
 			if status == types.SpanStatusDone || status == types.SpanStatusSkipped {
 				require.NoError(t, err)
 				require.EqualValues(t, 1, count)
@@ -68,7 +73,8 @@ func TestReparseReplacementSourceCASPostgres(t *testing.T) {
 			var tenant types.Tenant
 			require.NoError(t, db.First(&current, "id=?", k.ID).Error)
 			require.NoError(t, db.First(&tenant, "id=?", k.TenantID).Error)
-			t.Logf("mode=%s error=%v original_kept=%t size=%d used=%d", mode, err, current.FilePath == k.FilePath, current.StorageSize, tenant.StorageUsed)
+			t.Logf("mode=%s error=%v original_kept=%t size=%d used=%d", mode, err, current.FilePath == k.FilePath,
+				current.StorageSize, tenant.StorageUsed)
 			if mode == "normal" {
 				require.NoError(t, err)
 				require.Equal(t, "new-source", current.FilePath)

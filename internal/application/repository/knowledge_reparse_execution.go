@@ -262,7 +262,8 @@ func (r *knowledgeRepository) ReceiveReparseDocument(
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", id).Take(&run).Error; err != nil {
 			return err
 		}
-		if run.State != "accounted" || run.TaskID != taskID || run.TaskQueue != queue || !bytes.Equal(run.TaskPayload, body) {
+		if run.State != "accounted" || run.TaskID != taskID || run.TaskQueue != queue ||
+			!bytes.Equal(run.TaskPayload, body) {
 			return types.ErrReparseCleanupReview
 		}
 		if run.ExecutionState == "parent_done" {
@@ -275,7 +276,9 @@ func (r *knowledgeRepository) ReceiveReparseDocument(
 			return types.ErrReparseCleanupReview
 		}
 		var member types.TenantMember
-		if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("user_id=? AND tenant_id=? AND status=?", run.ActorID, run.TenantID, types.TenantMemberStatusActive).Take(&member).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).
+			Where("user_id=? AND tenant_id=? AND status=?", run.ActorID, run.TenantID, types.TenantMemberStatusActive).
+			Take(&member).Error; err != nil {
 			return err
 		}
 		if !member.Role.HasPermission(types.TenantRoleContributor) {
@@ -287,10 +290,12 @@ func (r *knowledgeRepository) ReceiveReparseDocument(
 		actor = types.WithExecutionTenant(actor, run.TenantID)
 		actor = reparseExecutionContext(actor, &run)
 		var kb types.KnowledgeBase
-		if err := tx.WithContext(actor).Where("id=? AND tenant_id=?", run.KnowledgeBaseID, run.TenantID).Take(&kb).Error; err != nil {
+		if err := tx.WithContext(actor).Where("id=? AND tenant_id=?", run.KnowledgeBaseID, run.TenantID).
+			Take(&kb).Error; err != nil {
 			return err
 		}
-		grant, err := access.ResolveKB(actor, access.KBRequest{Caller: types.CallerFromContext(actor)}, &kb, types.OrgRoleEditor, nil, nil)
+		grant, err := access.ResolveKB(actor, access.KBRequest{Caller: types.CallerFromContext(actor)}, &kb,
+			types.OrgRoleEditor, nil, nil)
 		if err != nil {
 			return err
 		}
@@ -299,7 +304,13 @@ func (r *knowledgeRepository) ReceiveReparseDocument(
 			return err
 		}
 		token := uuid.NewString()
-		q := tx.Model(&types.KnowledgeReparseCleanup{}).Where("id=? AND dispatch_state=? AND execution_state='unclaimed' AND execution_owner=''", run.ID, run.DispatchState).Updates(map[string]any{"dispatch_state": "received", "execution_state": "claimed", "execution_owner": token})
+		q := tx.Model(&types.KnowledgeReparseCleanup{}).
+			Where("id=? AND dispatch_state=? AND execution_state='unclaimed' AND execution_owner=''", run.ID,
+				run.DispatchState).
+			Updates(map[string]any{
+				"dispatch_state": "received", "execution_state": "claimed",
+				"execution_owner": token,
+			})
 		if q.Error != nil {
 			return q.Error
 		}
@@ -356,19 +367,27 @@ func (r *knowledgeRepository) FinishReparseDocument(ctx context.Context, id stri
 				return err
 			}
 			var k types.Knowledge
-			if err := tx.Where("id=? AND tenant_id=? AND knowledge_base_id=?", run.KnowledgeID, run.TenantID, run.KnowledgeBaseID).Take(&k).Error; err != nil {
+			if err := tx.
+				Where("id=? AND tenant_id=? AND knowledge_base_id=?", run.KnowledgeID, run.TenantID,
+					run.KnowledgeBaseID).Take(&k).Error; err != nil {
 				return err
 			}
 			var parsed int64
-			if err := tx.Model(&types.KnowledgeProcessingSpan{}).Where("knowledge_id=? AND attempt=? AND kind=? AND name=? AND status=?", run.KnowledgeID, run.TargetAttempt, types.SpanKindStage, types.StageDocReader, types.SpanStatusDone).Count(&parsed).Error; err != nil {
+			if err := tx.Model(&types.KnowledgeProcessingSpan{}).
+				Where("knowledge_id=? AND attempt=? AND kind=? AND name=? AND status=?", run.KnowledgeID,
+					run.TargetAttempt, types.SpanKindStage, types.StageDocReader, types.SpanStatusDone).
+				Count(&parsed).Error; err != nil {
 				return err
 			}
-			if parsed == 1 && (k.ParseStatus == types.ParseStatusProcessing || k.ParseStatus == types.ParseStatusFinalizing || k.ParseStatus == types.ParseStatusCompleted) {
+			if parsed == 1 && (k.ParseStatus == types.ParseStatusProcessing ||
+				k.ParseStatus == types.ParseStatusFinalizing || k.ParseStatus == types.ParseStatusCompleted) {
 				target = "parent_done"
 			}
 		}
 		refused = target == "review"
-		q := tx.Model(&types.KnowledgeReparseCleanup{}).Where("id=? AND execution_state='claimed' AND execution_owner=?", id, token).Update("execution_state", target)
+		q := tx.Model(&types.KnowledgeReparseCleanup{}).
+			Where("id=? AND execution_state='claimed' AND execution_owner=?", id, token).
+			Update("execution_state", target)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -398,7 +417,10 @@ func sameReparseReplacementSource(a, b *types.Knowledge) bool {
 		return false
 	}
 	encode := func(k *types.Knowledge) ([]byte, error) {
-		return json.Marshal([]any{k.TenantID, k.KnowledgeBaseID, k.ID, k.Type, k.Channel, k.Source, k.Title, k.FolderPath, k.FileName, k.FileType, k.FilePath, k.FileHash, k.FileSize, k.Metadata})
+		return json.Marshal([]any{
+			k.TenantID, k.KnowledgeBaseID, k.ID, k.Type, k.Channel, k.Source, k.Title,
+			k.FolderPath, k.FileName, k.FileType, k.FilePath, k.FileHash, k.FileSize, k.Metadata,
+		})
 	}
 	left, le := encode(a)
 	right, re := encode(b)
@@ -408,7 +430,11 @@ func sameReparseReplacementSource(a, b *types.Knowledge) bool {
 // UpdateReparseReplacementSource compares the ORIGINAL source under the same
 // group/parent locks as cleanup admission. A post-SaveFile precheck alone is
 // insufficient: a new cleanup or another replacement may win after it returns.
-func (r *knowledgeRepository) UpdateReparseReplacementSource(ctx context.Context, k *types.Knowledge, values map[string]interface{}) error {
+func (r *knowledgeRepository) UpdateReparseReplacementSource(
+	ctx context.Context,
+	k *types.Knowledge,
+	values map[string]interface{},
+) error {
 	if k == nil {
 		return types.ErrReparseCleanupReview
 	}
@@ -425,7 +451,8 @@ func (r *knowledgeRepository) UpdateReparseReplacementSource(ctx context.Context
 			return err
 		}
 		var current types.Knowledge
-		if err := tx.Where("id=? AND tenant_id=? AND knowledge_base_id=?", k.ID, k.TenantID, k.KnowledgeBaseID).Take(&current).Error; err != nil {
+		if err := tx.Where("id=? AND tenant_id=? AND knowledge_base_id=?", k.ID, k.TenantID, k.KnowledgeBaseID).
+			Take(&current).Error; err != nil {
 			return err
 		}
 		if current.FilePath != path || current.FileHash != hash || current.FileSize != size {
@@ -435,7 +462,9 @@ func (r *knowledgeRepository) UpdateReparseReplacementSource(ctx context.Context
 	})
 }
 
-func (r *knowledgeRepository) withReparseReplacementSource(ctx context.Context, k *types.Knowledge, write func(*gorm.DB) error) error {
+func (r *knowledgeRepository) withReparseReplacementSource(ctx context.Context, k *types.Knowledge,
+	write func(*gorm.DB) error,
+) error {
 	if k == nil {
 		return types.ErrReparseCleanupReview
 	}
@@ -447,12 +476,16 @@ func (r *knowledgeRepository) withReparseReplacementSource(ctx context.Context, 
 			return err
 		}
 		return types.WithExactDocumentWrite(ctx, tx, k.TenantID, k.ID, k.KnowledgeBaseID, func(exact *gorm.DB) error {
-			return types.WithAssetTaskRows(ctx, exact, "knowledges", "id", []string{k.ID}, func(locked *gorm.DB, ids []string) error {
+			return types.WithAssetTaskRows(ctx, exact, "knowledges", "id", []string{k.ID}, func(locked *gorm.DB,
+				ids []string,
+			) error {
 				if len(ids) != 1 || ids[0] != k.ID {
 					return types.ErrReparseCleanupReview
 				}
 				var current types.Knowledge
-				if err := locked.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND tenant_id=? AND knowledge_base_id=?", k.ID, k.TenantID, k.KnowledgeBaseID).Take(&current).Error; err != nil {
+				if err := locked.Clauses(clause.Locking{Strength: "UPDATE"}).
+					Where("id=? AND tenant_id=? AND knowledge_base_id=?", k.ID, k.TenantID, k.KnowledgeBaseID).
+					Take(&current).Error; err != nil {
 					return err
 				}
 				if !sameReparseReplacementSource(k, &current) {

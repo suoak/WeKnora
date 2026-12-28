@@ -44,9 +44,14 @@ func (s *knowledgeService) withReparseOriginal(ctx context.Context, k *types.Kno
 	return s.withReparseOriginalFile(ctx, k, func(proof string, _ *os.File) error { return use(proof) })
 }
 
-func (s *knowledgeService) withReparseOriginalFile(ctx context.Context, k *types.Knowledge, use func(string, *os.File) error) error {
+func (s *knowledgeService) withReparseOriginalFile(ctx context.Context, k *types.Knowledge, use func(
+	string,
+	*os.File,
+) error,
+) error {
 	resolver, ok := s.storageResolver.(*StorageBackendService)
-	if !ok || resolver == nil || k.Type != "file" || k.Channel != "web" || k.FileSize <= 0 || len(k.FileHash) != 32 && len(k.FileHash) != 64 {
+	if !ok || resolver == nil || k.Type != "file" || k.Channel != "web" || k.FileSize <= 0 || len(k.FileHash) != 32 &&
+		len(k.FileHash) != 64 {
 		return types.ErrReparseCleanupReview
 	}
 	return resolver.withReparseSourceFile(ctx, s.resourceCatalog, k, func(file *os.File, before os.FileInfo) error {
@@ -54,7 +59,8 @@ func (s *knowledgeService) withReparseOriginalFile(ctx context.Context, k *types
 			return types.ErrReparseCleanupReview
 		}
 		oldHash, fullHash := md5.New(), sha256.New()
-		n, err := io.Copy(io.MultiWriter(oldHash, fullHash), io.LimitReader(reparseContextReader{ctx, file}, k.FileSize+1))
+		n, err := io.Copy(io.MultiWriter(oldHash, fullHash), io.
+			LimitReader(reparseContextReader{ctx, file}, k.FileSize+1))
 		if err != nil {
 			return fmt.Errorf("original source validation: %w", err)
 		}
@@ -75,7 +81,10 @@ func (s *knowledgeService) withReparseOriginalFile(ctx context.Context, k *types
 		if !os.SameFile(before, after) || after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
 			return types.ErrReparseCleanupReview
 		}
-		binding, _ := json.Marshal([]any{k.TenantID, k.KnowledgeBaseID, k.ID, k.FilePath, k.FileHash, k.FileSize, hex.EncodeToString(fullHash.Sum(nil))})
+		binding, _ := json.Marshal([]any{
+			k.TenantID, k.KnowledgeBaseID, k.ID, k.FilePath, k.FileHash, k.FileSize,
+			hex.EncodeToString(fullHash.Sum(nil)),
+		})
 		digest := sha256.Sum256(binding)
 		if err := use(hex.EncodeToString(digest[:]), file); err != nil {
 			return err
@@ -91,7 +100,12 @@ func (s *knowledgeService) withReparseOriginalFile(ctx context.Context, k *types
 	})
 }
 
-func (s *knowledgeService) reparseDurableOrdinary(ctx context.Context, k *types.Knowledge, kb *types.KnowledgeBase, overrides *types.KnowledgeProcessOverrides) (*types.Knowledge, error) {
+func (s *knowledgeService) reparseDurableOrdinary(
+	ctx context.Context,
+	k *types.Knowledge,
+	kb *types.KnowledgeBase,
+	overrides *types.KnowledgeProcessOverrides,
+) (*types.Knowledge, error) {
 	store, ok := s.repo.(interfaces.ReparseCleanupRepository)
 	queue, queueOK := s.taskInspector.(exactReparseQueue)
 	if !ok || !queueOK || s.task == nil || s.taskInspector == nil || k == nil || kb == nil {
@@ -121,10 +135,14 @@ func (s *knowledgeService) reparseDurableOrdinary(ctx context.Context, k *types.
 		return nil, err
 	}
 	// Auxiliary table-summary fanout has no receipt in this protocol yet.
-	if strings.EqualFold(k.FileType, "csv") || strings.EqualFold(k.FileType, "xls") || strings.EqualFold(k.FileType, "xlsx") {
+	if strings.EqualFold(k.FileType, "csv") || strings.EqualFold(k.FileType, "xls") ||
+		strings.EqualFold(k.FileType, "xlsx") {
 		return nil, types.ErrReparseCleanupReview
 	}
-	keyBytes, _ := json.Marshal([]any{types.PrivateKBReadUser(ctx), k.TenantID, k.KnowledgeBaseID, k.ID, k.FilePath, k.FileHash, k.FileSize, effective})
+	keyBytes, _ := json.Marshal([]any{
+		types.PrivateKBReadUser(ctx), k.TenantID, k.KnowledgeBaseID, k.ID, k.FilePath,
+		k.FileHash, k.FileSize, effective,
+	})
 	keyDigest := sha256.Sum256(keyBytes)
 	key := hex.EncodeToString(keyDigest[:])
 	ctx = types.WithReparseRequestKey(ctx, key)
@@ -193,7 +211,8 @@ func (s *knowledgeService) reparseDurableOrdinary(ctx context.Context, k *types.
 			}
 			original = &saved
 		}
-		work := types.WithReparseCleanupOwner(types.WithAssetTaskFence(types.WithLegacyReadScope(ctx), k.ID, run.LifecycleVersion), run)
+		work := types.WithReparseCleanupOwner(types.WithAssetTaskFence(types.WithLegacyReadScope(ctx), k.ID,
+			run.LifecycleVersion), run)
 		if run.State == "prepared" {
 			if err := store.TransitionReparseCleanup(work, run, "prepared", "external_started"); err != nil {
 				return err
@@ -215,7 +234,13 @@ func (s *knowledgeService) reparseDurableOrdinary(ctx context.Context, k *types.
 		if questionCount <= 0 {
 			questionCount = 3
 		}
-		payload := types.DocumentProcessPayload{TenantID: k.TenantID, KnowledgeID: k.ID, KnowledgeBaseID: k.KnowledgeBaseID, FilePath: k.FilePath, FileName: k.FileName, FileType: getFileType(k.FileName), EnableMultimodel: effective.EnableMultimodel, EnableQuestionGeneration: effective.QuestionGenerationConfig.Enabled, QuestionCount: questionCount, Language: types.LanguageFromContextOrDefault(ctx)}
+		payload := types.DocumentProcessPayload{
+			TenantID: k.TenantID, KnowledgeID: k.ID,
+			KnowledgeBaseID: k.KnowledgeBaseID, FilePath: k.FilePath, FileName: k.FileName,
+			FileType: getFileType(k.FileName), EnableMultimodel: effective.EnableMultimodel,
+			EnableQuestionGeneration: effective.QuestionGenerationConfig.Enabled, QuestionCount: questionCount,
+			Language: types.LanguageFromContextOrDefault(ctx),
+		}
 		var err error
 		result, err = store.FinalizeReparseCleanup(work, run, original, payload)
 		return err
@@ -232,7 +257,12 @@ func (s *knowledgeService) reparseDurableOrdinary(ctx context.Context, k *types.
 	return s.repo.GetKnowledgeByID(types.WithLegacyReadScope(ctx), k.TenantID, k.ID)
 }
 
-func (s *knowledgeService) dispatchReparse(ctx context.Context, store interfaces.ReparseCleanupRepository, queue exactReparseQueue, run *types.KnowledgeReparseCleanup) error {
+func (s *knowledgeService) dispatchReparse(
+	ctx context.Context,
+	store interfaces.ReparseCleanupRepository,
+	queue exactReparseQueue,
+	run *types.KnowledgeReparseCleanup,
+) error {
 	if run == nil || run.State != "accounted" || run.TaskID == "" || run.TaskQueue == "" || len(run.TaskPayload) == 0 {
 		return types.ErrReparseCleanupReview
 	}
@@ -259,7 +289,8 @@ func (s *knowledgeService) dispatchReparse(ctx context.Context, store interfaces
 	}
 	// ready is a new send, unlike lookup/ACK of an existing transport fact.
 	// Recheck the actual current backend/file, not just its saved SQL fields.
-	work := types.WithReparseCleanupOwner(types.WithAssetTaskFence(types.WithLegacyReadScope(ctx), run.KnowledgeID, run.LifecycleVersion), run)
+	work := types.WithReparseCleanupOwner(types.WithAssetTaskFence(types.WithLegacyReadScope(ctx), run.KnowledgeID,
+		run.LifecycleVersion), run)
 	k, err := s.repo.GetKnowledgeByID(work, run.TenantID, run.KnowledgeID)
 	if err != nil {
 		return err
@@ -275,7 +306,11 @@ func (s *knowledgeService) dispatchReparse(ctx context.Context, store interfaces
 	})
 }
 
-func (s *knowledgeService) sendReparseIntent(ctx context.Context, store interfaces.ReparseCleanupRepository, run *types.KnowledgeReparseCleanup) error {
+func (s *knowledgeService) sendReparseIntent(
+	ctx context.Context,
+	store interfaces.ReparseCleanupRepository,
+	run *types.KnowledgeReparseCleanup,
+) error {
 	if err := store.TransitionReparseDispatch(ctx, run, "ready", "sending"); err != nil {
 		return err
 	}

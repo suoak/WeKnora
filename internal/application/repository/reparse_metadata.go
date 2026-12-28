@@ -9,13 +9,18 @@ import (
 )
 
 // GetReparseResource never resolves a handle outside the persisted tenant.
-func (r *resourceRepository) GetReparseResource(ctx context.Context, tenant uint64, handle string) (*types.StoredResource, error) {
+func (r *resourceRepository) GetReparseResource(
+	ctx context.Context,
+	tenant uint64,
+	handle string,
+) (*types.StoredResource, error) {
 	if r == nil || r.db == nil || tenant == 0 || handle == "" {
 		return nil, errors.New("invalid reparse resource scope")
 	}
 	var row types.StoredResource
 	err := r.db.WithContext(ctx).
-		Select("handle", "tenant_id", "storage_backend_id", "provider", "physical_path", "state", "lifecycle", "expires_at").
+		Select("handle", "tenant_id", "storage_backend_id", "provider", "physical_path", "state", "lifecycle",
+			"expires_at").
 		Where("tenant_id = ? AND handle = ? AND state = ?", tenant, handle, types.ResourceStateActive).
 		Take(&row).Error
 	if err != nil {
@@ -26,7 +31,11 @@ func (r *resourceRepository) GetReparseResource(ctx context.Context, tenant uint
 
 // GetReparseBackend reads only active local bindings. Decode the prefix without
 // invoking provider configuration or treating undecodable data as a global root.
-func (r *storageBackendRepository) GetReparseBackend(ctx context.Context, tenant uint64, id string) (*types.StorageBackend, error) {
+func (r *storageBackendRepository) GetReparseBackend(
+	ctx context.Context,
+	tenant uint64,
+	id string,
+) (*types.StorageBackend, error) {
 	if r == nil || r.db == nil || tenant == 0 || id == "" {
 		return nil, errors.New("invalid reparse backend scope")
 	}
@@ -39,7 +48,8 @@ func (r *storageBackendRepository) GetReparseBackend(ctx context.Context, tenant
 	}
 	err := r.db.WithContext(ctx).Model(&types.StorageBackend{}).
 		Select("id, tenant_id, provider, status, config AS raw_config").
-		Where("tenant_id = ? AND id = ? AND provider = ? AND status = ?", tenant, id, "local", types.StorageBackendStatusActive).
+		Where("tenant_id = ? AND id = ? AND provider = ? AND status = ?", tenant, id, "local",
+			types.StorageBackendStatusActive).
 		Take(&row).Error
 	if err != nil {
 		return nil, err

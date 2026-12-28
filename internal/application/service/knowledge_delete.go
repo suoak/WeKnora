@@ -668,7 +668,8 @@ func (s *knowledgeService) cleanupKnowledgeResources(ctx context.Context, knowle
 	if durableReparse {
 		// Image deletion has no exact durable outcome contract. Refuse these
 		// inputs BEFORE the first external index deletion, not after chunks go.
-		images, err := s.chunkService.GetRepository().ListImageInfoByKnowledgeIDs(ctx, knowledge.TenantID, []string{knowledge.ID})
+		images, err := s.chunkService.GetRepository().
+			ListImageInfoByKnowledgeIDs(ctx, knowledge.TenantID, []string{knowledge.ID})
 		if err != nil {
 			return err
 		}

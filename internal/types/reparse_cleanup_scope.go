@@ -39,9 +39,16 @@ func WithReparseCleanupOwner(ctx context.Context, run *KnowledgeReparseCleanup) 
 	}
 	// This new operation owns only the single re-admitted source. Do not let
 	// an older batch snapshot adopt other sources or leak into its cleanup.
-	ctx = context.WithValue(ctx, assetTaskResourcesKey{}, map[string]AssetTaskResource{run.KnowledgeID: {TenantID: run.TenantID, KBID: run.KnowledgeBaseID, Version: run.LifecycleVersion}})
+	ctx = context.WithValue(ctx, assetTaskResourcesKey{},
+		map[string]AssetTaskResource{run.KnowledgeID: {
+			TenantID: run.TenantID, KBID: run.KnowledgeBaseID,
+			Version: run.LifecycleVersion,
+		}})
 	ctx = WithAssetTaskFence(ctx, run.KnowledgeID, run.LifecycleVersion)
-	return context.WithValue(ctx, reparseCleanupOwnerKey{}, reparseCleanupOwner{run.ID, run.Owner, run.ActorID, run.KnowledgeID, run.KnowledgeBaseID, run.TenantID, run.LifecycleVersion, run.SourceProof})
+	return context.WithValue(ctx, reparseCleanupOwnerKey{}, reparseCleanupOwner{
+		run.ID, run.Owner, run.ActorID,
+		run.KnowledgeID, run.KnowledgeBaseID, run.TenantID, run.LifecycleVersion, run.SourceProof,
+	})
 }
 
 // ReparseOriginalProof returns the receipt proof for this knowledge ID.
@@ -64,14 +71,17 @@ func ReparseCleanupOwner(ctx context.Context, knowledge string) bool {
 // hold. During cleanup even a new UI read cannot obtain write ownership.
 func CheckReparseCleanupWrite(tx *gorm.DB, tenant uint64, kb, knowledge string) error {
 	var present bool
-	switch tx.Dialector.Name() {
+	switch tx.Name() {
 	case "postgres":
-		if err := tx.Raw("SELECT to_regclass('knowledge_reparse_cleanups') IS NOT NULL").Scan(&present).Error; err != nil {
+		if err := tx.Raw("SELECT to_regclass('knowledge_reparse_cleanups') IS NOT NULL").
+			Scan(&present).Error; err != nil {
 			return err
 		}
 	case "sqlite":
 		var count int64
-		if err := tx.Raw("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='knowledge_reparse_cleanups'").Scan(&count).Error; err != nil {
+		if err := tx.Raw(
+			"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='knowledge_reparse_cleanups'").
+			Scan(&count).Error; err != nil {
 			return err
 		}
 		present = count == 1
@@ -82,7 +92,8 @@ func CheckReparseCleanupWrite(tx *gorm.DB, tenant uint64, kb, knowledge string) 
 		return nil
 	}
 	var runs []KnowledgeReparseCleanup
-	if err := tx.Where("tenant_id=? AND knowledge_base_id=? AND knowledge_id=? AND (dispatch_state <> 'received' OR execution_state='review')", tenant, kb, knowledge).Find(&runs).Error; err != nil {
+	if err := tx.Where("tenant_id=? AND knowledge_base_id=? AND knowledge_id=? AND (dispatch_state <>"+
+		" 'received' OR execution_state='review')", tenant, kb, knowledge).Find(&runs).Error; err != nil {
 		return err
 	}
 	if len(runs) == 0 {
@@ -96,7 +107,9 @@ func CheckReparseCleanupWrite(tx *gorm.DB, tenant uint64, kb, knowledge string) 
 	if run.State == "review" || run.ExecutionState == "review" {
 		return ErrReparseCleanupReview
 	}
-	if owner.id != run.ID || owner.owner != run.Owner || owner.actor != run.ActorID || owner.tenant != tenant || owner.kb != kb || owner.knowledge != knowledge || owner.version != run.LifecycleVersion || owner.proof != run.SourceProof {
+	if owner.id != run.ID || owner.owner != run.Owner || owner.actor != run.ActorID || owner.tenant != tenant ||
+		owner.kb != kb || owner.knowledge != knowledge || owner.version != run.LifecycleVersion ||
+		owner.proof != run.SourceProof {
 		return ErrReparseCleanupReview
 	}
 	return nil

@@ -18,7 +18,13 @@ import (
 // CheckBoundLocalMetadata never constructs a provider or opens source content.
 // Wrappers without this reviewed binding contract, URLs and legacy unbound
 // paths are unsupported. Presence deliberately does not assert readability.
-func CheckBoundLocalMetadata(ctx context.Context, svc interfaces.FileService, path string, tenant uint64, knowledge string) string {
+func CheckBoundLocalMetadata(
+	ctx context.Context,
+	svc interfaces.FileService,
+	path string,
+	tenant uint64,
+	knowledge string,
+) string {
 	if ctx.Err() != nil || tenant == 0 || knowledge == "" {
 		return "unknown"
 	}
@@ -40,7 +46,14 @@ func CheckBoundLocalMetadata(ctx context.Context, svc interfaces.FileService, pa
 // CheckCurrentLocalMetadata accepts only a binding just read from the current
 // tenant backend registry. Catalog decorators are transparent here: no catalog
 // Resolve, registration, URL generation or provider method is called.
-func CheckCurrentLocalMetadata(ctx context.Context, svc interfaces.FileService, path, currentBackend string, tenant uint64, knowledge string) string {
+func CheckCurrentLocalMetadata(
+	ctx context.Context,
+	svc interfaces.FileService,
+	path,
+	currentBackend string,
+	tenant uint64,
+	knowledge string,
+) string {
 	backend, inner, ok := types.ParseStorageBackendPath(path)
 	if !ok || backend == "" || backend != currentBackend || tenant == 0 || knowledge == "" || ctx.Err() != nil {
 		return "unknown"
@@ -71,7 +84,14 @@ func CheckCurrentLocalMetadata(ctx context.Context, svc interfaces.FileService, 
 	return "unknown"
 }
 
-func checkLocalMetadata(ctx context.Context, base string, prefix []string, inner string, tenant uint64, knowledge string) string {
+func checkLocalMetadata(
+	ctx context.Context,
+	base string,
+	prefix []string,
+	inner string,
+	tenant uint64,
+	knowledge string,
+) string {
 	return walkLocalMetadata(ctx, base, prefix, inner, tenant, knowledge, nil)
 }
 
@@ -81,13 +101,23 @@ func closeReparseReadHandle(ctx context.Context, handle io.Closer) {
 	}
 }
 
-func walkLocalMetadata(ctx context.Context, base string, prefix []string, inner string, tenant uint64, knowledge string, visit func(*os.Root, string, os.FileInfo) error) string {
+func walkLocalMetadata(
+	ctx context.Context,
+	base string,
+	prefix []string,
+	inner string,
+	tenant uint64,
+	knowledge string,
+	visit func(*os.Root, string, os.FileInfo) error,
+) string {
 	if !strings.HasPrefix(inner, localScheme) {
 		return "unknown"
 	}
 	rel := strings.TrimPrefix(inner, localScheme)
 	parts := strings.Split(rel, "/")
-	if len(parts) != 3 || parts[0] != strconv.FormatUint(tenant, 10) || parts[1] != knowledge || strings.Contains(rel, "\\") || !filepath.IsLocal(rel) || parts[2] == "." || parts[2] == ".." || parts[2] == "" {
+	if len(parts) != 3 || parts[0] != strconv.FormatUint(tenant, 10) || parts[1] != knowledge ||
+		strings.Contains(rel, "\\") || !filepath.IsLocal(rel) || parts[2] == "." || parts[2] == ".." ||
+		parts[2] == "" {
 		return "unknown"
 	}
 	parts = append(prefix, parts...)
@@ -154,12 +184,26 @@ func walkLocalMetadata(ctx context.Context, base string, prefix []string, inner 
 // CheckCurrentLocalBackendMetadata uses the same trusted process base and
 // validated backend prefix as the local factory. It never uses the global
 // driver's possibly different root, nor initializes a remote provider.
-func CheckCurrentLocalBackendMetadata(ctx context.Context, backend *types.StorageBackend, path string, tenant uint64, knowledge string) string {
+func CheckCurrentLocalBackendMetadata(
+	ctx context.Context,
+	backend *types.StorageBackend,
+	path string,
+	tenant uint64,
+	knowledge string,
+) string {
 	return walkCurrentLocalBackend(ctx, backend, path, tenant, knowledge, nil)
 }
 
-func walkCurrentLocalBackend(ctx context.Context, backend *types.StorageBackend, path string, tenant uint64, knowledge string, visit func(*os.Root, string, os.FileInfo) error) string {
-	if backend == nil || backend.TenantID != tenant || backend.Provider != "local" || backend.Status != types.StorageBackendStatusActive || backend.DeletedAt.Valid {
+func walkCurrentLocalBackend(
+	ctx context.Context,
+	backend *types.StorageBackend,
+	path string,
+	tenant uint64,
+	knowledge string,
+	visit func(*os.Root, string, os.FileInfo) error,
+) string {
+	if backend == nil || backend.TenantID != tenant || backend.Provider != "local" ||
+		backend.Status != types.StorageBackendStatusActive || backend.DeletedAt.Valid {
 		return "unknown"
 	}
 	base := strings.TrimSpace(os.Getenv("LOCAL_STORAGE_BASE_DIR"))
@@ -189,12 +233,21 @@ func walkCurrentLocalBackend(ctx context.Context, backend *types.StorageBackend,
 // WithCurrentLocalBackendFile is used only by an authorized reparse, not GET.
 // The held directory and final file identity are shared with the stat walker;
 // no path escapes and the file is closed before releasing any directory root.
-func WithCurrentLocalBackendFile(ctx context.Context, backend *types.StorageBackend, path string, tenant uint64, knowledge string, use func(*os.File, os.FileInfo) error) error {
+func WithCurrentLocalBackendFile(
+	ctx context.Context,
+	backend *types.StorageBackend,
+	path string,
+	tenant uint64,
+	knowledge string,
+	use func(*os.File, os.FileInfo) error,
+) error {
 	if use == nil {
 		return types.ErrReparseCleanupReview
 	}
 	var failure error
-	status := walkCurrentLocalBackend(ctx, backend, path, tenant, knowledge, func(parent *os.Root, name string, observed os.FileInfo) error {
+	status := walkCurrentLocalBackend(ctx, backend, path, tenant, knowledge, func(parent *os.Root, name string,
+		observed os.FileInfo,
+	) error {
 		file, err := parent.Open(name)
 		if err != nil {
 			failure = err

@@ -377,7 +377,14 @@ func (r *taskPendingOpsRepository) claimBatch(
 				if err := lockReparseGroup(tx, scopeID); err != nil {
 					return err
 				}
-				guard = "(" + guard + ") AND NOT EXISTS (SELECT 1 FROM knowledge_reparse_cleanups rc WHERE rc.knowledge_base_id=task_pending_ops.scope_id AND rc.knowledge_id=task_pending_ops.dedup_key AND NOT (rc.tenant_id=task_pending_ops.tenant_id AND rc.state='accounted' AND rc.dispatch_state='received' AND rc.execution_state<>'review' AND CAST(task_pending_ops.payload->>'attempt' AS TEXT)=CAST(rc.target_attempt AS TEXT) AND CAST(task_pending_ops.payload->>'lifecycle_version' AS TEXT)=CAST(rc.lifecycle_version AS TEXT)))"
+				guard = "(" + guard + ") AND NOT EXISTS (SELECT 1 FROM knowledge_reparse_cleanups rc WHERE" +
+					" rc.knowledge_base_id=task_pending_ops.scope_id AND" +
+					" rc.knowledge_id=task_pending_ops.dedup_key AND NOT" +
+					" (rc.tenant_id=task_pending_ops.tenant_id AND rc.state='accounted' AND" +
+					" rc.dispatch_state='received' AND rc.execution_state<>'review' AND" +
+					" CAST(task_pending_ops.payload->>'attempt' AS TEXT)=CAST(rc.target_attempt AS" +
+					" TEXT) AND CAST(task_pending_ops.payload->>'lifecycle_version' AS" +
+					" TEXT)=CAST(rc.lifecycle_version AS TEXT)))"
 			}
 		}
 

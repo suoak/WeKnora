@@ -19,7 +19,8 @@ func reparseJournalPresent(tx *gorm.DB) (bool, error) {
 		return present, err
 	case "sqlite":
 		var count int64
-		err := tx.Raw("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='knowledge_reparse_cleanups'").Scan(&count).Error
+		err := tx.Raw("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='knowledge_reparse_cleanups'").
+			Scan(&count).Error
 		return count == 1, err
 	default:
 		return false, types.ErrReparseCleanupReview
@@ -42,7 +43,8 @@ func rejectReparseHeldWrite(tx *gorm.DB, tenant uint64, kb, kid string, attempts
 		return nil
 	}
 	var runs []types.KnowledgeReparseCleanup
-	if err := tx.Where("tenant_id=? AND knowledge_base_id=? AND knowledge_id=?", tenant, kb, kid).Find(&runs).Error; err != nil {
+	if err := tx.Where("tenant_id=? AND knowledge_base_id=? AND knowledge_id=?", tenant, kb, kid).
+		Find(&runs).Error; err != nil {
 		return err
 	}
 	if len(runs) == 0 {
@@ -53,7 +55,8 @@ func rejectReparseHeldWrite(tx *gorm.DB, tenant uint64, kb, kid string, attempts
 	}
 	run := runs[0]
 	id, version, fenced := types.AssetTaskFence(tx.Statement.Context)
-	if run.State != "accounted" || run.DispatchState != "received" || run.ExecutionState == "review" || attempts[0] != run.TargetAttempt || !fenced || id != kid || version != run.LifecycleVersion {
+	if run.State != "accounted" || run.DispatchState != "received" || run.ExecutionState == "review" ||
+		attempts[0] != run.TargetAttempt || !fenced || id != kid || version != run.LifecycleVersion {
 		return types.ErrReparseCleanupReview
 	}
 	return nil
@@ -100,7 +103,10 @@ func guardReparsePendingInsert(tx *gorm.DB, ops []*types.TaskPendingOp) error {
 
 // CreateRootAttempt retains the conservative single-flight contract for
 // direct callers replaying a root request after an uncertain commit.
-func (r *knowledgeSpanRepository) CreateRootAttempt(ctx context.Context, row *types.KnowledgeProcessingSpan) (int, error) {
+func (r *knowledgeSpanRepository) CreateRootAttempt(
+	ctx context.Context,
+	row *types.KnowledgeProcessingSpan,
+) (int, error) {
 	return r.createRootAttempt(ctx, row, false)
 }
 
@@ -118,7 +124,8 @@ func (r *knowledgeSpanRepository) createRootAttempt(
 	row *types.KnowledgeProcessingSpan,
 	supersede bool,
 ) (int, error) {
-	if row == nil || row.KnowledgeID == "" || row.SpanID == "" || row.Kind != types.SpanKindRoot || row.ParentSpanID != "" {
+	if row == nil || row.KnowledgeID == "" || row.SpanID == "" || row.Kind != types.SpanKindRoot ||
+		row.ParentSpanID != "" {
 		return 0, types.ErrReparseCleanupReview
 	}
 	var attempt int
@@ -133,26 +140,31 @@ func (r *knowledgeSpanRepository) createRootAttempt(
 				ID, KnowledgeBaseID string
 				TenantID            uint64
 			}
-			if err := tx.Table("knowledges").Select("id,knowledge_base_id,tenant_id").Where("id=? AND deleted_at IS NULL", row.KnowledgeID).Take(&identity).Error; err != nil {
+			if err := tx.Table("knowledges").Select("id,knowledge_base_id,tenant_id").
+				Where("id=? AND deleted_at IS NULL", row.KnowledgeID).Take(&identity).Error; err != nil {
 				return err
 			}
 			if err := lockReparseGroup(tx, identity.KnowledgeBaseID); err != nil {
 				return err
 			}
 			var live types.Knowledge
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND tenant_id=? AND knowledge_base_id=?", identity.ID, identity.TenantID, identity.KnowledgeBaseID).Take(&live).Error; err != nil {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("id=? AND tenant_id=? AND knowledge_base_id=?", identity.ID, identity.TenantID,
+					identity.KnowledgeBaseID).Take(&live).Error; err != nil {
 				return err
 			}
 			if err := rejectReparseHeldWrite(tx, live.TenantID, live.KnowledgeBaseID, live.ID); err != nil {
 				return err
 			}
 		} else if tx.Name() == "postgres" {
-			if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "reparse-span:"+row.KnowledgeID).Error; err != nil {
+			if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "reparse-span:"+
+				row.KnowledgeID).Error; err != nil {
 				return err
 			}
 		}
 		var same []types.KnowledgeProcessingSpan
-		if err := tx.Where("knowledge_id=? AND span_id=? AND kind=?", row.KnowledgeID, row.SpanID, types.SpanKindRoot).Find(&same).Error; err != nil {
+		if err := tx.Where("knowledge_id=? AND span_id=? AND kind=?", row.KnowledgeID, row.SpanID, types.SpanKindRoot).
+			Find(&same).Error; err != nil {
 			return err
 		}
 		if len(same) > 0 {
@@ -162,12 +174,16 @@ func (r *knowledgeSpanRepository) createRootAttempt(
 			attempt = same[0].Attempt
 			return nil
 		}
-		if err := tx.Model(&types.KnowledgeProcessingSpan{}).Where("knowledge_id=?", row.KnowledgeID).Select("COALESCE(MAX(attempt),0)").Row().Scan(&attempt); err != nil {
+		if err := tx.Model(&types.KnowledgeProcessingSpan{}).
+			Where("knowledge_id=?", row.KnowledgeID).Select("COALESCE(MAX(attempt),0)").Row().
+			Scan(&attempt); err != nil {
 			return err
 		}
 		if !supersede && attempt > 0 {
 			var live int64
-			if err := tx.Model(&types.KnowledgeProcessingSpan{}).Where("knowledge_id=? AND attempt=? AND status IN ?", row.KnowledgeID, attempt, []string{types.SpanStatusPending, types.SpanStatusRunning}).Count(&live).Error; err != nil {
+			if err := tx.Model(&types.KnowledgeProcessingSpan{}).
+				Where("knowledge_id=? AND attempt=? AND status IN ?", row.KnowledgeID, attempt,
+					[]string{types.SpanStatusPending, types.SpanStatusRunning}).Count(&live).Error; err != nil {
 				return err
 			}
 			if live != 0 {
@@ -188,7 +204,9 @@ func (r *knowledgeSpanRepository) createRootAttempt(
 		// that exact root after a possible COMMIT acknowledgement loss; never
 		// infer absence from a failed read and allocate another root.
 		var committed []types.KnowledgeProcessingSpan
-		readErr := r.db.WithContext(ctx).Where("knowledge_id=? AND span_id=? AND kind=?", row.KnowledgeID, row.SpanID, types.SpanKindRoot).Find(&committed).Error
+		readErr := r.db.WithContext(ctx).
+			Where("knowledge_id=? AND span_id=? AND kind=?", row.KnowledgeID, row.SpanID, types.SpanKindRoot).
+			Find(&committed).Error
 		if readErr == nil && len(committed) == 1 && sameReparseRootRequest(row, &committed[0]) {
 			return committed[0].Attempt, nil
 		}
@@ -198,7 +216,9 @@ func (r *knowledgeSpanRepository) createRootAttempt(
 }
 
 func sameReparseRootRequest(request, saved *types.KnowledgeProcessingSpan) bool {
-	if request == nil || saved == nil || saved.Attempt <= 0 || request.KnowledgeID != saved.KnowledgeID || request.SpanID != saved.SpanID || saved.Kind != types.SpanKindRoot || saved.ParentSpanID != "" || request.Name != saved.Name || (request.Attempt > 0 && request.Attempt != saved.Attempt) {
+	if request == nil || saved == nil || saved.Attempt <= 0 || request.KnowledgeID != saved.KnowledgeID ||
+		request.SpanID != saved.SpanID || saved.Kind != types.SpanKindRoot || saved.ParentSpanID != "" ||
+		request.Name != saved.Name || (request.Attempt > 0 && request.Attempt != saved.Attempt) {
 		return false
 	}
 	left, err := json.Marshal(request.Metadata)

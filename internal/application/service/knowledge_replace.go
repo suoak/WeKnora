@@ -221,7 +221,8 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 			return nil, err
 		}
 		current, readErr := s.repo.GetKnowledgeByID(cleanupCtx, existing.TenantID, existing.ID)
-		if readErr != nil || current == nil || current.FilePath != newPath || current.FileHash != hash || current.FileSize != file.Size || current.FileName != safeFileName {
+		if readErr != nil || current == nil || current.FilePath != newPath || current.FileHash != hash ||
+			current.FileSize != file.Size || current.FileName != safeFileName {
 			logger.Errorf(ctx, "Failed to point knowledge %s at its replacement file: %v", existing.ID, err)
 			s.discardReplacementFile(cleanupCtx, fileSvc, existing.TenantID, existing.ID, newPath)
 			return nil, err

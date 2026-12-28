@@ -61,7 +61,10 @@ func reparseCleanupPG(t *testing.T) *gorm.DB {
 	defer func() { assert.NoError(t, conn.Close()) }()
 	var database, role, host string
 	var version int
-	require.NoError(t, conn.QueryRowContext(ctx, "SELECT current_database(),current_user,host(inet_server_addr()),current_setting('server_version_num')::integer").Scan(&database, &role, &host, &version))
+	require.NoError(t, conn.QueryRowContext(ctx, "SELECT"+""+""+""+""+""+""+""+""+""+""+""+""+
+		""+""+""+""+""+""+""+
+		" current_database(),current_user,host(inet_server_addr()),current_setting('server_version_num')::integer").
+		Scan(&database, &role, &host, &version))
 	require.Equal(t, cfg.Database, database)
 	require.Equal(t, cfg.User, role)
 	require.Equal(t, "127.0.0.1", host)
@@ -82,7 +85,9 @@ func reparseCleanupPG(t *testing.T) *gorm.DB {
 	db, err := gorm.Open(postgres.New(postgres.Config{Conn: pool}), &gorm.Config{})
 	require.NoError(t, err)
 	// These tests exercise repository transactions, not the full app migration.
-	require.NoError(t, db.AutoMigrate(&types.Tenant{}, &types.KnowledgeBase{}, &types.Knowledge{}, &types.TaskPendingOp{}, &types.KnowledgeProcessingSpan{}, &types.User{}, &types.TenantMember{}, &types.KnowledgeReparseCleanup{}))
+	require.NoError(t, db.AutoMigrate(&types.Tenant{}, &types.KnowledgeBase{}, &types.Knowledge{},
+		&types.TaskPendingOp{}, &types.KnowledgeProcessingSpan{}, &types.User{}, &types.TenantMember{},
+		&types.KnowledgeReparseCleanup{}))
 	return db
 }
 
@@ -94,16 +99,31 @@ func TestReparseCleanupPostgresAccounting(t *testing.T) {
 			require.NoError(t, db.Create(&tenant).Error)
 			kb := types.KnowledgeBase{ID: uuid.NewString(), TenantID: tenant.ID, Name: "synthetic", Type: "document"}
 			require.NoError(t, db.Create(&kb).Error)
-			user := types.User{ID: uuid.NewString(), Username: uuid.NewString(), Email: uuid.NewString() + "@synthetic.invalid", PasswordHash: "synthetic-unused", IsActive: true, TenantID: tenant.ID}
+			user := types.User{ID: uuid.NewString(), Username: uuid.NewString(), Email: uuid.NewString() +
+				"@synthetic.invalid", PasswordHash: "synthetic-unused", IsActive: true, TenantID: tenant.ID}
 			require.NoError(t, db.Create(&user).Error)
-			require.NoError(t, db.Create(&types.TenantMember{UserID: user.ID, TenantID: tenant.ID, Role: types.TenantRoleContributor, Status: types.TenantMemberStatusActive}).Error)
-			k := types.Knowledge{ID: uuid.NewString(), TenantID: tenant.ID, KnowledgeBaseID: kb.ID, Type: "file", FilePath: "synthetic-source", StorageSize: 20, ParseStatus: types.ParseStatusCompleted, EnableStatus: "enabled"}
+			require.NoError(t, db.Create(&types.TenantMember{
+				UserID: user.ID, TenantID: tenant.ID,
+				Role: types.TenantRoleContributor, Status: types.TenantMemberStatusActive,
+			}).Error)
+			k := types.Knowledge{
+				ID: uuid.NewString(), TenantID: tenant.ID, KnowledgeBaseID: kb.ID, Type: "file",
+				FilePath: "synthetic-source", StorageSize: 20, ParseStatus: types.ParseStatusCompleted,
+				EnableStatus: "enabled",
+			}
 			require.NoError(t, db.Create(&k).Error)
-			require.NoError(t, db.Create(&types.KnowledgeProcessingSpan{KnowledgeID: k.ID, Attempt: 1, Kind: types.SpanKindRoot, SpanID: uuid.NewString(), Name: "knowledge_processing", Status: types.SpanStatusDone}).Error)
+			require.NoError(t, db.Create(&types.KnowledgeProcessingSpan{
+				KnowledgeID: k.ID, Attempt: 1,
+				Kind: types.SpanKindRoot, SpanID: uuid.NewString(), Name: "knowledge_processing",
+				Status: types.SpanStatusDone,
+			}).Error)
 			base, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			ctx := context.WithValue(base, types.UserIDContextKey, user.ID)
-			ctx = types.WithCaller(ctx, types.Caller{UserID: user.ID, TenantID: tenant.ID, Role: types.TenantRoleContributor})
+			ctx = types.WithCaller(ctx, types.Caller{
+				UserID: user.ID, TenantID: tenant.ID,
+				Role: types.TenantRoleContributor,
+			})
 			ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalWebUser, ID: user.ID})
 			ctx, err := access.WithKBTaskWrite(ctx, &kb, tenant.ID)
 			require.NoError(t, err)
@@ -113,8 +133,12 @@ func TestReparseCleanupPostgresAccounting(t *testing.T) {
 			require.NoError(t, r.TransitionReparseCleanup(ctx, run, "prepared", "external_started"))
 			require.NoError(t, r.TransitionReparseCleanup(ctx, run, "external_started", "external_done"))
 			if mode == "rollback" {
-				require.NoError(t, db.Exec(`CREATE OR REPLACE FUNCTION synthetic_reparse_refuse_debit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic debit refusal'; END $$`).Error)
-				require.NoError(t, db.Exec(fmt.Sprintf(`CREATE TRIGGER synthetic_reparse_refuse BEFORE UPDATE OF storage_used ON tenants FOR EACH ROW WHEN (OLD.id=%d) EXECUTE FUNCTION synthetic_reparse_refuse_debit()`, tenant.ID)).Error)
+				require.NoError(t, db.Exec("CREATE OR REPLACE FUNCTION synthetic_reparse_refuse_debit() RETURNS tr"+
+					"igger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic debit re"+"fusal'; END $$").Error)
+				require.NoError(t, db.
+					Exec(fmt.Sprintf("CREATE TRIGGER synthetic_reparse_refuse BEFORE UPDATE OF storage_used "+
+						"ON tenants FOR EACH ROW WHEN (OLD.id=%d) EXECUTE FUNCTION synthetic_re"+
+						"parse_refuse_debit()", tenant.ID)).Error)
 				require.ErrorContains(t, r.SettleReparseCleanup(ctx, run, &k), "synthetic debit refusal")
 				var unchanged types.Knowledge
 				require.NoError(t, db.First(&unchanged, "id=?", k.ID).Error)
@@ -130,9 +154,13 @@ func TestReparseCleanupPostgresAccounting(t *testing.T) {
 				armed := &atomic.Bool{}
 				armed.Store(true)
 				faultDB := db.Session(&gorm.Session{NewDB: true})
-				faultDB.Statement = &gorm.Statement{DB: faultDB, Context: ctx, ConnPool: &legacyAckLossPool{DB: pool, armed: armed}}
+				faultDB.Statement = &gorm.Statement{DB: faultDB, Context: ctx, ConnPool: &legacyAckLossPool{
+					DB:    pool,
+					armed: armed,
+				}}
 				fault := &knowledgeRepository{db: faultDB}
-				require.ErrorContains(t, fault.SettleReparseCleanup(ctx, run, &k), "acknowledgement loss AFTER real PostgreSQL COMMIT")
+				require.ErrorContains(t, fault.
+					SettleReparseCleanup(ctx, run, &k), "acknowledgement loss AFTER real PostgreSQL COMMIT")
 				require.False(t, armed.Load(), "the actual COMMIT fault was reached")
 			}
 			if mode == "concurrent_ack" {
@@ -172,12 +200,24 @@ func newReparseRaceFixture(t *testing.T, db *gorm.DB) (*knowledgeRepository, *ty
 	require.NoError(t, db.Create(&tenant).Error)
 	kb := types.KnowledgeBase{ID: uuid.NewString(), TenantID: tenant.ID, Name: "synthetic", Type: "document"}
 	require.NoError(t, db.Create(&kb).Error)
-	user := types.User{ID: uuid.NewString(), Username: uuid.NewString(), Email: uuid.NewString() + "@synthetic.invalid", PasswordHash: "synthetic-unused", IsActive: true, TenantID: tenant.ID}
+	user := types.User{ID: uuid.NewString(), Username: uuid.NewString(), Email: uuid.NewString() +
+		"@synthetic.invalid", PasswordHash: "synthetic-unused", IsActive: true, TenantID: tenant.ID}
 	require.NoError(t, db.Create(&user).Error)
-	require.NoError(t, db.Create(&types.TenantMember{UserID: user.ID, TenantID: tenant.ID, Role: types.TenantRoleContributor, Status: types.TenantMemberStatusActive}).Error)
-	k := types.Knowledge{ID: uuid.NewString(), TenantID: tenant.ID, KnowledgeBaseID: kb.ID, Type: "file", FilePath: "synthetic-source", StorageSize: 20, ParseStatus: types.ParseStatusCompleted, EnableStatus: "enabled"}
+	require.NoError(t, db.Create(&types.TenantMember{
+		UserID: user.ID, TenantID: tenant.ID,
+		Role: types.TenantRoleContributor, Status: types.TenantMemberStatusActive,
+	}).Error)
+	k := types.Knowledge{
+		ID: uuid.NewString(), TenantID: tenant.ID, KnowledgeBaseID: kb.ID, Type: "file",
+		FilePath: "synthetic-source", StorageSize: 20, ParseStatus: types.ParseStatusCompleted,
+		EnableStatus: "enabled",
+	}
 	require.NoError(t, db.Create(&k).Error)
-	require.NoError(t, db.Create(&types.KnowledgeProcessingSpan{KnowledgeID: k.ID, Attempt: 1, Kind: types.SpanKindRoot, SpanID: uuid.NewString(), Name: "knowledge_processing", Status: types.SpanStatusDone}).Error)
+	require.NoError(t, db.Create(&types.KnowledgeProcessingSpan{
+		KnowledgeID: k.ID, Attempt: 1,
+		Kind: types.SpanKindRoot, SpanID: uuid.NewString(), Name: "knowledge_processing",
+		Status: types.SpanStatusDone,
+	}).Error)
 	base, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
 	ctx := context.WithValue(base, types.UserIDContextKey, user.ID)

@@ -33,7 +33,11 @@ func (r *reparseMetadataBackends) GetByID(_ context.Context, _ uint64, id string
 	return r.row, nil
 }
 
-func (r *reparseMetadataBackends) GetReparseBackend(ctx context.Context, tenant uint64, id string) (*types.StorageBackend, error) {
+func (r *reparseMetadataBackends) GetReparseBackend(
+	ctx context.Context,
+	tenant uint64,
+	id string,
+) (*types.StorageBackend, error) {
 	return r.GetByID(ctx, tenant, id)
 }
 
@@ -47,7 +51,11 @@ func (r *reparseMetadataResources) GetByHandle(context.Context, string) (*types.
 	return r.row, r.err
 }
 
-func (r *reparseMetadataResources) GetReparseResource(_ context.Context, _ uint64, _ string) (*types.StoredResource, error) {
+func (r *reparseMetadataResources) GetReparseResource(
+	_ context.Context,
+	_ uint64,
+	_ string,
+) (*types.StoredResource, error) {
 	return r.row, r.err
 }
 
@@ -58,13 +66,18 @@ func TestReparseCurrentBackendMetadataThroughProductionWrappers(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(root, "7", "doc", "original.bin"), []byte("synthetic"), 0600))
 	require.NoError(t, os.Mkdir(filepath.Join(root, "not-global"), 0700))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "nested", "bound", "7", "doc"), 0700))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "nested", "bound", "7", "doc", "only.bin"), []byte("bound"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "nested", "bound", "7", "doc", "only.bin"), []byte("bound"),
+		0600))
 	_, err := os.Stat(filepath.Join(root, "7", "doc", "only.bin"))
 	require.ErrorIs(t, err, os.ErrNotExist)
 	_, err = os.Stat(filepath.Join(root, "not-global", "7", "doc", "original.bin"))
 	require.ErrorIs(t, err, os.ErrNotExist)
 	physical := types.BuildStorageBackendPath("bound", "local://7/doc/original.bin")
-	resource := types.StoredResource{Handle: "abcdefghijklmnopqrstuv", TenantID: 7, StorageBackendID: "bound", Provider: "local", PhysicalPath: physical, State: types.ResourceStateActive, Lifecycle: types.ResourceLifecyclePersistent}
+	resource := types.StoredResource{
+		Handle: "abcdefghijklmnopqrstuv", TenantID: 7, StorageBackendID: "bound",
+		Provider: "local", PhysicalPath: physical, State: types.ResourceStateActive,
+		Lifecycle: types.ResourceLifecyclePersistent,
+	}
 	for _, test := range []struct {
 		name   string
 		change func(*types.StorageBackend, *types.Knowledge, *types.StoredResource)
@@ -74,8 +87,16 @@ func TestReparseCurrentBackendMetadataThroughProductionWrappers(t *testing.T) {
 		{"missing", func(_ *types.StorageBackend, k *types.Knowledge, _ *types.StoredResource) {
 			k.FilePath = types.BuildStorageBackendPath("bound", "local://7/doc/missing.bin")
 		}, "missing"},
-		{"backend_tenant_mismatch", func(b *types.StorageBackend, _ *types.Knowledge, _ *types.StoredResource) { b.TenantID = 8 }, "unknown"},
-		{"backend_id_mismatch", func(b *types.StorageBackend, _ *types.Knowledge, _ *types.StoredResource) { b.ID = "other" }, "unknown"},
+		{"backend_tenant_mismatch", func(b *types.StorageBackend, _ *types.Knowledge,
+			_ *types.StoredResource,
+		) {
+			b.TenantID = 8
+		}, "unknown"},
+		{"backend_id_mismatch", func(b *types.StorageBackend, _ *types.Knowledge,
+			_ *types.StoredResource,
+		) {
+			b.ID = "other"
+		}, "unknown"},
 		{"different_root_missing", func(b *types.StorageBackend, _ *types.Knowledge, _ *types.StoredResource) {
 			b.Config.PathPrefix = "not-global"
 		}, "missing"},
@@ -98,7 +119,12 @@ func TestReparseCurrentBackendMetadataThroughProductionWrappers(t *testing.T) {
 		{"disabled", func(b *types.StorageBackend, _ *types.Knowledge, _ *types.StoredResource) {
 			b.Status = types.StorageBackendStatusDisabled
 		}, "unknown"},
-		{"remote", func(b *types.StorageBackend, _ *types.Knowledge, _ *types.StoredResource) { b.Provider = "minio" }, "unknown"},
+		{
+			"remote", func(b *types.StorageBackend, _ *types.Knowledge, _ *types.StoredResource) {
+				b.Provider = "minio"
+			},
+			"unknown",
+		},
 		{"resource", func(_ *types.StorageBackend, k *types.Knowledge, _ *types.StoredResource) {
 			k.FilePath = "resource://abcdefghijklmnopqrstuv"
 		}, "present"},
@@ -112,7 +138,10 @@ func TestReparseCurrentBackendMetadataThroughProductionWrappers(t *testing.T) {
 		}, "unknown"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			backend := types.StorageBackend{ID: "bound", TenantID: 7, Provider: "local", Status: types.StorageBackendStatusActive}
+			backend := types.StorageBackend{
+				ID: "bound", TenantID: 7, Provider: "local",
+				Status: types.StorageBackendStatusActive,
+			}
 			k := types.Knowledge{ID: "doc", TenantID: 7, FilePath: physical}
 			r := resource
 			if test.change != nil {
@@ -121,7 +150,8 @@ func TestReparseCurrentBackendMetadataThroughProductionWrappers(t *testing.T) {
 			catalog := &resourceCatalog{repo: &reparseMetadataResources{row: &r}}
 			repo := &reparseMetadataBackends{row: &backend}
 			resolver := &StorageBackendService{repo: repo}
-			for _, inner := range []interfaces.FileService{filesvc.NewLocalFileService(root, ""), filesvc.NewBackendScopedFileService("bound", filesvc.NewLocalFileService(root, ""))} {
+			for _, inner := range []interfaces.FileService{filesvc.NewLocalFileService(root, ""), filesvc.
+				NewBackendScopedFileService("bound", filesvc.NewLocalFileService(root, ""))} {
 				driver := filesvc.NewResourceCatalogFileService(inner, catalog)
 				svc := &knowledgeService{fileSvc: driver, storageResolver: resolver, resourceCatalog: catalog}
 				require.Equal(t, test.want, svc.reparseSourceExistence(context.Background(), &k))
@@ -142,7 +172,10 @@ func TestReparseMetadataNoFallback(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
 			k := &types.Knowledge{TenantID: 7, ID: "doc", FilePath: path}
-			b := &types.StorageBackend{ID: "bound", TenantID: 7, Provider: "local", Status: types.StorageBackendStatusActive}
+			b := &types.StorageBackend{
+				ID: "bound", TenantID: 7, Provider: "local",
+				Status: types.StorageBackendStatusActive,
+			}
 			backend := &reparseMetadataBackends{row: b}
 			resources := &reparseMetadataResources{row: &types.StoredResource{
 				Handle: "abcdefghijklmnopqrstuv", TenantID: 7, StorageBackendID: "bound", Provider: "local",
@@ -195,7 +228,8 @@ func TestReparseTenantMetadataSQL(t *testing.T) {
 		Handle: handle, TenantID: 7, StorageBackendID: "bound", Provider: "local", PhysicalPath: path,
 		State: types.ResourceStateActive, Lifecycle: types.ResourceLifecyclePersistent, LocationHash: "synthetic",
 	}).Error)
-	require.NoError(t, db.Exec("INSERT INTO storage_backends (id,tenant_id,name,provider,status,config) VALUES (?,?,?,?,?,?)",
+	require.NoError(t, db.Exec("INSERT INTO storage_backends (id,tenant_id,name,provider,status,config) VALUES"+
+		" (?,?,?,?,?,?)",
 		"bound", 7, "local-test", "local", types.StorageBackendStatusActive, `{"path_prefix":"bound-root"}`).Error)
 	type query struct {
 		sql  string
@@ -224,7 +258,8 @@ func TestReparseTenantMetadataSQL(t *testing.T) {
 			case "foreign_backend":
 				k.TenantID, k.FilePath = 8, types.BuildStorageBackendPath("bound", "local://8/doc/a")
 			case "invalid_config":
-				require.NoError(t, db.Exec("UPDATE storage_backends SET config=? WHERE id=?", `{"path_prefix":null}`, "bound").Error)
+				require.NoError(t, db.Exec("UPDATE storage_backends SET config=? WHERE id=?", `{"path_prefix":null}`,
+					"bound").Error)
 			}
 			got := svc.reparseSourceExistence(context.Background(), k)
 			t.Logf("result=%s queries=%d", got, len(queries))
@@ -241,7 +276,8 @@ func TestReparseTenantMetadataSQL(t *testing.T) {
 				require.Len(t, queries, 1)
 				require.Contains(t, queries[0].sql, "tenant_id = ? AND id = ? AND provider = ? AND status = ?")
 				require.GreaterOrEqual(t, len(queries[0].args), 4)
-				require.Equal(t, []any{k.TenantID, "bound", "local", types.StorageBackendStatusActive}, queries[0].args[:4])
+				require.Equal(t, []any{k.TenantID, "bound", "local", types.StorageBackendStatusActive},
+					queries[0].args[:4])
 			}
 			require.Equal(t, want, got)
 		})

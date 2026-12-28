@@ -30,7 +30,10 @@ func (s *knowledgeService) CheckKnowledgeReparse(ctx context.Context, id string)
 	if err = s.ValidateKnowledgeReparse(ctx, id); err != nil {
 		return nil, err
 	}
-	out := &KnowledgeReparseCheck{Protocol: "ordinary", Reference: "unknown", Existence: "unknown", Readability: "unknown", Processing: "idle", OldWork: "unknown", Action: "check_only"}
+	out := &KnowledgeReparseCheck{
+		Protocol: "ordinary", Reference: "unknown", Existence: "unknown",
+		Readability: "unknown", Processing: "idle", OldWork: "unknown", Action: "check_only",
+	}
 	if k.ParseStatus == types.ParseStatusFinalizing {
 		out.Processing = "finalizing"
 		out.OldWork = "possible"

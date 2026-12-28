@@ -35,7 +35,12 @@ type reparseEntryCleanupStore interface {
 type reparseEntryExecutionStore interface {
 	ReparseExecutionReady(context.Context) error
 	FindReparseCleanup(context.Context, *types.Knowledge, string) (*types.KnowledgeReparseCleanup, error)
-	FinalizeReparseCleanup(context.Context, *types.KnowledgeReparseCleanup, *types.Knowledge, types.DocumentProcessPayload) (*types.KnowledgeReparseCleanup, error)
+	FinalizeReparseCleanup(
+		context.Context,
+		*types.KnowledgeReparseCleanup,
+		*types.Knowledge,
+		types.DocumentProcessPayload,
+	) (*types.KnowledgeReparseCleanup, error)
 	TransitionReparseDispatch(context.Context, *types.KnowledgeReparseCleanup, string, string) error
 	ReceiveReparseDocument(context.Context, string, string, string, []byte) (context.Context, bool, error)
 }
@@ -80,7 +85,13 @@ func (r *reparseEntryReadCounter) Read(context.Context, *types.ReadRequest) (*ty
 	return nil, errors.New("unexpected synthetic document read")
 }
 
-func (r *reparseEntryRepository) ReceiveReparseDocument(ctx context.Context, id, queue, taskID string, body []byte) (context.Context, bool, error) {
+func (r *reparseEntryRepository) ReceiveReparseDocument(
+	ctx context.Context,
+	id,
+	queue,
+	taskID string,
+	body []byte,
+) (context.Context, bool, error) {
 	r.receiveHits++
 	admitted, first, err := r.reparseEntryExecutionStore.ReceiveReparseDocument(ctx, id, queue, taskID, body)
 	if err == nil && first {
@@ -100,7 +111,11 @@ func (r *reparseEntryRepository) ReceiveReparseDocument(ctx context.Context, id,
 	return admitted, first, err
 }
 
-func (r *reparseEntryRepository) GetKnowledgeByID(ctx context.Context, tenant uint64, id string) (*types.Knowledge, error) {
+func (r *reparseEntryRepository) GetKnowledgeByID(
+	ctx context.Context,
+	tenant uint64,
+	id string,
+) (*types.Knowledge, error) {
 	if armed, _ := ctx.Value(reparseEntryReadFaultKey{}).(bool); armed && r.readFault != nil {
 		err := r.readFault
 		r.readFault = nil
@@ -110,12 +125,20 @@ func (r *reparseEntryRepository) GetKnowledgeByID(ctx context.Context, tenant ui
 	return r.KnowledgeRepository.GetKnowledgeByID(ctx, tenant, id)
 }
 
-func (r *reparseEntryRepository) LoadPersonalReparseMetadata(ctx context.Context, id string) (*repository.PersonalReparseMetadata, error) {
+func (r *reparseEntryRepository) LoadPersonalReparseMetadata(
+	ctx context.Context,
+	id string,
+) (*repository.PersonalReparseMetadata, error) {
 	r.protocolCalls++
 	return r.protocol.LoadPersonalReparseMetadata(ctx, id)
 }
 
-func (r *reparseEntryRepository) PrepareReparseCleanup(ctx context.Context, k *types.Knowledge, attempt int, proof string) (*types.KnowledgeReparseCleanup, error) {
+func (r *reparseEntryRepository) PrepareReparseCleanup(
+	ctx context.Context,
+	k *types.Knowledge,
+	attempt int,
+	proof string,
+) (*types.KnowledgeReparseCleanup, error) {
 	r.proofs = append(r.proofs, proof)
 	return r.reparseEntryCleanupStore.PrepareReparseCleanup(ctx, k, attempt, proof)
 }
@@ -149,7 +172,12 @@ func (*reparseEntryIndex) Support() []types.RetrieverType {
 	return []types.RetrieverType{types.VectorRetrieverType}
 }
 
-func (i *reparseEntryIndex) DeleteByKnowledgeIDList(_ context.Context, ids []string, dimensions int, kind string) error {
+func (i *reparseEntryIndex) DeleteByKnowledgeIDList(
+	_ context.Context,
+	ids []string,
+	dimensions int,
+	kind string,
+) error {
 	i.deletes = append(i.deletes, fmt.Sprintf("%v/%d/%s", ids, dimensions, kind))
 	for _, id := range ids {
 		delete(i.indexed, id)
@@ -162,7 +190,9 @@ type reparseEntryRegistry struct {
 	index *reparseEntryIndex
 }
 
-func (r reparseEntryRegistry) GetRetrieveEngineService(kind types.RetrieverEngineType) (interfaces.RetrieveEngineService, error) {
+func (r reparseEntryRegistry) GetRetrieveEngineService(kind types.RetrieverEngineType) (
+	interfaces.RetrieveEngineService, error,
+) {
 	if kind != types.PostgresRetrieverEngineType {
 		return nil, fmt.Errorf("unexpected synthetic retrieval engine: %v", kind)
 	}
@@ -175,7 +205,11 @@ type reparseEntryChunkProbe struct {
 	imageHits   int
 }
 
-func (r *reparseEntryChunkProbe) ListImageInfoByKnowledgeIDs(ctx context.Context, tenant uint64, ids []string) ([]interfaces.ChunkImageInfo, error) {
+func (r *reparseEntryChunkProbe) ListImageInfoByKnowledgeIDs(
+	ctx context.Context,
+	tenant uint64,
+	ids []string,
+) ([]interfaces.ChunkImageInfo, error) {
 	r.imageChecks++
 	rows, err := r.ChunkRepository.ListImageInfoByKnowledgeIDs(ctx, tenant, ids)
 	if err == nil {
@@ -221,7 +255,8 @@ func (q *reparseEntryQueue) Enqueue(task *asynq.Task, opts ...asynq.Option) (*as
 	if q.tasks[key] != nil {
 		return nil, asynq.ErrTaskIDConflict
 	}
-	info := &asynq.TaskInfo{ID: id, Queue: queue, Type: task.Type(), Payload: append([]byte(nil), task.Payload()...), State: asynq.TaskStatePending}
+	info := &asynq.TaskInfo{ID: id, Queue: queue, Type: task.Type(), Payload: append([]byte(nil), task.
+		Payload()...), State: asynq.TaskStatePending}
 	requested := *info
 	requested.Payload = append([]byte(nil), info.Payload...)
 	q.requested = &requested
@@ -287,19 +322,27 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 			// not deployment or PG locking, and uses real migrated asset tables.
 			require.NoError(t, db.AutoMigrate(&types.KnowledgeReparseCleanup{}))
 			require.NoError(t, db.Exec("UPDATE users SET is_active=true WHERE id='A'").Error)
-			require.NoError(t, db.Exec("UPDATE tenant_members SET role='contributor' WHERE user_id='A' AND tenant_id=1").Error)
+			require.NoError(t, db.
+				Exec("UPDATE tenant_members SET role='contributor' WHERE user_id='A' AND tenant_id=1").Error)
 
 			const body = "synthetic original\n"
-			kb := types.KnowledgeBase{ID: "reparse-entry-kb", TenantID: 1, Name: "synthetic", Type: "document", EmbeddingModelID: "synthetic", SummaryModelID: "synthetic"}
+			kb := types.KnowledgeBase{
+				ID: "reparse-entry-kb", TenantID: 1, Name: "synthetic", Type: "document",
+				EmbeddingModelID: "synthetic", SummaryModelID: "synthetic",
+			}
 			require.NoError(t, db.Create(&kb).Error)
-			backend := types.StorageBackend{ID: "reparse-entry-backend", TenantID: 1, Name: "synthetic local", Provider: "local", Status: types.StorageBackendStatusActive}
+			backend := types.StorageBackend{
+				ID: "reparse-entry-backend", TenantID: 1, Name: "synthetic local",
+				Provider: "local", Status: types.StorageBackendStatusActive,
+			}
 			require.NoError(t, db.Create(&backend).Error)
 			base := t.TempDir()
 			t.Setenv("LOCAL_STORAGE_BASE_DIR", base)
 			doc := types.Knowledge{
 				ID: "reparse-entry-doc", TenantID: 1, KnowledgeBaseID: kb.ID, Type: "file", Channel: "web",
 				Title: "original", FileName: "original.md", FileType: "md", FileSize: int64(len(body)),
-				FileHash: md5Hex(body), FilePath: types.BuildStorageBackendPath(backend.ID, "local://1/reparse-entry-doc/original.md"),
+				FileHash: md5Hex(body), FilePath: types.BuildStorageBackendPath(backend.ID,
+					"local://1/reparse-entry-doc/original.md"),
 				ParseStatus: types.ParseStatusFinalizing, EnableStatus: "enabled", StorageSize: 20,
 				PendingSubtasksCount: 1, EmbeddingModelID: "synthetic",
 			}
@@ -309,12 +352,14 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 			catalog := NewResourceCatalog(repository.NewResourceRepository(db))
 			digest := sha256.Sum256([]byte(body))
 			reference, err := catalog.Register(context.Background(), 1, doc.FilePath, interfaces.ResourceRegistration{
-				Kind: "file", OriginalName: doc.FileName, Size: doc.FileSize, ContentHash: hex.EncodeToString(digest[:]),
+				Kind: "file", OriginalName: doc.FileName, Size: doc.FileSize,
+				ContentHash: hex.EncodeToString(digest[:]),
 			})
 			require.NoError(t, err)
 			doc.FilePath = reference
 			require.NoError(t, db.Create(&doc).Error)
-			require.NoError(t, catalog.Bind(context.Background(), reference, types.ResourceOwnerKnowledge, doc.ID, types.ResourceRelationSourceFile))
+			require.NoError(t, catalog.Bind(context.Background(), reference, types.ResourceOwnerKnowledge, doc.ID,
+				types.ResourceRelationSourceFile))
 			chunk := types.Chunk{
 				ID: "reparse-entry-chunk", TenantID: 1, KnowledgeBaseID: kb.ID,
 				KnowledgeID: doc.ID, ChunkType: types.ChunkTypeText, Content: "synthetic earlier chunk",
@@ -358,7 +403,9 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 				"storage_used": 100, "retriever_engines": engines,
 			}).Error)
 			var member types.TenantMember
-			require.NoError(t, db.Where("user_id=? AND tenant_id=? AND status=?", "A", 1, types.TenantMemberStatusActive).Take(&member).Error)
+			require.NoError(t, db.
+				Where("user_id=? AND tenant_id=? AND status=?", "A", 1, types.TenantMemberStatusActive).
+				Take(&member).Error)
 			caller := types.Caller{UserID: "A", TenantID: 1, Role: member.Role}
 			baseContext := types.WithPrincipal(types.WithCaller(context.Background(), caller),
 				types.Principal{Type: types.PrincipalWebUser, ID: "A"})
@@ -366,7 +413,8 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 			kbs := repository.NewKnowledgeBaseRepository(db)
 			persistedKB, err := kbs.GetKnowledgeBaseByID(baseContext, kb.ID)
 			require.NoError(t, err)
-			grant, err := access.ResolveKB(baseContext, access.KBRequest{Caller: caller}, persistedKB, types.OrgRoleEditor, nil, nil)
+			grant, err := access.ResolveKB(baseContext, access.KBRequest{Caller: caller}, persistedKB,
+				types.OrgRoleEditor, nil, nil)
 			require.NoError(t, err)
 			ctx := grant.Context(baseContext)
 			require.NoError(t, access.RequireKBWrite(ctx, persistedKB))
@@ -392,7 +440,8 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 			s := newReparseHarness(t, types.ParseStatusFinalizing).svc
 			s.repo, s.kbService, s.tenantRepo = observed, reparseEntryKB{repo: kbs}, tenantRepo
 			s.taskPendingRepo = repository.NewTaskPendingOpsRepository(db)
-			s.storageResolver = NewStorageBackendServiceWithResources(repository.NewStorageBackendRepository(db), db, catalog)
+			s.storageResolver = NewStorageBackendServiceWithResources(repository.
+				NewStorageBackendRepository(db), db, catalog)
 			s.resourceCatalog = catalog
 			loader := NewAssetResourceAccessLoader(db, repository.NewTenantAPIKeyRepository(db), nil, nil,
 				NewDocumentReadPolicy(false, nil), nil)
@@ -412,7 +461,8 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 				var chunkCount, rootCount int64
 				require.NoError(t, db.Where("scope_id=? AND dedup_key=?", kb.ID, doc.ID).Find(&ops).Error)
 				require.NoError(t, db.Model(&types.Chunk{}).Where("id=?", chunk.ID).Count(&chunkCount).Error)
-				require.NoError(t, db.Model(&types.KnowledgeProcessingSpan{}).Where("knowledge_id=? AND kind=?", doc.ID, types.SpanKindRoot).Count(&rootCount).Error)
+				require.NoError(t, db.Model(&types.KnowledgeProcessingSpan{}).
+					Where("knowledge_id=? AND kind=?", doc.ID, types.SpanKindRoot).Count(&rootCount).Error)
 				return row, account, ops, chunkCount, rootCount
 			}
 			before, account, ops, chunkCount, rootCount := reload()
@@ -435,7 +485,8 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 				got, callErr := s.ReparseKnowledge(requestCtx, doc.ID, nil)
 				require.Equal(t, n, observed.protocolCalls, "entry must call the real protocol projection")
 				row, used, pending, remainingChunks, roots := reload()
-				t.Logf("leaf=%s request=%d prepare_calls=%d error=%v used=%d size=%d pending=%d chunks=%d roots=%d index_deletes=%d sends=%d stops=%d",
+				t.Logf("leaf=%s request=%d prepare_calls=%d error=%v used=%d size=%d pending=%d chunks=%d"+
+					" roots=%d index_deletes=%d sends=%d stops=%d",
 					mode, n, len(observed.proofs)-priorProofs, callErr, used.StorageUsed, row.StorageSize,
 					len(pending), remainingChunks, roots, len(index.deletes), queue.sends, queue.stops)
 				disk, e := os.ReadFile(source)
@@ -447,11 +498,13 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 					assert.Equal(t, 1, queue.observations-priorObservations)
 					assert.Equal(t, 1, chunks.imageChecks-priorImageChecks)
 					assert.Equal(t, 1, chunks.imageHits, "must actually observe the image before refusal")
-					assert.Len(t, observed.proofs[priorProofs:], 0, "image refusal must precede Prepare and original task removal")
+					assert.Len(t, observed.proofs[priorProofs:], 0,
+						"image refusal must precede Prepare and original task removal")
 				} else if (mode != "success_and_ack" && !strings.HasPrefix(mode, "receive_") &&
 					!strings.HasPrefix(mode, "ack_")) || n == 1 {
 					assert.Equal(t, 1, queue.observations-priorObservations)
-					if assert.Len(t, observed.proofs[priorProofs:], 1, "must reach real Prepare after original authorization") {
+					if assert.Len(t, observed.proofs[priorProofs:], 1,
+						"must reach real Prepare after original authorization") {
 						proof, e := hex.DecodeString(observed.proofs[priorProofs])
 						assert.NoError(t, e)
 						assert.Len(t, proof, 32)
@@ -577,7 +630,15 @@ func TestReparseNonFileRetainsExistingProtocol(t *testing.T) {
 
 // Use an actual SDK server to supply task ID/queue context. No synthetic
 // context key or helper-only replacement of ProcessDocument is involved.
-func exerciseReparseEntryReceive(t *testing.T, s *knowledgeService, repo *reparseEntryRepository, q *reparseEntryQueue, db *gorm.DB, kid, mode string) {
+func exerciseReparseEntryReceive(
+	t *testing.T,
+	s *knowledgeService,
+	repo *reparseEntryRepository,
+	q *reparseEntryQueue,
+	db *gorm.DB,
+	kid,
+	mode string,
+) {
 	t.Helper()
 	reader := &reparseEntryReadCounter{}
 	s.documentReader = reader
@@ -590,7 +651,10 @@ func exerciseReparseEntryReceive(t *testing.T, s *knowledgeService, repo *repars
 	opt := asynq.RedisClientOpt{Addr: redis.Addr()}
 	client := asynq.NewClient(opt)
 	t.Cleanup(func() { _ = client.Close() })
-	worker := asynq.NewServer(opt, asynq.Config{Concurrency: 1, Queues: map[string]int{info.Queue: 1}, TaskCheckInterval: 10 * time.Millisecond, ShutdownTimeout: time.Second, LogLevel: asynq.FatalLevel})
+	worker := asynq.NewServer(opt, asynq.Config{
+		Concurrency: 1, Queues: map[string]int{info.Queue: 1},
+		TaskCheckInterval: 10 * time.Millisecond, ShutdownTimeout: time.Second, LogLevel: asynq.FatalLevel,
+	})
 	type receipt struct{ DispatchState, ExecutionState, ExecutionOwner string }
 	type result struct {
 		first, second, stateErr error
@@ -603,13 +667,15 @@ func exerciseReparseEntryReceive(t *testing.T, s *knowledgeService, repo *repars
 		queue, _ := asynq.GetQueueName(ctx)
 		first := s.ProcessDocument(ctx, task)
 		var firstState receipt
-		stateErr := db.Table("knowledge_reparse_cleanups").Where("knowledge_id=? AND task_id=? AND task_queue=?", kid, id, queue).Take(&firstState).Error
+		stateErr := db.Table("knowledge_reparse_cleanups").
+			Where("knowledge_id=? AND task_id=? AND task_queue=?", kid, id, queue).Take(&firstState).Error
 		second := s.ProcessDocument(ctx, task)
 		done <- result{first: first, second: second, stateErr: stateErr, id: id, queue: queue, afterFirst: firstState}
 		return nil
 	})))
 	t.Cleanup(worker.Shutdown)
-	_, err := client.Enqueue(asynq.NewTask(info.Type, info.Payload), asynq.TaskID(info.ID), asynq.Queue(info.Queue), asynq.MaxRetry(0))
+	_, err := client.Enqueue(asynq.NewTask(info.Type, info.Payload), asynq.TaskID(info.ID), asynq.Queue(info.Queue),
+		asynq.MaxRetry(0))
 	require.NoError(t, err)
 	var got result
 	select {
@@ -618,7 +684,9 @@ func exerciseReparseEntryReceive(t *testing.T, s *knowledgeService, repo *repars
 		t.Fatal("real SDK receive window did not finish")
 	}
 	// Record target reach BEFORE the first classification assertion.
-	t.Logf("receive=%s sdk_id_match=%t sdk_queue_match=%t calls=%d read_faults=%d document_reads=%d first=%v second=%v sends=%d", mode, got.id == info.ID, got.queue == info.Queue, repo.receiveHits, repo.readFaults, reader.calls, got.first, got.second, q.sends)
+	t.Logf("receive=%s sdk_id_match=%t sdk_queue_match=%t calls=%d read_faults=%d"+
+		" document_reads=%d first=%v second=%v sends=%d", mode, got.id == info.ID, got.queue == info.Queue,
+		repo.receiveHits, repo.readFaults, reader.calls, got.first, got.second, q.sends)
 	require.Equal(t, info.ID, got.id)
 	require.Equal(t, info.Queue, got.queue)
 	require.Equal(t, 2, repo.receiveHits)
@@ -632,10 +700,12 @@ func exerciseReparseEntryReceive(t *testing.T, s *knowledgeService, repo *repars
 		require.ErrorIs(t, got.first, errReparseEntryRetryRead)
 		require.Equal(t, 1, repo.readFaults)
 	}
-	require.ErrorIs(t, got.second, types.ErrReparseCleanupReview, "a transport receipt is not proof that parent processing completed")
+	require.ErrorIs(t, got.second, types.ErrReparseCleanupReview,
+		"a transport receipt is not proof that parent processing completed")
 	var state receipt
 	require.NoError(t, got.stateErr)
-	require.NoError(t, db.Table("knowledge_reparse_cleanups").Where("knowledge_id=? AND task_id=? AND task_queue=?", kid, info.ID, info.Queue).Take(&state).Error)
+	require.NoError(t, db.Table("knowledge_reparse_cleanups").
+		Where("knowledge_id=? AND task_id=? AND task_queue=?", kid, info.ID, info.Queue).Take(&state).Error)
 	require.Equal(t, got.afterFirst, state, "the duplicate must not change the first receipt")
 	require.Equal(t, "received", state.DispatchState)
 	if mode == "receive_commit_lost" {

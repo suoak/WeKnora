@@ -11,7 +11,11 @@ import (
 
 // This path deliberately does not call ResolveFileService: that factory may
 // initialize remote providers. Use only tenant-scoped registry reads.
-func (s *StorageBackendService) checkReparseSourceMetadata(ctx context.Context, catalog interfaces.ResourceCatalog, k *types.Knowledge) string {
+func (s *StorageBackendService) checkReparseSourceMetadata(
+	ctx context.Context,
+	catalog interfaces.ResourceCatalog,
+	k *types.Knowledge,
+) string {
 	backend, path, err := s.resolveReparseSourceBinding(ctx, catalog, k)
 	if err != nil {
 		return "unknown"
@@ -19,7 +23,12 @@ func (s *StorageBackendService) checkReparseSourceMetadata(ctx context.Context, 
 	return filesvc.CheckCurrentLocalBackendMetadata(ctx, backend, path, k.TenantID, k.ID)
 }
 
-func (s *StorageBackendService) withReparseSourceFile(ctx context.Context, catalog interfaces.ResourceCatalog, k *types.Knowledge, use func(*os.File, os.FileInfo) error) error {
+func (s *StorageBackendService) withReparseSourceFile(
+	ctx context.Context,
+	catalog interfaces.ResourceCatalog,
+	k *types.Knowledge,
+	use func(*os.File, os.FileInfo) error,
+) error {
 	backend, path, err := s.resolveReparseSourceBinding(ctx, catalog, k)
 	if err != nil {
 		return err
@@ -27,7 +36,11 @@ func (s *StorageBackendService) withReparseSourceFile(ctx context.Context, catal
 	return filesvc.WithCurrentLocalBackendFile(ctx, backend, path, k.TenantID, k.ID, use)
 }
 
-func (s *StorageBackendService) resolveReparseSourceBinding(ctx context.Context, catalog interfaces.ResourceCatalog, k *types.Knowledge) (*types.StorageBackend, string, error) {
+func (s *StorageBackendService) resolveReparseSourceBinding(
+	ctx context.Context,
+	catalog interfaces.ResourceCatalog,
+	k *types.Knowledge,
+) (*types.StorageBackend, string, error) {
 	if s == nil || s.repo == nil || k == nil || k.TenantID == 0 || ctx.Err() != nil {
 		return nil, "", types.ErrReparseCleanupReview
 	}
@@ -47,7 +60,10 @@ func (s *StorageBackendService) resolveReparseSourceBinding(ctx context.Context,
 			return nil, "", types.ErrReparseCleanupReview
 		}
 		resource, err := scoped.GetReparseResource(ctx, k.TenantID, handle)
-		if err != nil || resource == nil || resource.Handle != handle || resource.TenantID != k.TenantID || resource.StorageBackendID == "" || resource.State != types.ResourceStateActive || resource.DeletedAt.Valid || resource.Lifecycle != types.ResourceLifecyclePersistent || resource.ExpiresAt != nil || resource.Provider != "local" {
+		if err != nil || resource == nil || resource.Handle != handle || resource.TenantID != k.TenantID ||
+			resource.StorageBackendID == "" || resource.State != types.ResourceStateActive ||
+			resource.DeletedAt.Valid || resource.Lifecycle != types.ResourceLifecyclePersistent ||
+			resource.ExpiresAt != nil || resource.Provider != "local" {
 			return nil, "", types.ErrReparseCleanupReview
 		}
 		path, resourceBackend = resource.PhysicalPath, resource.StorageBackendID
@@ -63,7 +79,9 @@ func (s *StorageBackendService) resolveReparseSourceBinding(ctx context.Context,
 		return nil, "", types.ErrReparseCleanupReview
 	}
 	backend, err := backends.GetReparseBackend(ctx, k.TenantID, backendID)
-	if err != nil || backend == nil || backend.ID != backendID || backend.TenantID != k.TenantID || backend.Provider != "local" || backend.Status != types.StorageBackendStatusActive || backend.DeletedAt.Valid || ctx.Err() != nil {
+	if err != nil || backend == nil || backend.ID != backendID || backend.TenantID != k.TenantID ||
+		backend.Provider != "local" || backend.Status != types.StorageBackendStatusActive || backend.DeletedAt.Valid ||
+		ctx.Err() != nil {
 		return nil, "", types.ErrReparseCleanupReview
 	}
 	return backend, path, nil

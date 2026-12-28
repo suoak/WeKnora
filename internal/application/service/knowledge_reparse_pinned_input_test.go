@@ -50,17 +50,26 @@ func (f *pinnedInputFiles) GetFile(context.Context, string) (io.ReadCloser, erro
 func pinnedSourceFixture(t *testing.T) (*knowledgeService, *types.Knowledge, *types.KnowledgeBase, string) {
 	t.Helper()
 	f := documentaccess.New(t)
-	backend := types.StorageBackend{ID: "pin-backend", TenantID: 1, Name: "synthetic", Provider: "local", Status: types.StorageBackendStatusActive}
+	backend := types.StorageBackend{
+		ID: "pin-backend", TenantID: 1, Name: "synthetic", Provider: "local",
+		Status: types.StorageBackendStatusActive,
+	}
 	require.NoError(t, f.DB.Create(&backend).Error)
 	body := []byte("original input")
 	digest := md5.Sum(body)
-	k := &types.Knowledge{ID: "pin-doc", TenantID: 1, KnowledgeBaseID: "pin-kb", Type: "file", Channel: "web", FileName: "source.txt", FileType: "txt", FileSize: int64(len(body)), FileHash: hex.EncodeToString(digest[:]), FilePath: types.BuildStorageBackendPath(backend.ID, "local://1/pin-doc/source.txt")}
+	k := &types.Knowledge{
+		ID: "pin-doc", TenantID: 1, KnowledgeBaseID: "pin-kb", Type: "file", Channel: "web",
+		FileName: "source.txt", FileType: "txt", FileSize: int64(len(body)),
+		FileHash: hex.EncodeToString(digest[:]),
+		FilePath: types.BuildStorageBackendPath(backend.ID, "local://1/pin-doc/source.txt"),
+	}
 	base := t.TempDir()
 	t.Setenv("LOCAL_STORAGE_BASE_DIR", base)
 	path := filepath.Join(base, "1", k.ID, k.FileName)
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
 	require.NoError(t, os.WriteFile(path, body, 0600))
-	s := &knowledgeService{storageResolver: NewStorageBackendService(repository.NewStorageBackendRepository(f.DB), f.DB)}
+	s := &knowledgeService{storageResolver: NewStorageBackendService(repository.
+		NewStorageBackendRepository(f.DB), f.DB)}
 	return s, k, &types.KnowledgeBase{ID: k.KnowledgeBaseID, TenantID: 1}, path
 }
 
@@ -81,7 +90,10 @@ func TestReparseVerifiedInputSurvivesPathReplacement(t *testing.T) {
 			s.documentReader = reader
 			s.fileSvc = files
 			require.Same(t, reader, s.resolveDocReader(context.Background(), pinnedSyntheticEngine, "txt", false, nil))
-			payload := types.DocumentProcessPayload{TenantID: 1, KnowledgeID: k.ID, KnowledgeBaseID: k.KnowledgeBaseID, FilePath: k.FilePath, FileName: k.FileName, FileType: "txt", ReparseCleanupID: "pin-run", Attempt: 1}
+			payload := types.DocumentProcessPayload{
+				TenantID: 1, KnowledgeID: k.ID, KnowledgeBaseID: k.KnowledgeBaseID,
+				FilePath: k.FilePath, FileName: k.FileName, FileType: "txt", ReparseCleanupID: "pin-run", Attempt: 1,
+			}
 			eff := types.EffectiveProcessConfig{ChunkingConfig: types.ChunkingConfig{
 				ParserEngineRules: []types.ParserEngineRule{
 					{FileTypes: []string{"txt"}, Engine: pinnedSyntheticEngine},
@@ -91,10 +103,16 @@ func TestReparseVerifiedInputSurvivesPathReplacement(t *testing.T) {
 			verified := false
 			err = s.withReparseOriginal(context.Background(), k, func(proof string) error {
 				verified = true
-				run := &types.KnowledgeReparseCleanup{ID: payload.ReparseCleanupID, Owner: "prepare-owner", ActorID: "synthetic", TenantID: 1, KnowledgeID: k.ID, KnowledgeBaseID: k.KnowledgeBaseID, LifecycleVersion: 1, SourceProof: proof}
-				ctx := types.WithReparseDocumentClaim(types.WithReparseCleanupOwner(context.Background(), run), run.ID, "claim-token")
+				run := &types.KnowledgeReparseCleanup{
+					ID: payload.ReparseCleanupID, Owner: "prepare-owner",
+					ActorID: "synthetic", TenantID: 1, KnowledgeID: k.ID, KnowledgeBaseID: k.KnowledgeBaseID,
+					LifecycleVersion: 1, SourceProof: proof,
+				}
+				ctx := types.WithReparseDocumentClaim(types.WithReparseCleanupOwner(context.Background(), run), run.ID,
+					"claim-token")
 				if pin, ok := interface{}(s).(interface {
-					captureReparseInput(context.Context, *types.Knowledge, types.DocumentProcessPayload, string, io.ReadSeeker) (context.Context, error)
+					captureReparseInput(context.Context, *types.Knowledge, types.DocumentProcessPayload, string,
+						io.ReadSeeker) (context.Context, error)
 				}); ok {
 					var err error
 					ctx, err = pin.captureReparseInput(ctx, k, payload, proof, original)
@@ -111,11 +129,14 @@ func TestReparseVerifiedInputSurvivesPathReplacement(t *testing.T) {
 				_, convertErr = s.convert(ctx, payload, kb, k, eff, false)
 				return convertErr
 			})
-			t.Logf("mode=%s validator_hit=%t parser_calls=%d legacy_gets=%d input_matches=%t convert_error=%v enclosing_error=%v", mode, verified, reader.calls, files.gets, string(reader.content) == "original input", convertErr, err)
+			t.Logf("mode=%s validator_hit=%t parser_calls=%d legacy_gets=%d input_matches=%t"+
+				" convert_error=%v enclosing_error=%v", mode, verified, reader.calls, files.gets,
+				string(reader.content) == "original input", convertErr, err)
 			require.True(t, verified)
 			require.NoError(t, convertErr)
 			require.Equal(t, 1, reader.calls)
-			require.Equal(t, "original input", string(reader.content), "DocReader must receive the verified bytes, never a reopened replacement")
+			require.Equal(t, "original input", string(reader.content),
+				"DocReader must receive the verified bytes, never a reopened replacement")
 			if mode != "unchanged" {
 				require.Zero(t, files.gets)
 			}
@@ -135,7 +156,10 @@ func TestReparseInputCannotFallBackWithoutSnapshot(t *testing.T) {
 	s.documentReader = reader
 	s.fileSvc = files
 	require.Same(t, reader, s.resolveDocReader(context.Background(), pinnedSyntheticEngine, "txt", false, nil))
-	payload := types.DocumentProcessPayload{TenantID: 1, KnowledgeID: k.ID, KnowledgeBaseID: k.KnowledgeBaseID, FilePath: k.FilePath, FileName: k.FileName, FileType: "txt", ReparseCleanupID: "pin-run"}
+	payload := types.DocumentProcessPayload{
+		TenantID: 1, KnowledgeID: k.ID, KnowledgeBaseID: k.KnowledgeBaseID,
+		FilePath: k.FilePath, FileName: k.FileName, FileType: "txt", ReparseCleanupID: "pin-run",
+	}
 	eff := types.EffectiveProcessConfig{ChunkingConfig: types.ChunkingConfig{
 		ParserEngineRules: []types.ParserEngineRule{
 			{FileTypes: []string{"txt"}, Engine: pinnedSyntheticEngine},
@@ -163,7 +187,12 @@ type pinnedReadyStore struct {
 	transitions int
 }
 
-func (s *pinnedReadyStore) TransitionReparseDispatch(context.Context, *types.KnowledgeReparseCleanup, string, string) error {
+func (s *pinnedReadyStore) TransitionReparseDispatch(
+	context.Context,
+	*types.KnowledgeReparseCleanup,
+	string,
+	string,
+) error {
 	s.transitions++
 	return nil
 }
@@ -184,7 +213,8 @@ func TestReparseReadyRechecksActualSource(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			s, k, _, path := pinnedSourceFixture(t)
 			var proof string
-			require.NoError(t, s.withReparseOriginal(context.Background(), k, func(p string) error { proof = p; return nil }))
+			require.NoError(t, s.
+				withReparseOriginal(context.Background(), k, func(p string) error { proof = p; return nil }))
 			if mode == "missing" {
 				require.NoError(t, os.Remove(path))
 			}
@@ -195,7 +225,12 @@ func TestReparseReadyRechecksActualSource(t *testing.T) {
 			queue := &pinnedReadyQueue{}
 			s.task = queue
 			store := &pinnedReadyStore{}
-			run := &types.KnowledgeReparseCleanup{ID: "pin-run", Owner: "owner", ActorID: "synthetic", TenantID: 1, KnowledgeID: k.ID, KnowledgeBaseID: k.KnowledgeBaseID, LifecycleVersion: 1, SourceProof: proof, State: "accounted", DispatchState: "ready", ExecutionState: "unclaimed", TaskID: "pin-task", TaskQueue: types.QueueDefault, TaskPayload: []byte(`{}`)}
+			run := &types.KnowledgeReparseCleanup{
+				ID: "pin-run", Owner: "owner", ActorID: "synthetic", TenantID: 1,
+				KnowledgeID: k.ID, KnowledgeBaseID: k.KnowledgeBaseID, LifecycleVersion: 1, SourceProof: proof,
+				State: "accounted", DispatchState: "ready", ExecutionState: "unclaimed", TaskID: "pin-task",
+				TaskQueue: types.QueueDefault, TaskPayload: []byte(`{}`),
+			}
 			err := s.dispatchReparse(context.Background(), store, queue, run)
 			t.Logf("mode=%s transitions=%d enqueues=%d error=%v", mode, store.transitions, queue.sends, err)
 			if mode == "unchanged" {
@@ -244,7 +279,12 @@ type replacementSaveWindowFiles struct {
 	after func()
 }
 
-func (f *replacementSaveWindowFiles) SaveFile(ctx context.Context, file *multipart.FileHeader, tenant uint64, kid string) (string, error) {
+func (f *replacementSaveWindowFiles) SaveFile(
+	ctx context.Context,
+	file *multipart.FileHeader,
+	tenant uint64,
+	kid string,
+) (string, error) {
 	path, err := f.replaceFileStore.SaveFile(ctx, file, tenant, kid)
 	if err == nil {
 		f.after()

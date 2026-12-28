@@ -2642,7 +2642,7 @@ func (h *KnowledgeHandler) ReparseKnowledge(c *gin.Context) {
 		fresh := types.WithLegacyReadScope(effCtx)
 		confirmed, readErr := h.kgService.GetKnowledgeByID(fresh, id)
 		if readErr != nil || confirmed == nil {
-			c.Error(errors.NewInternalServerError("Knowledge reparse request failed"))
+			_ = c.Error(errors.NewInternalServerError("Knowledge reparse request failed"))
 			return
 		}
 		knowledge = confirmed
@@ -3456,7 +3456,10 @@ func (h *KnowledgeHandler) BatchReparseKnowledge(c *gin.Context) {
 		for _, id := range ids {
 			if err := validator.ValidateKnowledgeReparse(ctx, id); err != nil {
 				if appErr, ok := errors.IsAppError(err); ok {
-					_ = c.Error(&errors.AppError{Code: appErr.Code, HTTPCode: appErr.HTTPCode, Message: "Knowledge reparse request failed"})
+					_ = c.Error(&errors.AppError{
+						Code: appErr.Code, HTTPCode: appErr.HTTPCode,
+						Message: "Knowledge reparse request failed",
+					})
 				} else {
 					_ = c.Error(errors.NewInternalServerError("Knowledge reparse request failed"))
 				}

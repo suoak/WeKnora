@@ -122,13 +122,15 @@ func (r *knowledgeSpanRepository) Upsert(ctx context.Context, row *types.Knowled
 				KnowledgeBaseID string
 				TenantID        uint64
 			}
-			if err := tx.Table("knowledges").Select("knowledge_base_id,tenant_id").Where("id=? AND deleted_at IS NULL", row.KnowledgeID).Take(&identity).Error; err != nil {
+			if err := tx.Table("knowledges").Select("knowledge_base_id,tenant_id").
+				Where("id=? AND deleted_at IS NULL", row.KnowledgeID).Take(&identity).Error; err != nil {
 				return err
 			}
 			if err := lockReparseGroup(tx, identity.KnowledgeBaseID); err != nil {
 				return err
 			}
-			if err := rejectReparseHeldWrite(tx, identity.TenantID, identity.KnowledgeBaseID, row.KnowledgeID, row.Attempt); err != nil {
+			if err := rejectReparseHeldWrite(tx, identity.TenantID, identity.KnowledgeBaseID, row.KnowledgeID,
+				row.Attempt); err != nil {
 				return err
 			}
 

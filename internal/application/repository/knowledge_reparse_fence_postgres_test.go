@@ -21,39 +21,54 @@ type reparseRaceActor struct{}
 
 func TestReparseOriginalPendingPostgresFence(t *testing.T) {
 	db := reparseCleanupPG(t)
-	for _, mode := range []string{"claimed_first", "cleanup_first", "late_batch", "prepare_rollback", "prepare_commit_lost"} {
+	for _, mode := range []string{
+		"claimed_first", "cleanup_first", "late_batch", "prepare_rollback",
+		"prepare_commit_lost",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			r, k, ctx := newReparseRaceFixture(t, db)
 			k.PendingSubtasksCount = 1
-			require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", k.ID).Update("pending_subtasks_count", 1).Error)
+			require.NoError(t, db.Model(&types.Knowledge{}).
+				Where("id=?", k.ID).Update("pending_subtasks_count", 1).Error)
 			payload, _ := json.Marshal(map[string]any{"knowledge_id": k.ID, "attempt": 1, "op": "ingest"})
-			op := types.TaskPendingOp{TenantID: k.TenantID, TaskType: types.TypeWikiIngest, Scope: types.TaskScopeKnowledgeBase, ScopeID: k.KnowledgeBaseID, DedupKey: k.ID, Op: "ingest", Payload: payload, EnqueuedAt: time.Now().UTC()}
+			op := types.TaskPendingOp{
+				TenantID: k.TenantID, TaskType: types.TypeWikiIngest,
+				Scope: types.TaskScopeKnowledgeBase, ScopeID: k.KnowledgeBaseID, DedupKey: k.ID, Op: "ingest",
+				Payload: payload, EnqueuedAt: time.Now().UTC(),
+			}
 			pending := &taskPendingOpsRepository{db: db}
 			require.NoError(t, pending.Enqueue(ctx, &op))
 			var original types.TaskPendingOp
 			require.NoError(t, db.First(&original, op.ID).Error)
 			if mode == "claimed_first" {
-				claimed, err := pending.ClaimKnowledge(ctx, types.TypeWikiIngest, types.TaskScopeKnowledgeBase, k.KnowledgeBaseID, k.ID, time.Now().Add(-time.Hour))
+				claimed, err := pending.ClaimKnowledge(ctx, types.TypeWikiIngest, types.TaskScopeKnowledgeBase,
+					k.KnowledgeBaseID, k.ID, time.Now().Add(-time.Hour))
 				require.NoError(t, err)
 				require.Len(t, claimed, 1)
 				require.NotNil(t, claimed[0].ClaimedAt)
 				_, err = r.PrepareReparseCleanup(ctx, k, 1, strings.Repeat("a", 64))
 				require.ErrorIs(t, err, types.ErrReparseCleanupReview)
 				var count int64
-				require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=? AND claimed_at IS NOT NULL", op.ID).Count(&count).Error)
+				require.NoError(t, db.Model(&types.TaskPendingOp{}).
+					Where("id=? AND claimed_at IS NOT NULL", op.ID).Count(&count).Error)
 				require.EqualValues(t, 1, count)
 				return
 			}
 			if mode == "prepare_rollback" {
-				require.NoError(t, db.Exec(`CREATE OR REPLACE FUNCTION synthetic_reparse_refuse_scrub() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic scrub refusal'; END $$`).Error)
-				require.NoError(t, db.Exec(fmt.Sprintf(`CREATE TRIGGER synthetic_reparse_refuse_scrub BEFORE DELETE ON task_pending_ops FOR EACH ROW WHEN (OLD.id=%d) EXECUTE FUNCTION synthetic_reparse_refuse_scrub()`, op.ID)).Error)
+				require.NoError(t, db.Exec("CREATE OR REPLACE FUNCTION synthetic_reparse_refuse_scrub() RETURNS tr"+
+					"igger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic scrub re"+"fusal'; END $$").Error)
+				require.NoError(t, db.
+					Exec(fmt.Sprintf("CREATE TRIGGER synthetic_reparse_refuse_scrub BEFORE DELETE ON task_pe"+
+						"nding_ops FOR EACH ROW WHEN (OLD.id=%d) EXECUTE FUNCTION synthetic_rep"+
+						"arse_refuse_scrub()", op.ID)).Error)
 				_, err := r.PrepareReparseCleanup(ctx, k, 1, strings.Repeat("a", 64))
 				require.ErrorContains(t, err, "synthetic scrub refusal")
 				var found types.TaskPendingOp
 				require.NoError(t, db.First(&found, op.ID).Error)
 				require.Equal(t, original, found)
 				var count int64
-				require.NoError(t, db.Model(&types.KnowledgeReparseCleanup{}).Where("knowledge_id=?", k.ID).Count(&count).Error)
+				require.NoError(t, db.Model(&types.KnowledgeReparseCleanup{}).
+					Where("knowledge_id=?", k.ID).Count(&count).Error)
 				require.Zero(t, count)
 				require.NoError(t, db.Exec("DROP TRIGGER synthetic_reparse_refuse_scrub ON task_pending_ops").Error)
 				return
@@ -66,7 +81,10 @@ func TestReparseOriginalPendingPostgresFence(t *testing.T) {
 				armed := &atomic.Bool{}
 				armed.Store(true)
 				faultDB := db.Session(&gorm.Session{NewDB: true})
-				faultDB.Statement = &gorm.Statement{DB: faultDB, Context: ctx, ConnPool: &legacyAckLossPool{DB: pool, armed: armed}}
+				faultDB.Statement = &gorm.Statement{DB: faultDB, Context: ctx, ConnPool: &legacyAckLossPool{
+					DB:    pool,
+					armed: armed,
+				}}
 				run, err = (&knowledgeRepository{db: faultDB}).PrepareReparseCleanup(ctx, k, 1, strings.Repeat("a", 64))
 				require.ErrorContains(t, err, "acknowledgement loss AFTER real PostgreSQL COMMIT")
 				require.False(t, armed.Load())
@@ -99,11 +117,13 @@ func TestReparseOriginalPendingPostgresFence(t *testing.T) {
 			} else {
 				require.ErrorIs(t, pending.Enqueue(ctx, &late), types.ErrReparseCleanupReview)
 			}
-			claimed, e := pending.ClaimKnowledge(ctx, types.TypeWikiIngest, types.TaskScopeKnowledgeBase, k.KnowledgeBaseID, k.ID, time.Now().Add(-time.Hour))
+			claimed, e := pending.ClaimKnowledge(ctx, types.TypeWikiIngest, types.TaskScopeKnowledgeBase,
+				k.KnowledgeBaseID, k.ID, time.Now().Add(-time.Hour))
 			require.NoError(t, e)
 			require.Empty(t, claimed)
 			var count int64
-			require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("scope_id=?", k.KnowledgeBaseID).Count(&count).Error)
+			require.NoError(t, db.Model(&types.TaskPendingOp{}).
+				Where("scope_id=?", k.KnowledgeBaseID).Count(&count).Error)
 			require.Zero(t, count)
 			var doc types.Knowledge
 			require.NoError(t, db.First(&doc, "id=?", k.ID).Error)
@@ -121,11 +141,13 @@ func TestReparseRootAndCleanupPostgresFence(t *testing.T) {
 		t.Run(order, func(t *testing.T) {
 			r, k, ctx := newReparseRaceFixture(t, db)
 			if order == "active_root_no_op" {
-				require.NoError(t, db.Model(&types.KnowledgeProcessingSpan{}).Where("knowledge_id=?", k.ID).Update("status", types.SpanStatusRunning).Error)
+				require.NoError(t, db.Model(&types.KnowledgeProcessingSpan{}).
+					Where("knowledge_id=?", k.ID).Update("status", types.SpanStatusRunning).Error)
 				_, err := r.PrepareReparseCleanup(ctx, k, 1, strings.Repeat("a", 64))
 				require.ErrorIs(t, err, types.ErrReparseCleanupReview)
 				var count int64
-				require.NoError(t, db.Model(&types.KnowledgeReparseCleanup{}).Where("knowledge_id=?", k.ID).Count(&count).Error)
+				require.NoError(t, db.Model(&types.KnowledgeReparseCleanup{}).
+					Where("knowledge_id=?", k.ID).Count(&count).Error)
 				require.Zero(t, count)
 				return
 			}
@@ -138,20 +160,24 @@ func TestReparseRootAndCleanupPostgresFence(t *testing.T) {
 			var releaseOnce, ownerOnce, waiterOnce sync.Once
 			unlock := func() { releaseOnce.Do(func() { close(release) }) }
 			defer unlock()
-			rootCtx, cancelRoot := context.WithTimeout(context.WithValue(ctx, reparseRaceActor{}, "root"), 15*time.Second)
+			rootCtx, cancelRoot := context.WithTimeout(context.WithValue(ctx, reparseRaceActor{}, "root"),
+				15*time.Second)
 			defer cancelRoot()
-			cleanupCtx, cancelCleanup := context.WithTimeout(context.WithValue(ctx, reparseRaceActor{}, "cleanup"), 15*time.Second)
+			cleanupCtx, cancelCleanup := context.WithTimeout(context.WithValue(ctx, reparseRaceActor{}, "cleanup"),
+				15*time.Second)
 			defer cancelCleanup()
 			name := "reparse-race-" + uuid.NewString()
 			require.NoError(t, db.Callback().Create().Before("gorm:create").Register(name, func(tx *gorm.DB) {
 				actor, _ := tx.Statement.Context.Value(reparseRaceActor{}).(string)
-				target := (actor == "root" && tx.Statement.Table == "knowledge_processing_spans") || (actor == "cleanup" && tx.Statement.Table == "knowledge_reparse_cleanups")
+				target := (actor == "root" && tx.Statement.Table == "knowledge_processing_spans") ||
+					(actor == "cleanup" && tx.Statement.Table == "knowledge_reparse_cleanups")
 				if actor != ownerActor || !target {
 					return
 				}
 				ownerOnce.Do(func() {
 					var pid int
-					if err := tx.Statement.ConnPool.QueryRowContext(tx.Statement.Context, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+					if err := tx.Statement.ConnPool.QueryRowContext(tx.Statement.Context, "SELECT pg_backend_pid()").
+						Scan(&pid); err != nil {
 						_ = tx.AddError(err)
 						return
 					}
@@ -171,7 +197,8 @@ func TestReparseRootAndCleanupPostgresFence(t *testing.T) {
 				}
 				waiterOnce.Do(func() {
 					var pid int
-					if err := tx.Statement.ConnPool.QueryRowContext(tx.Statement.Context, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+					if err := tx.Statement.ConnPool.QueryRowContext(tx.Statement.Context, "SELECT pg_backend_pid()").
+						Scan(&pid); err != nil {
 						_ = tx.AddError(err)
 						return
 					}
@@ -186,7 +213,11 @@ func TestReparseRootAndCleanupPostgresFence(t *testing.T) {
 				workers.Add(1)
 				go func() {
 					defer workers.Done()
-					_, err := roots.CreateRootAttempt(rootCtx, &types.KnowledgeProcessingSpan{KnowledgeID: k.ID, SpanID: uuid.NewString(), Kind: types.SpanKindRoot, Status: types.SpanStatusRunning, Name: "knowledge_processing"})
+					_, err := roots.CreateRootAttempt(rootCtx, &types.KnowledgeProcessingSpan{
+						KnowledgeID: k.ID,
+						SpanID:      uuid.NewString(), Kind: types.SpanKindRoot, Status: types.SpanStatusRunning,
+						Name: "knowledge_processing",
+					})
 					rootResult <- err
 				}()
 			}
@@ -239,7 +270,8 @@ WHERE a.pid=? AND a.granted AND b.pid=? AND NOT b.granted AND a.locktype='adviso
 AND a.classid::bigint=((hashtextextended(?,0)>>32)&4294967295)
 AND a.objid::bigint=(hashtextextended(?,0)&4294967295)
 AND ?=ANY(pg_blocking_pids(?)))`
-				return db.Raw(query, owner, waiter, "reparse:"+k.KnowledgeBaseID, "reparse:"+k.KnowledgeBaseID, owner, waiter).Scan(&blocked).Error == nil && blocked
+				return db.Raw(query, owner, waiter, "reparse:"+k.KnowledgeBaseID, "reparse:"+
+					k.KnowledgeBaseID, owner, waiter).Scan(&blocked).Error == nil && blocked
 			}, 3*time.Second, 10*time.Millisecond)
 			t.Logf("order=%s owner_pid=%d waiter_pid=%d exact_group_lock_observed=true", order, owner, waiter)
 			unlock()
@@ -280,7 +312,10 @@ func TestReparseRootPostgresCommitReceipt(t *testing.T) {
 	armed.Store(true)
 	faultDB := db.Session(&gorm.Session{NewDB: true})
 	faultDB.Statement = &gorm.Statement{DB: faultDB, Context: ctx, ConnPool: &legacyAckLossPool{DB: pool, armed: armed}}
-	request := &types.KnowledgeProcessingSpan{KnowledgeID: k.ID, SpanID: uuid.NewString(), Kind: types.SpanKindRoot, Status: types.SpanStatusRunning, Name: "knowledge_processing"}
+	request := &types.KnowledgeProcessingSpan{
+		KnowledgeID: k.ID, SpanID: uuid.NewString(), Kind: types.SpanKindRoot,
+		Status: types.SpanStatusRunning, Name: "knowledge_processing",
+	}
 	attempt, err := (&knowledgeSpanRepository{db: faultDB}).CreateRootAttempt(ctx, request)
 	require.NoError(t, err)
 	require.Equal(t, 2, attempt)
@@ -292,7 +327,11 @@ func TestReparseRootPostgresCommitReceipt(t *testing.T) {
 	wrong.Metadata = types.JSONMap{"different": true}
 	_, err = (&knowledgeSpanRepository{db: db}).CreateRootAttempt(ctx, &wrong)
 	require.ErrorIs(t, err, types.ErrReparseCleanupReview)
-	_, err = (&knowledgeSpanRepository{db: db}).CreateRootAttempt(ctx, &types.KnowledgeProcessingSpan{KnowledgeID: k.ID, SpanID: uuid.NewString(), Kind: types.SpanKindRoot, Status: types.SpanStatusRunning, Name: "knowledge_processing"})
+	_, err = (&knowledgeSpanRepository{db: db}).
+		CreateRootAttempt(ctx, &types.KnowledgeProcessingSpan{
+			KnowledgeID: k.ID, SpanID: uuid.NewString(),
+			Kind: types.SpanKindRoot, Status: types.SpanStatusRunning, Name: "knowledge_processing",
+		})
 	require.ErrorIs(t, err, types.ErrReparseCleanupReview)
 	var latestAttempt int
 	require.NoError(t, db.Model(&types.KnowledgeProcessingSpan{}).Where("knowledge_id=?", k.ID).Select("MAX(attempt)").

@@ -165,7 +165,8 @@ func TestReparseKnowledgePendingCleanupFailureStopsReplacement(t *testing.T) {
 			_, err := h.svc.ReparseKnowledge(h.ctx, h.original.ID, nil)
 
 			require.ErrorIs(t, err, injected)
-			require.Equal(t, []string{"scrub:" + WikiOpIngest + ":knowledge-1"}, h.events, "injection was reached, no dequeue or enqueue")
+			require.Equal(t, []string{"scrub:" + WikiOpIngest +
+				":knowledge-1"}, h.events, "injection was reached, no dequeue or enqueue")
 			require.Equal(t, before, h.repo.row)
 			require.Zero(t, h.svc.spanTracker.(*attemptTracker).opened)
 			require.Empty(t, h.tasks.payloads)

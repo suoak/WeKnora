@@ -43,8 +43,12 @@ func TestPersonalReparseAdmissionRedaction(t *testing.T) {
 		{"ordinary", http.MethodPost, nil, 200, nil},
 		{"managed", http.MethodPost, managed, 409, apperrors.ErrConflict},
 		{"forbidden", http.MethodPost, apperrors.NewForbiddenError(marker), 403, apperrors.ErrForbidden},
-		{"unavailable", http.MethodPost, apperrors.NewServiceUnavailableError(marker), 503, apperrors.ErrServiceUnavailable},
-		{"restricted", http.MethodPost, fmt.Errorf("%s: %w", marker, types.ErrLegacySourceRestricted), 403, "source_access_restricted"},
+		{"unavailable", http.MethodPost, apperrors.
+			NewServiceUnavailableError(marker), 503, apperrors.ErrServiceUnavailable},
+		{
+			"restricted", http.MethodPost, fmt.Errorf("%s: %w", marker, types.ErrLegacySourceRestricted), 403,
+			"source_access_restricted",
+		},
 		{"unexpected", http.MethodPost, errors.New(marker), 500, apperrors.ErrInternalServer},
 		{"check_managed", http.MethodGet, managed, 409, apperrors.ErrConflict},
 		{"check_ordinary", http.MethodGet, nil, 200, nil},

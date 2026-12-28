@@ -2,12 +2,13 @@ package file
 
 import (
 	"context"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	"github.com/stretchr/testify/require"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/stretchr/testify/require"
 )
 
 type noReparseIO struct{ interfaces.FileService } // Any provider I/O would panic.
@@ -25,9 +26,17 @@ func TestReparseBoundLocalMetadata(t *testing.T) {
 		tenant     uint64
 		want       string
 	}{
-		{"present", bound, 7, "present"}, {"missing", types.BuildStorageBackendPath("bound", "local://7/doc/missing.bin"), 7, "missing"},
-		{"wrong_tenant", bound, 8, "unknown"}, {"wrong_backend", types.BuildStorageBackendPath("other", "local://7/doc/original.bin"), 7, "unknown"},
-		{"unbound", "local://7/doc/original.bin", 7, "unknown"}, {"url", "https://synthetic.invalid/body", 7, "unknown"},
+		{"present", bound, 7, "present"},
+		{"missing", types.BuildStorageBackendPath("bound",
+			"local://7/doc/missing.bin"), 7, "missing"},
+		{"wrong_tenant", bound, 8, "unknown"},
+		{"wrong_backend", types.BuildStorageBackendPath("other",
+			"local://7/doc/original.bin"), 7, "unknown"},
+		{"unbound", "local://7/doc/original.bin", 7, "unknown"},
+		{
+			"url", "https://synthetic.invalid/body", 7,
+			"unknown",
+		},
 		{"traversal", types.BuildStorageBackendPath("bound", "local://7/doc/../original.bin"), 7, "unknown"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

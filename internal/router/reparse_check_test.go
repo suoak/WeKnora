@@ -1,12 +1,13 @@
 package router
 
 import (
+	"net/http/httptest"
+	"testing"
+
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/middleware"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
-	"net/http/httptest"
-	"testing"
 )
 
 func TestReparseCheckProtocolEquivalentAndRedacted(t *testing.T) {
@@ -16,8 +17,10 @@ func TestReparseCheckProtocolEquivalentAndRedacted(t *testing.T) {
 		err    error
 		status int
 	}{
-		{"ordinary", nil, 200}, {"unauthorized", apperrors.NewForbiddenError("private path"), 403},
-		{"managed", apperrors.NewConflictError("private source").WithDetails(map[string]any{"data_source_id": "must-not-leak"}), 409},
+		{"ordinary", nil, 200},
+		{"unauthorized", apperrors.NewForbiddenError("private path"), 403},
+		{"managed", apperrors.NewConflictError("private source").
+			WithDetails(map[string]any{"data_source_id": "must-not-leak"}), 409},
 		{"unavailable", apperrors.NewServiceUnavailableError("private failure"), 503},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -25,7 +28,11 @@ func TestReparseCheckProtocolEquivalentAndRedacted(t *testing.T) {
 			r := gin.New()
 			r.Use(middleware.ErrorHandler())
 			storageReached := 0
-			r.GET("/knowledge/:id/reparse-check", guard.PersonalReparseCheckAdmission("id"), func(c *gin.Context) { storageReached++; c.JSON(200, gin.H{"success": true}) })
+			r.GET("/knowledge/:id/reparse-check", guard.
+				PersonalReparseCheckAdmission("id"), func(c *gin.Context) {
+				storageReached++
+				c.JSON(200, gin.H{"success": true})
+			})
 			response := httptest.NewRecorder()
 			r.ServeHTTP(response, httptest.NewRequest("GET", "/knowledge/doc/reparse-check", nil))
 			require.Equal(t, test.status, response.Code)
