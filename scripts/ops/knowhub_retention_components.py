@@ -201,7 +201,17 @@ def _release_dir(value, config):
     return path
 
 
-def _history_protection(item, config, evidence, directory):
+def _report_text(raw):
+    try:
+        value = raw.decode('utf-8-sig')
+    except UnicodeDecodeError as exc:
+        raise ValueError('component admission: invalid evidence report text') from exc
+    require(any(c.isalnum() for c in value)
+            and all(c.isprintable() or c in '\t\r\n' for c in value), 'empty or invalid evidence report')
+    return value
+
+
+def _history_protection(item, config, evidence, directory, deployed):
     # The pinned record authorizes preservation only. Its release inventory is
     # reviewed separately from any business acceptance, including off-directory assets.
     inventory = evidence.document(directory, item['retention_inventory_sha256'])
@@ -213,7 +223,18 @@ def _history_protection(item, config, evidence, directory):
     configured = protections(config)
     for key, values in protections(inventory).items():
         require(set(values).issubset(configured[key]), 'historical protection not in config')
-    evidence.document(directory, inventory['report_sha256'], '.report')
+    report = parse(_report_text(evidence.document(directory, inventory['report_sha256'], '.report')))
+    scope = {key: inventory[key] for key in ('host', 'components', 'extra_protected_paths', 'extra_protected_images')}
+    require(set(report) == {'format', 'scope', 'reviewer', 'reviewed_utc', 'evidence_sha256'}
+            and report['format'] == 'component-retention-review-v1'
+            and report['scope'] == scope and isinstance(report['reviewer'], str)
+            and any(c.isalnum() for c in report['reviewer'])
+            and timestamp(report['reviewed_utc']) >= deployed, 'invalid historical protection review')
+    attachments = report['evidence_sha256']
+    require(type(attachments) is list and attachments and all(isinstance(ref, str) for ref in attachments)
+            and len(set(attachments)) == len(attachments), 'missing historical protection evidence')
+    for ref in attachments:
+        _report_text(evidence.document(directory, ref, '.report'))
 
 
 def component_chain(config, live, images, records, evidence, *, check_live=True):
@@ -249,7 +270,6 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
             require(bundle['format'] == 'component-chain-v3' and selected
                     and set(final) == identity_fields | {'retention_inventory_sha256'},
                     'historical protection only')
-            _history_protection(final, config, evidence, directory)
         else:
             require(set(final) == identity_fields | {'accepted_utc', 'pair_verified'}
                     and final['format'] == 'component-acceptance-v1' and final['pair_verified'] is True,
@@ -303,7 +323,8 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
                         and proof['host'] == host and proof['component'] == part and proof['receipt'] == item['receipt']
                         and proof['result'] == 'accepted' and deployed <= timestamp(proof['verified_utc']) <= finished,
                         'component verification')
-                evidence.document(directory, proof['report_sha256'], '.report')
+                report = evidence.document(directory, proof['report_sha256'], '.report')
+                require(report.strip(), 'empty acceptance report')
             directory_path = _release_dir(item['release_dir'], config)
             require(origins.setdefault(item['receipt'], directory_path) == directory_path,
                     'receipt release directory changed')
@@ -323,6 +344,8 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
         seen.add(key)
         timeline.append({p: final['components'][p]['receipt'] for p in PARTS})
         observations.append(observed)
+        if protected_only:
+            _history_protection(final, config, evidence, directory, max(observed[p] for p in PARTS))
         group = dict(component_sources=sources, images=pair,
                      finished=max(observed[p] for p in PARTS) if protected_only else finished,
                      metadata=str(Path(directory) / (ref + '.json')))

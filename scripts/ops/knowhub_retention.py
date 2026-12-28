@@ -139,7 +139,7 @@ def normalize_paired_receipt(raw):
 
 
 
-def choose_groups(records, images, current, rollback_count):
+def choose_groups(records, images, current, rollback_count, *, protection_only_pairs=()):
     """Only complete, verified successful production pairs qualify as rollback."""
     groups = {}
     for record in records:
@@ -170,6 +170,9 @@ def choose_groups(records, images, current, rollback_count):
                 continue
         if not all(isinstance(i, str) and i in images and images[i]['Config'].get('Labels', {}).get(REVISION) == sha for i in pair.values()):
             continue
+        # Match both component images before source-based deduplication.
+        component_evidence.require(tuple(pair[p] for p in component_evidence.PARTS) not in protection_only_pairs,
+                                   'protection-only pair conflicts with legacy rollback evidence')
         candidate = {'source_sha': sha, 'finished': finished, 'images': pair, 'metadata': record['path']}
         if sha not in groups or groups[sha]['finished'] < finished:
             groups[sha] = candidate
@@ -428,7 +431,10 @@ def release_selection(config, by_name, images, current, records, evidence, *, hi
     anchor = bundle['legacy_current'] if mixed else (derived['data']['images'] if historical and derived else current)
     if mixed and 'derived_pair_bundle' in config:
         component_evidence.require(derived is not None and anchor == derived['data']['images'], 'historical anchor')
-    selected, all_groups = choose_groups(records, images, anchor, config['rollback_groups'])
+    protection_only_pairs = {tuple(g['images'][part] for part in component_evidence.PARTS)
+                             for g in chain if g.get('protection_only')}
+    selected, all_groups = choose_groups(records, images, anchor, config['rollback_groups'],
+                                         protection_only_pairs=protection_only_pairs)
     if mixed:
         # Frozen original selections remain protected even if newer legacy
         # records would otherwise displace one under the old time ordering.

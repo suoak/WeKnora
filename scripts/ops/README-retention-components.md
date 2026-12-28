@@ -113,8 +113,15 @@ release directories as accepted records, without `verified` and
 `component-retention-inventory-v1` JSON with exactly `format`, `host`,
 `components` (identical to the protection record), `inventory_complete`
 (true), `extra_protected_paths`, `extra_protected_images`, and
-`report_sha256`. The report is a root-private content-addressed `.report`
-covering the retention-only inventory and its independent authorization.
+`report_sha256`. The digest identifies a root-private UTF-8 JSON `.report`
+with exactly `format: component-retention-review-v1`, `scope`, `reviewer`,
+`reviewed_utc`, and `evidence_sha256`. The scope must reproduce the inventory's
+host, component identities, and two explicit protection lists. The reviewer must
+be identified and the UTC review time may not predate either deployment. Supply
+at least one unique digest of a root-private UTF-8 `.report` with substantive
+evidence text. An empty report, blank or punctuation-only attachment, missing
+artifact, or mismatched scope fails admission. The review and attachments
+attest to preservation only. The authorized reviewer verifies their substance.
 The two explicit lists must be subsets of the pinned config's corresponding
 lists. List any related archives, release and rollback directories, and
 images outside the original receipt directories and pair images. Existing
@@ -129,7 +136,10 @@ scope and on the actual host.
 Create no business acceptance for the historical transition. Its original
 receipt bytes, single-component ordering, image provenance, directory identity,
 and the independent deployment journal are checked exactly as for an accepted
-pair. The updater verifies protection-only entries through the same locked CAS
+pair. If a complete legacy proof qualifies the identical ordered APP and
+frontend image pair as a rollback, refuse before making a deletion plan.
+Sharing only one component with a different legacy pair remains valid.
+The updater verifies protection-only entries through the same locked CAS
 and effective protection checks. Old document references remain an exact
 suffix; a v3 pin cannot downgrade to v2 or rewrite a prior hold as acceptance.
 
