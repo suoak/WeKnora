@@ -82,6 +82,11 @@ class ComponentTests(unittest.TestCase):
         self.bundle = dict(format='component-chain-v2', host='test', releases=finals, legacy_pin=None,
                            legacy_current=self.groups[0]['images'], legacy_groups=self.groups,
                            legacy_dirs=[str(self.release)], protection_sha256=evidence.protection_hash(self.config), schema=3074)
+        self.timeline = [{p: json.loads((self.documents / (ref + '.json')).read_bytes())
+                          ['components'][p]['receipt'] for p in evidence.PARTS} for ref in finals]
+        self.journal = self.documents / 'deployment-history.json'
+        self.write(self.journal, json.dumps(dict(host='test', legacy_current=self.groups[0]['images'],
+                                                 receipts=self.timeline)).encode())
         self.pin()
 
     def pin(self):
@@ -191,9 +196,11 @@ class ComponentTests(unittest.TestCase):
             with self.assertRaises((OSError, BlockingIOError)):
                 with evidence.execution_lock(state):
                     self.fail('same execution lock was acquired twice')
-            with patch.object(retention, 'execute') as execute, patch.object(sys, 'argv', ['retention', '--state-dir', str(state)]):
+            with patch.object(retention, 'docker_containers') as execute, patch.object(sys, 'argv', ['retention', '--state-dir', str(state)]):
                 with self.assertRaises((OSError, BlockingIOError)):
                     retention.main()
+                with self.assertRaises((OSError, BlockingIOError)):
+                    retention.execute(self.root / 'absent.json', state, apply=True)
                 execute.assert_not_called()
             config_path = self.root / 'config.json'
             self.write(config_path, b'{}')
@@ -209,7 +216,7 @@ class ComponentTests(unittest.TestCase):
         with ExitStack() as stack:
             stack.enter_context(patch.object(sys, 'argv', ['retention', '--config', str(path), '--state-dir', str(self.root / 'state')]))
             stack.enter_context(patch.object(sys, 'stderr', output))
-            stack.enter_context(patch.object(retention, '_execute', side_effect=ValueError('component admission: synthetic first error')))
+            stack.enter_context(patch.object(retention, 'docker_containers', side_effect=ValueError('component admission: synthetic first error')))
             stack.enter_context(patch.object(retention, 'atomic_json', side_effect=PermissionError('synthetic readonly state')))
             with self.assertRaises(PermissionError):
                 retention.main()
@@ -233,7 +240,9 @@ class ComponentTests(unittest.TestCase):
             # candidate nor a Docker image deletion can be attempted.
             docker = stack.enter_context(patch.object(retention.subprocess, 'run'))
             with self.assertRaisesRegex(ValueError, 'image revision'):
-                retention._execute(self.config, self.root / 'state', apply=True, evidence=watched)
+                path = self.root / 'config.json'
+                self.write(path, json.dumps(self.config).encode())
+                retention.execute(path, self.root / 'state', apply=True)
             plan.assert_not_called()
             docker.assert_not_called()
 
@@ -311,7 +320,62 @@ class ComponentTests(unittest.TestCase):
                                    self.root / 'state', validate)
         self.assertEqual(config_path.read_bytes(), before)
 
+    def test_proposal_file_drift_keeps_original(self):
+        path, proposal = self.root / 'current', self.root / 'proposal'
+        before = json.dumps({k:v for k,v in self.config.items() if k != 'component_release_sha256'}).encode()
+        self.write(path, before)
+        self.write(proposal, json.dumps(self.config).encode())
+
+        def validate(old, new, watched):
+            self.write(proposal, b'{}')
+            return None, self.bundle
+
+        with self.assertRaisesRegex(ValueError, 'original changed'):
+            evidence.update_config(path, evidence.sha256(before), proposal, self.root / 'state', validate)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_private_input_cap(self):
+        path = self.root / 'private'
+        self.write(path, b'x' * 262144)
+        self.assertEqual(len(evidence.private_bytes(path)), 262144)
+        self.write(path, b'x' * 262145)
+        with self.assertRaisesRegex(ValueError, 'unsafe evidence'):
+            evidence.private_bytes(path)
+
+    def test_unlisted_middle_release_denied_at_bootstrap(self):
+        journal = json.loads(self.journal.read_bytes())
+        journal['receipts'].insert(1, dict(self.timeline[0], app='a'*64))
+        self.write(self.journal, json.dumps(journal).encode())
+        with self.assertRaisesRegex(ValueError, 'history incomplete'):
+            self.admit()
+
+    def test_scanned_tree_conflict(self):
+        raw = dict(source_sha='3'*40, source_tree='c'*40, images={'app':'sha256:'+'3'*64})
+        with self.assertRaisesRegex(ValueError, 'tree conflict'):
+            self.admit([{'data':raw}])
+
+    def test_stale_programmatic_dict_rejected(self):
+        with patch.object(retention, 'docker_containers') as docker, self.assertRaises(TypeError):
+            retention.execute(self.config, self.root / 'state', apply=True)
+        docker.assert_not_called()
+
+    def test_receipt_added_after_candidate_fsync(self):
+        self.bootstrap('receipt')
+
+    def test_image_changed_after_candidate_fsync(self):
+        self.bootstrap('image')
+
+    def test_extra_path_changed_after_candidate_fsync(self):
+        self.bootstrap('path')
+
     def test_full_synthetic_bootstrap_cas_keeps_original_legacy_selection(self):
+        self.bootstrap()
+
+    def bootstrap(self, fault=None):
+        extra = self.root / 'protected'
+        extra.mkdir()
+        self.config['extra_protected_paths'] = [str(extra)]
+        self.bundle['protection_sha256'] = evidence.protection_hash(self.config)
         old_pin = dict(path='synthetic-only', sha256='a'*64)
         self.config['derived_pair_bundle'] = old_pin
         self.bundle['legacy_pin'] = old_pin['sha256']
@@ -339,7 +403,27 @@ class ComponentTests(unittest.TestCase):
             stack.enter_context(patch.object(retention, 'walk_managed', return_value=paths))
             stack.enter_context(patch.object(retention, 'healthy'))
             stack.enter_context(patch.object(retention, 'process_usage', return_value=(set(), [])))
-            cleanup = stack.enter_context(patch.object(retention, '_execute'))
+            cleanup = stack.enter_context(patch.object(retention, 'execute'))
+            if fault:
+                sync = os.fsync
+                def inject(fd):
+                    sync(fd)
+                    if fault == 'receipt':
+                        added = self.root / 'deploy-status.json'
+                        self.write(added, b'{}')
+                        paths.append(added)
+                    elif fault == 'image':
+                        self.images['new'] = {'Id':'new'}
+                    else:
+                        extra.rename(self.root / 'moved')
+                with patch.object(os, 'fsync', side_effect=inject), self.assertRaisesRegex(
+                        ValueError, {'receipt':'receipt inventory', 'image':'image inventory',
+                                     'path':'target missing'}[fault]):
+                    evidence.update_config(config_path, evidence.sha256(before), json.dumps(self.config).encode(),
+                                           self.root / 'state', retention.validate_update)
+                self.assertEqual(config_path.read_bytes(), before)
+                cleanup.assert_not_called()
+                return
             updated = evidence.update_config(config_path, evidence.sha256(before), json.dumps(self.config).encode(),
                                               self.root / 'state', retention.validate_update)
             self.assertEqual(updated, evidence.sha256(config_path.read_bytes()))

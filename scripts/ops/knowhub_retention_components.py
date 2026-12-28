@@ -75,13 +75,15 @@ def private_bytes(path):
     fd = os.open(str(path), os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
     try:
         st = os.fstat(fd)
-        require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_size <= 2 * 1024**2,
+        require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_size <= 256 * 1024,
                 'unsafe evidence file')
         if os.name == 'posix':
             require(st.st_uid == 0 and stat.S_IMODE(st.st_mode) == 0o600,
                     'evidence must be root0600')
         with os.fdopen(fd, 'rb', closefd=False) as stream:
-            return stream.read()
+            data = stream.read(256 * 1024 + 1)
+            require(len(data) == st.st_size, 'unsafe evidence file')
+            return data
     finally:
         os.close(fd)
 
@@ -90,6 +92,12 @@ class Evidence:
     """Remember every original byte read; recheck it before mutation or CAS."""
     def __init__(self):
         self.originals = {}
+        self.snapshots = {}
+
+    def observe(self, name, value):
+        # Freeze values even when a runtime provider reuses mutable objects.
+        snapshot = json.dumps(value, sort_keys=True)
+        require(self.snapshots.setdefault(name, snapshot) == snapshot, name + ' changed')
 
     def read(self, path, *, private=True):
         path = canonical(path)
@@ -184,6 +192,7 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
     require(isinstance(bundle['legacy_current'], dict) and set(bundle['legacy_current']) == set(PARTS),
             'legacy current pair')
     selected, dirs, seen, revisions, previous, observations, source_trees = [], [], set(), {}, {}, [], {}
+    timeline = []
     newer = time.time()
     for ref in bundle['releases']:
         final = evidence.document(directory, ref)
@@ -248,6 +257,7 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
         key = tuple(pair[p] for p in PARTS)
         require(key not in seen and len(set(key)) == 2, 'duplicate/ambiguous component pair')
         seen.add(key)
+        timeline.append({p: final['components'][p]['receipt'] for p in PARTS})
         observations.append(observed)
         selected.append(dict(component_sources=sources, images=pair, finished=finished,
                              metadata=str(Path(directory) / (ref + '.json'))))
@@ -259,8 +269,25 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
             else:
                 expected = images.get(bundle['legacy_current']['frontend'], {}).get('Config', {}).get('Labels', {}).get(REVISION)
         require(observation['frontend_revision'] == expected, 'frontend at app replacement')
+    # Independently maintained by the deployment authority. The updater
+    # cannot create this journal from a proposal or silently skip a release.
+    journal = parse(evidence.read(private_directory(directory) / 'deployment-history.json'))
+    require(set(journal) == {'host', 'legacy_current', 'receipts'}
+            and journal['host'] == host and journal['legacy_current'] == bundle['legacy_current']
+            and type(journal['receipts']) is list, 'deployment history identity')
+    entries = journal['receipts']
+    require((entries if check_live else entries[-len(timeline):]) == timeline,
+            'deployment history incomplete')
+    for newer_pair, older_pair in zip(timeline, timeline[1:]):
+        require(sum(newer_pair[p] != older_pair[p] for p in PARTS) == 1,
+                'missing intermediate component release')
     for record in records:
         raw = record['data']
+        source = raw.get('source_sha')
+        if source and 'source_tree' in raw:
+            tree = raw['source_tree']
+            require(isinstance(tree, str) and re.fullmatch('[a-f0-9]{40}', tree)
+                    and source_trees.setdefault(source, tree) == tree, 'scanned receipt tree conflict')
         for part in PARTS:
             image = revisions.get((part, raw.get('source_sha')))
             if image:
@@ -269,8 +296,9 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
                 native = raw.get(part, {}).get('image')
                 values = [x for x in (declared, runtime, native) if x is not None]
                 # Paired-format records use flat runtime and frontend_runtime.
-                if not values:
-                    values = [raw.get('runtime' if part == 'app' else 'frontend_runtime', {}).get('image')]
+                flat = raw.get('runtime' if part == 'app' else 'frontend_runtime', {}).get('image')
+                if flat is not None:
+                    values.append(flat)
                 require(values and all(x == image for x in values), 'scanned receipt conflict')
     dirs.extend(_release_dir(p, config) for p in bundle['legacy_dirs'])
     return selected, dirs, bundle
@@ -304,11 +332,15 @@ def update_config(path, expected_sha256, proposed_bytes, state_dir, validate):
     It must not call cleanup execute/main or mutate deployment state.
     """
     digest(expected_sha256)
-    proposed = parse(proposed_bytes)
     with execution_lock(state_dir):
         path = canonical(path)
         private_directory(path.parent)
         evidence = Evidence()
+        if isinstance(proposed_bytes, (str, Path)):
+            proposed_bytes = evidence.read(proposed_bytes)
+        require(type(proposed_bytes) is bytes and len(proposed_bytes) <= 256 * 1024,
+                'invalid proposal bytes')
+        proposed = parse(proposed_bytes)
         original = evidence.read(path)
         require(sha256(original) == expected_sha256, 'config CAS mismatch')
         old = parse(original)
@@ -327,7 +359,10 @@ def update_config(path, expected_sha256, proposed_bytes, state_dir, validate):
             os.close(fd)
         try:
             # Recheck after writing the candidate; original evidence is never changed.
+            require(validate(old, proposed, evidence) == (old_bundle, new_bundle),
+                    'final admission changed')
             evidence.unchanged()
+            require(evidence.read(path) == original, 'config CAS changed')
             os.replace(temporary, path)
             if os.name == 'posix':
                 directory_fd = os.open(str(path.parent), os.O_RDONLY | os.O_DIRECTORY)

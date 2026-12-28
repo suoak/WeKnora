@@ -205,7 +205,10 @@ class RetentionTests(unittest.TestCase):
             stack.enter_context(patch.object(retention, name, value))
         stack.enter_context(patch.object(retention.subprocess, 'run', docker))
         stack.enter_context(patch.object(retention.time, 'time', lambda: now))
-        return root, config, old, recent, rollback, calls, containers
+        path = root / 'retention.json'
+        path.write_text(json.dumps(config))
+        path.chmod(0o600)
+        return root, path, old, recent, rollback, calls, containers
 
     def test_apply_unlinks_old_backup_and_only_retires_superseded_pairs(self):
         root, config, old, recent, rollback, calls, _ = self.execution_fixture()

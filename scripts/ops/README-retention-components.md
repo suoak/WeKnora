@@ -19,6 +19,23 @@ The directory must be canonical, root owned and not writable by group/others.
 Each `<sha256>.json` or `<sha256>.report` is a root0600, regular, single-link
 file; symlinks, duplicate JSON fields and digest mismatches are refused.
 
+Private inputs including the config and proposed config are capped at 256 KiB.
+The deployment authority must independently maintain a root0600 single-link
+`deployment-history.json` in the same evidence directory. Its only fields are
+`host`, `legacy_current` (the original image pair), and `receipts` (newest first,
+one object per deployed combination with `app` and `frontend` original receipt
+digests). Include every intermediate deployment since the anchor. Reuse the
+unchanged receipt for single-component transitions. Adjacent combinations must
+change exactly one component. The approved chain must equal the entire journal.
+During update only, the old chain may match an exact suffix. Every complete
+legacy pair at or after the anchor also needs explicit legacy protection.
+
+Keep the journal outside proposal generation. Verify completeness against the
+independent deployment records before bootstrap and serialize journal changes
+with maintenance. An omitted entry in both inputs cannot be inferred from
+timestamps. A missing journal blocks component admission. Existing unpinned
+legacy installations continue to use the original selector.
+
 Bundle fields:
 
 | Field | Contract |
@@ -73,7 +90,8 @@ old evidence keeps retention refused rather than reducing the rollback depth.
 
 ## Serialized configuration update
 
-Both CLI cleanup and the programmatic `execute` entry use
+The programmatic API is `execute(config_path, state_dir, apply=False)`.
+Passing an in-memory config is refused. CLI and programmatic cleanup use
 `STATE_DIR/execution.lock`. The update command uses the same lock and never
 calls cleanup. Configuration is loaded after acquiring the lease. Every consumed
 original (config, receipts, approval documents, reports, source files) is watched
@@ -137,3 +155,10 @@ central installation. Post-install acceptance separately verifies service, timer
 original receipt identity and resulting run receipts; a unit suite or a merge
 does not prove production cleanup succeeded. First failures are emitted to stderr
 before state writes so read-only state failures do not hide the admission reason.
+
+The updater loads the proposal file under the lease, repeats full admission
+after candidate fsync, compares image and receipt inventories, protected path
+identities and original bytes, then replaces the config. This protocol assumes
+a common state directory and cooperating writers. Keep deployment and manual
+edits quiescent throughout maintenance. Independent filesystem and runtime
+changes cannot be made atomic with a file rename.
