@@ -18,8 +18,8 @@ import (
 
 type reparseMetadataBackends struct {
 	interfaces.StorageBackendRepository
-	row   *types.StorageBackend
-	err   error
+	row *types.StorageBackend
+	err error
 }
 
 func (r *reparseMetadataBackends) GetByID(_ context.Context, tenant uint64, id string) (*types.StorageBackend, error) {
@@ -129,7 +129,6 @@ func TestReparseCurrentBackendMetadataThroughProductionWrappers(t *testing.T) {
 		})
 	}
 }
-
 
 func TestReparseMetadataNoFallback(t *testing.T) {
 	root := t.TempDir()
