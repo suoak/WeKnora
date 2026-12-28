@@ -372,6 +372,9 @@ WHERE id IN ? AND deleted_at IS NULL ORDER BY id`+suffix, docIDs).Scan(&parents)
 		}
 		current := map[string]assetTaskParent{}
 		for _, parent := range parents {
+			if err := CheckReparseCleanupWrite(tx, parent.TenantID, parent.KnowledgeBaseID, parent.ID); err != nil {
+				return err
+			}
 			current[parent.ID] = parent
 		}
 		allowed := []string{}

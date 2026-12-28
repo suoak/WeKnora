@@ -207,6 +207,13 @@ func RegisterKnowledgeRoutes(r *gin.RouterGroup, handler *handler.KnowledgeHandl
 			g.KBAccessWriteFromKnowledgeIDParam("id"),
 			handler.UpdateManualKnowledge,
 		)
+		k.GET("/:id/reparse-check",
+			reparseCheckErrors,
+			middleware.KnowledgeProcessingMetadata(g.knowledgeService),
+			g.Contributor(),
+			g.KBAccessWriteFromKnowledgeIDParam("id"),
+			g.PersonalReparseCheckAdmission("id"),
+			handler.CheckKnowledgeReparse)
 		k.POST("/:id/reparse",
 			g.PersonalReparseAdmission("id"),
 			g.Contributor(),

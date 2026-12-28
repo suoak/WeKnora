@@ -334,6 +334,7 @@ type ExtractChunkPayload struct {
 
 // DocumentProcessPayload represents the document process task payload
 type DocumentProcessPayload struct {
+	ReparseCleanupID string `json:"reparse_cleanup_id,omitempty"`
 	// OrdinaryEmbeddingID continues a server-owned indexing plan. It never
 	// grants access to personal/managed source publication or supplied text.
 	OrdinaryEmbeddingID int64  `json:"ordinary_embedding_id,omitempty"`

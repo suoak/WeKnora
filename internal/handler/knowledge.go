@@ -2591,14 +2591,14 @@ func (h *KnowledgeHandler) ReparseKnowledge(c *gin.Context) {
 	id := secutils.SanitizeForLog(c.Param("id"))
 	if id == "" {
 		logger.Error(ctx, "Knowledge ID is empty")
-		c.Error(errors.NewBadRequestError("Knowledge ID cannot be empty"))
+		_ = c.Error(errors.NewBadRequestError("Knowledge ID cannot be empty"))
 		return
 	}
 
 	// Validate KB access with editor permission (reparse requires write access)
 	_, effCtx, err := h.resolveKnowledgeAndValidateKBAccess(c, id, types.OrgRoleEditor)
 	if err != nil {
-		c.Error(err)
+		_ = c.Error(err)
 		return
 	}
 
@@ -2611,7 +2611,7 @@ func (h *KnowledgeHandler) ReparseKnowledge(c *gin.Context) {
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			logger.Error(ctx, "Failed to parse reparse request body", err)
-			c.Error(errors.NewBadRequestError("Invalid reparse request body").WithDetails(err.Error()))
+			_ = c.Error(errors.NewBadRequestError("Invalid reparse request body"))
 			return
 		}
 		processOverrides = req.ProcessConfig
@@ -2621,16 +2621,33 @@ func (h *KnowledgeHandler) ReparseKnowledge(c *gin.Context) {
 	knowledge, err := h.kgService.ReparseKnowledge(effCtx, id, processOverrides)
 	if err != nil {
 		if appErr, ok := errors.IsAppError(err); ok {
-			c.Error(appErr)
+			_ = c.Error(&errors.AppError{
+				Code: appErr.Code, HTTPCode: appErr.HTTPCode,
+				Message: "Knowledge reparse request failed",
+			})
 			return
 		}
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{
 			"knowledge_id": id,
 		})
-		c.Error(errors.NewInternalServerError(err.Error()))
+		_ = c.Error(errors.NewInternalServerError("Knowledge reparse request failed"))
 		return
 	}
 
+	if knowledge != nil && !knowledge.IsManual() {
+		// A committed reparse deliberately advanced this asset's generation.
+		// Re-authorize and load the response in a fresh read scope instead of
+		// returning the pre-admission body or treating its old observation as a
+		// grant for the new generation. This performs no new business work.
+		fresh := types.WithLegacyReadScope(effCtx)
+		confirmed, readErr := h.kgService.GetKnowledgeByID(fresh, id)
+		if readErr != nil || confirmed == nil {
+			_ = c.Error(errors.NewInternalServerError("Knowledge reparse request failed"))
+			return
+		}
+		knowledge = confirmed
+		c.Request = c.Request.WithContext(fresh)
+	}
 	logger.Infof(ctx, "Knowledge reparse task submitted successfully, knowledge ID: %s", id)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -3438,7 +3455,14 @@ func (h *KnowledgeHandler) BatchReparseKnowledge(c *gin.Context) {
 	}); ok {
 		for _, id := range ids {
 			if err := validator.ValidateKnowledgeReparse(ctx, id); err != nil {
-				_ = c.Error(err)
+				if appErr, ok := errors.IsAppError(err); ok {
+					_ = c.Error(&errors.AppError{
+						Code: appErr.Code, HTTPCode: appErr.HTTPCode,
+						Message: "Knowledge reparse request failed",
+					})
+				} else {
+					_ = c.Error(errors.NewInternalServerError("Knowledge reparse request failed"))
+				}
 				return
 			}
 		}

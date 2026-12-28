@@ -30,7 +30,12 @@ func (r *taskPendingOpsRepository) Enqueue(ctx context.Context, op *types.TaskPe
 	if err := preparePendingOp(op); err != nil {
 		return err
 	}
-	return r.db.WithContext(ctx).Create(op).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := guardReparsePendingInsert(tx, []*types.TaskPendingOp{op}); err != nil {
+			return err
+		}
+		return tx.Create(op).Error
+	})
 }
 
 func preparePendingOp(op *types.TaskPendingOp) error {
@@ -94,6 +99,10 @@ func (r *taskPendingOpsRepository) EnqueueBatchIfKnowledgeBaseActive(
 	}
 	accepted := false
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := guardReparsePendingInsert(tx, ops); err != nil {
+			return err
+		}
+
 		query := tx.Model(&types.KnowledgeBase{}).Select("id").
 			Where("id = ? AND tenant_id = ?", ops[0].ScopeID, ops[0].TenantID)
 		if tx.Name() == "postgres" {
@@ -169,6 +178,10 @@ func (r *taskPendingOpsRepository) SeedKnowledgeFinalizingWithPendingOp(
 
 	promoted := false
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := guardReparsePendingInsert(tx, []*types.TaskPendingOp{op}); err != nil {
+			return err
+		}
+
 		ordinary, err := types.CheckOrdinaryTaskKBConfiguration(tx, op.ScopeID)
 		if err != nil {
 			return err
@@ -355,6 +368,26 @@ func (r *taskPendingOpsRepository) claimBatch(
 	now := time.Now()
 	var claimed []*types.TaskPendingOp
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if taskType == types.TypeWikiIngest && scope == types.TaskScopeKnowledgeBase {
+			present, err := reparseJournalPresent(tx)
+			if err != nil {
+				return err
+			}
+			if present {
+				if err := lockReparseGroup(tx, scopeID); err != nil {
+					return err
+				}
+				guard = "(" + guard + ") AND NOT EXISTS (SELECT 1 FROM knowledge_reparse_cleanups rc WHERE" +
+					" rc.knowledge_base_id=task_pending_ops.scope_id AND" +
+					" rc.knowledge_id=task_pending_ops.dedup_key AND NOT" +
+					" (rc.tenant_id=task_pending_ops.tenant_id AND rc.state='accounted' AND" +
+					" rc.dispatch_state='received' AND rc.execution_state<>'review' AND" +
+					" CAST(task_pending_ops.payload->>'attempt' AS TEXT)=CAST(rc.target_attempt AS" +
+					" TEXT) AND CAST(task_pending_ops.payload->>'lifecycle_version' AS" +
+					" TEXT)=CAST(rc.lifecycle_version AS TEXT)))"
+			}
+		}
+
 		// 1. Pick up to `limit` distinct dedup_keys to claim: least-failed
 		//    first, oldest first within the same fail_count. A failed op keeps
 		//    its original id AND its original position, so ordering purely by
