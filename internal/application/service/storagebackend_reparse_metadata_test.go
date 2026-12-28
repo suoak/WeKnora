@@ -22,7 +22,7 @@ type reparseMetadataBackends struct {
 	err error
 }
 
-func (r *reparseMetadataBackends) GetByID(_ context.Context, _ uint64, id string) (*types.StorageBackend, error) {
+func (r *reparseMetadataBackends) GetByID(_ context.Context, _ uint64, _ string) (*types.StorageBackend, error) {
 	if r.err != nil {
 		return nil, r.err
 	}
@@ -62,12 +62,12 @@ func (r *reparseMetadataResources) GetReparseResource(
 func TestReparseCurrentBackendMetadataThroughProductionWrappers(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("LOCAL_STORAGE_BASE_DIR", root)
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "7", "doc"), 0700))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "7", "doc", "original.bin"), []byte("synthetic"), 0600))
-	require.NoError(t, os.Mkdir(filepath.Join(root, "not-global"), 0700))
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "nested", "bound", "7", "doc"), 0700))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "7", "doc"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "7", "doc", "original.bin"), []byte("synthetic"), 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(root, "not-global"), 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "nested", "bound", "7", "doc"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "nested", "bound", "7", "doc", "only.bin"), []byte("bound"),
-		0600))
+		0o600))
 	_, err := os.Stat(filepath.Join(root, "7", "doc", "only.bin"))
 	require.ErrorIs(t, err, os.ErrNotExist)
 	_, err = os.Stat(filepath.Join(root, "not-global", "7", "doc", "original.bin"))
@@ -163,8 +163,8 @@ func TestReparseCurrentBackendMetadataThroughProductionWrappers(t *testing.T) {
 func TestReparseMetadataNoFallback(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("LOCAL_STORAGE_BASE_DIR", root)
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "7", "doc"), 0700))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "7", "doc", "a"), []byte("synthetic"), 0600))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "7", "doc"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "7", "doc", "a"), []byte("synthetic"), 0o600))
 	path := types.BuildStorageBackendPath("bound", "local://7/doc/a")
 	driver := filesvc.NewBackendScopedFileService("bound", filesvc.NewLocalFileService(root, ""))
 	require.Equal(t, "present", filesvc.CheckBoundLocalMetadata(context.Background(), driver, path, 7, "doc"))
@@ -197,8 +197,8 @@ func TestReparseMetadataNoFallback(t *testing.T) {
 				cancel()
 			case "prefix_link":
 				outside := t.TempDir()
-				require.NoError(t, os.MkdirAll(filepath.Join(outside, "7", "doc"), 0700))
-				require.NoError(t, os.WriteFile(filepath.Join(outside, "7", "doc", "a"), []byte("outside"), 0600))
+				require.NoError(t, os.MkdirAll(filepath.Join(outside, "7", "doc"), 0o700))
+				require.NoError(t, os.WriteFile(filepath.Join(outside, "7", "doc", "a"), []byte("outside"), 0o600))
 				require.NoError(t, os.Symlink(outside, filepath.Join(root, "redirect")))
 				b.Config.PathPrefix = "redirect"
 			}
@@ -212,10 +212,10 @@ func TestReparseTenantMetadataSQL(t *testing.T) {
 	const handle = "abcdefghijklmnopqrstuv"
 	root := t.TempDir()
 	t.Setenv("LOCAL_STORAGE_BASE_DIR", root)
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "bound-root", "7", "doc"), 0700))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "bound-root", "7", "doc", "a"), []byte("synthetic"), 0600))
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "7", "doc"), 0700))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "7", "doc", "global-only"), []byte("global"), 0600))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "bound-root", "7", "doc"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "bound-root", "7", "doc", "a"), []byte("synthetic"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "7", "doc"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "7", "doc", "global-only"), []byte("global"), 0o600))
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
 	pool, err := db.DB()

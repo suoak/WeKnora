@@ -297,8 +297,9 @@ func (r *knowledgeRepository) TransitionReparseCleanup(
 	from,
 	to string,
 ) error {
-	if run == nil || run.ID == "" || run.Owner == "" || !((from == "prepared" && to == "external_started") ||
-		(from == "external_started" && (to == "external_done" || to == "review"))) {
+	allowed := (from == "prepared" && to == "external_started") ||
+		(from == "external_started" && (to == "external_done" || to == "review"))
+	if run == nil || run.ID == "" || run.Owner == "" || !allowed {
 		return types.ErrReparseCleanupReview
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -359,8 +360,9 @@ func rejectUnexpectedReparseOps(tx *gorm.DB, k *types.Knowledge) error {
 		if row.DedupKey == k.ID || payload.KnowledgeID == k.ID {
 			return types.ErrReparseCleanupReview
 		}
-		if !((row.TaskType == types.TypeWikiIngest && row.Scope == types.TaskScopeKnowledgeBase &&
-			row.DedupKey != "") || payload.KnowledgeID != "") {
+		foreignWiki := row.TaskType == types.TypeWikiIngest && row.Scope == types.TaskScopeKnowledgeBase &&
+			row.DedupKey != ""
+		if !foreignWiki && payload.KnowledgeID == "" {
 			return types.ErrReparseCleanupReview
 		}
 

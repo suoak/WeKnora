@@ -17,7 +17,7 @@ func (g *rbacGuards) PersonalReparseAdmission(param string) gin.HandlerFunc {
 			if err := service.ValidateKnowledgeReparse(c.Request.Context(), c.Param(param)); err != nil {
 				// The shared renderer exposes AppError messages and details verbatim.
 				// Preserve its existing status/code mapping without forwarding source data.
-				var public error = errors.New("reparse denied")
+				public := errors.New("reparse denied")
 				if errors.Is(err, types.ErrLegacySourceRestricted) {
 					public = types.ErrLegacySourceRestricted
 				} else if app, ok := apperrors.IsAppError(err); ok && app != nil {

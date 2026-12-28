@@ -347,8 +347,8 @@ func TestReparseKnowledgeEntryDurableCleanup(t *testing.T) {
 				PendingSubtasksCount: 1, EmbeddingModelID: "synthetic",
 			}
 			source := filepath.Join(base, "1", doc.ID, doc.FileName)
-			require.NoError(t, os.MkdirAll(filepath.Dir(source), 0700))
-			require.NoError(t, os.WriteFile(source, []byte(body), 0600))
+			require.NoError(t, os.MkdirAll(filepath.Dir(source), 0o700))
+			require.NoError(t, os.WriteFile(source, []byte(body), 0o600))
 			catalog := NewResourceCatalog(repository.NewResourceRepository(db))
 			digest := sha256.Sum256([]byte(body))
 			reference, err := catalog.Register(context.Background(), 1, doc.FilePath, interfaces.ResourceRegistration{

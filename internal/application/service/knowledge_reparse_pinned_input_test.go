@@ -66,8 +66,8 @@ func pinnedSourceFixture(t *testing.T) (*knowledgeService, *types.Knowledge, *ty
 	base := t.TempDir()
 	t.Setenv("LOCAL_STORAGE_BASE_DIR", base)
 	path := filepath.Join(base, "1", k.ID, k.FileName)
-	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
-	require.NoError(t, os.WriteFile(path, body, 0600))
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, body, 0o600))
 	s := &knowledgeService{storageResolver: NewStorageBackendService(repository.
 		NewStorageBackendRepository(f.DB), f.DB)}
 	return s, k, &types.KnowledgeBase{ID: k.KnowledgeBaseID, TenantID: 1}, path
@@ -120,10 +120,10 @@ func TestReparseVerifiedInputSurvivesPathReplacement(t *testing.T) {
 				}
 				if mode == "renamed" {
 					require.NoError(t, os.Rename(path, path+".retained"))
-					require.NoError(t, os.WriteFile(path, []byte("replaced input"), 0600))
+					require.NoError(t, os.WriteFile(path, []byte("replaced input"), 0o600))
 				}
 				if mode == "same_inode" {
-					require.NoError(t, os.WriteFile(path, []byte("replaced input"), 0600))
+					require.NoError(t, os.WriteFile(path, []byte("replaced input"), 0o600))
 					require.NoError(t, os.Chtimes(path, before.ModTime(), before.ModTime()))
 				}
 				_, convertErr = s.convert(ctx, payload, kb, k, eff, false)
@@ -219,7 +219,7 @@ func TestReparseReadyRechecksActualSource(t *testing.T) {
 				require.NoError(t, os.Remove(path))
 			}
 			if mode == "changed" {
-				require.NoError(t, os.WriteFile(path, []byte("replaced input"), 0600))
+				require.NoError(t, os.WriteFile(path, []byte("replaced input"), 0o600))
 			}
 			s.repo = pinnedReadyRepo{row: k}
 			queue := &pinnedReadyQueue{}

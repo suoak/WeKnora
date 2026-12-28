@@ -199,8 +199,10 @@ func (r *knowledgeRepository) TransitionReparseDispatch(
 	from,
 	to string,
 ) error {
-	if run == nil || !((from == "ready" && to == "sending") || (from == "sending" && (to == "queued" ||
-		to == "unknown")) || ((from == "unknown" || from == "queued") && to == "queued")) {
+	allowed := (from == "ready" && to == "sending") ||
+		(from == "sending" && (to == "queued" || to == "unknown")) ||
+		((from == "unknown" || from == "queued") && to == "queued")
+	if run == nil || !allowed {
 		return types.ErrReparseCleanupReview
 	}
 	ctx = reparseExecutionContext(ctx, run)
