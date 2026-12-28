@@ -74,7 +74,8 @@ func TestPersonalReparseAdmissionRedaction(t *testing.T) {
 			if tc.method == http.MethodGet {
 				want = []string{"check:doc"}
 				path += "-check"
-				r.GET("/api/v1/knowledge/:id/reparse-check", reparseCheckErrors, g.PersonalReparseCheckAdmission("id"), next)
+				r.GET("/api/v1/knowledge/:id/reparse-check", reparseCheckErrors,
+					g.PersonalReparseCheckAdmission("id"), next)
 			} else {
 				r.POST("/api/v1/knowledge/:id/reparse", g.PersonalReparseAdmission("id"), next)
 			}

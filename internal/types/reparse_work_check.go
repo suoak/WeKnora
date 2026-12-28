@@ -9,6 +9,7 @@ func WithReparseIdentity(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, reparseIdentityKey{}, id)
 }
 
+// IsReparseIdentity reports whether the context requests an identity-only lookup for id.
 func IsReparseIdentity(ctx context.Context, id string) bool {
 	return id != "" && ctx.Value(reparseIdentityKey{}) == id
 }

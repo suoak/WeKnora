@@ -14,9 +14,9 @@ import (
 type noReparseIO struct{ interfaces.FileService } // Any provider I/O would panic.
 func TestReparseBoundLocalMetadata(t *testing.T) {
 	root := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "7", "doc"), 0700))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "7", "doc"), 0o700))
 	path := filepath.Join(root, "7", "doc", "original.bin")
-	require.NoError(t, os.WriteFile(path, []byte("synthetic content must never be read"), 0600))
+	require.NoError(t, os.WriteFile(path, []byte("synthetic content must never be read"), 0o600))
 	svc := NewBackendScopedFileService("bound", NewLocalFileService(root, ""))
 	bound := types.BuildStorageBackendPath("bound", "local://7/doc/original.bin")
 	before, err := os.Stat(path)

@@ -70,7 +70,7 @@ func TestReparseCheckMissingMetadataProjectionRefuses(t *testing.T) {
 	r := gin.New()
 	r.Use(ErrorHandler())
 	scope := KnowledgeProcessingMetadata(&reparseMissingMetadataLookup{})
-	r.GET("/knowledge/:id/reparse-check", scope, func(c *gin.Context) {
+	r.GET("/knowledge/:id/reparse-check", scope, func(_ *gin.Context) {
 		t.Fatal("missing projection reached handler")
 	})
 	response := httptest.NewRecorder()
