@@ -428,7 +428,14 @@ func (r *knowledgeRepository) UpdateKnowledge(ctx context.Context, knowledge *ty
 		omit = append(append([]string{}, omitFieldsOnUpdate...), "custom_metadata")
 	}
 	err := types.WithExactDocumentWrite(ctx, r.db, knowledge.TenantID, knowledge.ID, knowledge.KnowledgeBaseID,
-		func(tx *gorm.DB) error { return tx.Omit(omit...).Save(knowledge).Error })
+		func(tx *gorm.DB) error {
+			return types.WithAssetTaskRows(ctx, tx, "knowledges", "id", []string{knowledge.ID}, func(locked *gorm.DB, ids []string) error {
+				if len(ids) != 1 || ids[0] != knowledge.ID {
+					return types.ErrAssetTaskSuperseded
+				}
+				return locked.Omit(omit...).Save(knowledge).Error
+			})
+		})
 	return err
 }
 
@@ -445,7 +452,18 @@ func (r *knowledgeRepository) UpdateKnowledgeBatch(ctx context.Context, knowledg
 			knowledge.ErrorMessage = common.CleanInvalidUTF8(knowledge.ErrorMessage)
 		}
 	}
-	return r.db.Debug().WithContext(ctx).Omit(omitFieldsOnUpdate...).Save(knowledgeList).Error
+	ids := make([]string, 0, len(knowledgeList))
+	for _, knowledge := range knowledgeList {
+		if knowledge != nil {
+			ids = append(ids, knowledge.ID)
+		}
+	}
+	return types.WithAssetTaskRows(ctx, r.db, "knowledges", "id", ids, func(tx *gorm.DB, allowed []string) error {
+		if len(allowed) != len(ids) {
+			return types.ErrAssetTaskSuperseded
+		}
+		return tx.Omit(omitFieldsOnUpdate...).Save(knowledgeList).Error
+	})
 }
 
 // DeleteKnowledge deletes knowledge
@@ -680,7 +698,12 @@ func (r *knowledgeRepository) UpdateKnowledgeColumn(
 	if handled, err := r.writeKnowledgeDerived(ctx, id, map[string]interface{}{column: value}); handled {
 		return err
 	}
-	return r.db.WithContext(ctx).Model(&types.Knowledge{}).Where("id = ?", id).Update(column, value).Error
+	return types.WithAssetTaskRows(ctx, r.db, "knowledges", "id", []string{id}, func(tx *gorm.DB, ids []string) error {
+		if len(ids) == 0 {
+			return nil
+		}
+		return tx.Model(&types.Knowledge{}).Where("id IN ?", ids).Update(column, value).Error
+	})
 }
 
 // UpdateKnowledgeColumns writes multiple columns in a single UPDATE so callers
@@ -721,7 +744,12 @@ func (r *knowledgeRepository) UpdateKnowledgeColumns(
 		return err
 	}
 
-	return r.db.WithContext(ctx).Model(&types.Knowledge{}).Where("id = ?", id).Updates(values).Error
+	return types.WithAssetTaskRows(ctx, r.db, "knowledges", "id", []string{id}, func(tx *gorm.DB, ids []string) error {
+		if len(ids) == 0 {
+			return nil
+		}
+		return tx.Model(&types.Knowledge{}).Where("id IN ?", ids).Updates(values).Error
+	})
 }
 
 // UpdateActiveDeletingKnowledgeColumns only touches rows that are still visible

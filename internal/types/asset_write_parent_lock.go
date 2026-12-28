@@ -44,7 +44,7 @@ WHERE id=? AND tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL`+suffi
 	if document.ID != knowledge {
 		return ErrAssetTaskSuperseded
 	}
-	return nil
+	return CheckReparseCleanupWrite(tx, tenant, kb, knowledge)
 }
 
 type assetExactParentLeaseKey struct{}

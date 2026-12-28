@@ -112,14 +112,36 @@ func (r *knowledgeSpanRepository) Upsert(ctx context.Context, row *types.Knowled
 	if row.Metadata != nil {
 		cols = append(cols, "metadata")
 	}
-	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns: []clause.Column{
-			{Name: "knowledge_id"},
-			{Name: "attempt"},
-			{Name: "span_id"},
-		},
-		DoUpdates: clause.AssignmentColumns(cols),
-	}).Create(row).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		present, err := reparseJournalPresent(tx)
+		if err != nil {
+			return err
+		}
+		if present {
+			var identity struct {
+				KnowledgeBaseID string
+				TenantID        uint64
+			}
+			if err := tx.Table("knowledges").Select("knowledge_base_id,tenant_id").Where("id=? AND deleted_at IS NULL", row.KnowledgeID).Take(&identity).Error; err != nil {
+				return err
+			}
+			if err := lockReparseGroup(tx, identity.KnowledgeBaseID); err != nil {
+				return err
+			}
+			if err := rejectReparseHeldWrite(tx, identity.TenantID, identity.KnowledgeBaseID, row.KnowledgeID, row.Attempt); err != nil {
+				return err
+			}
+
+		}
+		return tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{
+				{Name: "knowledge_id"},
+				{Name: "attempt"},
+				{Name: "span_id"},
+			},
+			DoUpdates: clause.AssignmentColumns(cols),
+		}).Create(row).Error
+	})
 }
 
 func (r *knowledgeSpanRepository) NextAttempt(ctx context.Context, knowledgeID string) (int, error) {

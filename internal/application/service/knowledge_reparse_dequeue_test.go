@@ -17,11 +17,12 @@ import (
 type reparseScrubPendingRepo struct {
 	interfaces.TaskPendingOpsRepository
 	events *[]string
+	err    error
 }
 
 func (r *reparseScrubPendingRepo) DeleteByDedupKey(_ context.Context, _, _, _, dedupKey, op string) error {
 	*r.events = append(*r.events, "scrub:"+op+":"+dedupKey)
-	return nil
+	return r.err
 }
 
 type failingCleanupChunkRepo struct {
@@ -99,11 +100,11 @@ func TestReparseKnowledgeDequeuesOnlyInFlightRuns(t *testing.T) {
 		status string
 		want   []string
 	}{
-		{types.ParseStatusPending, []string{"dequeue:knowledge-1", "open-attempt", scrub, "enqueue"}},
-		{types.ParseStatusProcessing, []string{"dequeue:knowledge-1", "open-attempt", scrub, "enqueue"}},
-		{types.ParseStatusFinalizing, []string{"dequeue:knowledge-1", "open-attempt", scrub, "enqueue"}},
-		{types.ParseStatusCompleted, []string{"open-attempt", scrub, "enqueue"}},
-		{types.ParseStatusFailed, []string{"open-attempt", scrub, "enqueue"}},
+		{types.ParseStatusPending, []string{scrub, "dequeue:knowledge-1", "open-attempt", "enqueue"}},
+		{types.ParseStatusProcessing, []string{scrub, "dequeue:knowledge-1", "open-attempt", "enqueue"}},
+		{types.ParseStatusFinalizing, []string{scrub, "dequeue:knowledge-1", "open-attempt", "enqueue"}},
+		{types.ParseStatusCompleted, []string{scrub, "open-attempt", "enqueue"}},
+		{types.ParseStatusFailed, []string{scrub, "open-attempt", "enqueue"}},
 	}
 	for _, test := range tests {
 		t.Run(test.status, func(t *testing.T) {
@@ -149,4 +150,38 @@ func TestReparseKnowledgeScrubsWikiOpWhenWikiDisabled(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, h.events, "scrub:"+WikiOpIngest+":knowledge-1")
+}
+
+// Uses the real reparse entry. The parent swallows the injected scrub error
+// and proceeds with dequeue, a new root and enqueue. Neither happens here.
+func TestReparseKnowledgePendingCleanupFailureStopsReplacement(t *testing.T) {
+	for _, status := range []string{types.ParseStatusFinalizing, types.ParseStatusCompleted} {
+		t.Run(status, func(t *testing.T) {
+			h := newReparseHarness(t, status)
+			before := h.repo.row
+			injected := errors.New("pending cleanup unavailable")
+			h.svc.taskPendingRepo.(*reparseScrubPendingRepo).err = injected
+
+			_, err := h.svc.ReparseKnowledge(h.ctx, h.original.ID, nil)
+
+			require.ErrorIs(t, err, injected)
+			require.Equal(t, []string{"scrub:" + WikiOpIngest + ":knowledge-1"}, h.events, "injection was reached, no dequeue or enqueue")
+			require.Equal(t, before, h.repo.row)
+			require.Zero(t, h.svc.spanTracker.(*attemptTracker).opened)
+			require.Empty(t, h.tasks.payloads)
+		})
+	}
+}
+
+func TestReparseKnowledgeMissingSourceDoesNotScrubPreviousWork(t *testing.T) {
+	h := newReparseHarness(t, types.ParseStatusFinalizing)
+	h.repo.row.FilePath = ""
+	h.repo.row.Source = ""
+	before := h.repo.row
+	_, err := h.svc.ReparseKnowledge(h.ctx, h.original.ID, nil)
+	require.ErrorContains(t, err, "no parseable content")
+	require.Empty(t, h.events)
+	require.Equal(t, before, h.repo.row)
+	require.Empty(t, h.tasks.payloads)
+	require.Zero(t, h.svc.spanTracker.(*attemptTracker).opened)
 }

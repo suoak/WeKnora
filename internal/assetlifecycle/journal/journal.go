@@ -81,10 +81,25 @@ func New(db *gorm.DB) *Repository { return &Repository{db: db} }
 // insert rolls back its state CAS. A caller can pass an outer transaction to
 // New to atomically include resource protection before the state change.
 func (r *Repository) Commit(ctx context.Context, c Command) (*Event, error) {
+	return r.commit(ctx, c, false)
+}
+
+// CommitReparse advances only the processing generation of an active asset.
+// It is an internal primitive: the caller must hold the exact KB/document
+// parents and persist its authorized cleanup intent in the same transaction.
+// It grants neither a source read nor permission to run or repeat external IO.
+func (r *Repository) CommitReparse(ctx context.Context, c Command) (*Event, error) {
+	if c.From != assetlifecycle.Active || c.To != assetlifecycle.Active || c.Cause != assetlifecycle.ReparseCleanup {
+		return nil, errors.New("invalid reparse lifecycle command")
+	}
+	return r.commit(ctx, c, true)
+}
+
+func (r *Repository) commit(ctx context.Context, c Command, reparse bool) (*Event, error) {
 	if c.TenantID == 0 || len(c.KnowledgeID) == 0 || len(c.KnowledgeID) > 36 ||
 		len(c.OperationID) == 0 || len(c.OperationID) > 64 || len(c.ActorID) == 0 || len(c.ActorID) > 64 ||
 		c.ExpectedVersion < 0 || c.ExpectedVersion == 1<<63-1 ||
-		!c.Cause.Valid() || !assetlifecycle.TransitionAllowed(c.From, c.To) {
+		!c.Cause.Valid() || (!reparse && !assetlifecycle.TransitionAllowed(c.From, c.To)) {
 		return nil, errors.New("invalid asset lifecycle command")
 	}
 	if raw, err := hex.DecodeString(c.EvidenceDigest); err != nil || len(raw) != sha256.Size {

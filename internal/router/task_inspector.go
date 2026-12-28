@@ -34,6 +34,15 @@ type asynqTaskInspector struct {
 	generalSyncPage atomic.Uint64
 }
 
+// GetTaskInfo is an exact, read-only transport lookup. Its absence is not
+// evidence that a preceding enqueue was not sent and cannot permit a retry.
+func (a *asynqTaskInspector) GetTaskInfo(queue, id string) (*asynq.TaskInfo, error) {
+	if a == nil || a.inspector == nil || queue == "" || id == "" {
+		return nil, types.ErrReparseCleanupReview
+	}
+	return a.inspector.GetTaskInfo(queue, id)
+}
+
 // NewAsynqTaskInspector returns a TaskInspector wrapping the given
 // *asynq.Inspector. nil-safe: a nil inspector degrades to a no-op so
 // the cancel path remains usable when the inspector failed to init.
@@ -116,7 +125,7 @@ func (a *asynqTaskInspector) CancelTasksForKnowledge(
 		return 0, 0, nil
 	}
 	deleted, cancelled := a.cancelMatchingTasks(ctx, func(taskType string, payload []byte) bool {
-		return matchesKnowledge(taskType, payload, knowledgeID)
+		return matchesKnowledgeCancellation(ctx, taskType, payload, knowledgeID)
 	})
 
 	logger.Infof(ctx,
@@ -124,6 +133,24 @@ func (a *asynqTaskInspector) CancelTasksForKnowledge(
 		knowledgeID, deleted, cancelled,
 	)
 	return deleted, cancelled, nil
+}
+
+func matchesKnowledgeCancellation(ctx context.Context, taskType string, payload []byte, knowledgeID string) bool {
+	if !matchesKnowledge(taskType, payload, knowledgeID) {
+		return false
+	}
+	if id, version, fenced := types.AssetTaskFence(ctx); fenced {
+		if id != knowledgeID {
+			return false
+		}
+		var stamp struct {
+			LifecycleVersion int64 `json:"lifecycle_version"`
+		}
+		if json.Unmarshal(payload, &stamp) != nil || stamp.LifecycleVersion != version {
+			return false
+		}
+	}
+	return true
 }
 
 // CancelTasksForKnowledgeBase removes tasks that still reference a knowledge

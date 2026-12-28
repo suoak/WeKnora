@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"mime/multipart"
 	"strings"
 	"time"
@@ -61,6 +62,18 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 	if existing.ParseStatus == types.ParseStatusDeleting {
 		return nil, werrors.NewBadRequestError("knowledge is being deleted")
 	}
+	if guard, ok := s.repo.(interface {
+		CheckReparseReplacement(context.Context, *types.Knowledge) error
+	}); ok {
+		if err := guard.CheckReparseReplacement(ctx, existing); err != nil {
+			return nil, err
+		}
+	}
+	// Retain the source generation read by this replacement. A late dequeue
+	// must not cancel a newer reparse task admitted while the file was read.
+	stamp := types.DocumentProcessPayload{KnowledgeID: existing.ID}
+	types.StampAssetTask(ctx, &stamp)
+	ctx = types.WithAssetTaskFence(ctx, existing.ID, stamp.LifecycleVersion)
 	if err := s.checkStorageEngineConfigured(ctx, kb); err != nil {
 		return nil, err
 	}
@@ -153,6 +166,18 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 	// Compensations must still run if the caller's context is cancelled
 	// mid-replacement (e.g. a sync task hitting its timeout).
 	cleanupCtx := context.WithoutCancel(ctx)
+	if guard, ok := s.repo.(interface {
+		CheckReparseReplacement(context.Context, *types.Knowledge) error
+	}); ok {
+		if err := guard.CheckReparseReplacement(ctx, existing); err != nil {
+			// A newly saved object is discarded only by the existing ownership
+			// check. Inability to prove it unbound retains it for review.
+			if newPath != existing.FilePath {
+				s.discardReplacementFile(cleanupCtx, fileSvc, existing.TenantID, existing.ID, newPath)
+			}
+			return nil, err
+		}
+	}
 
 	title := existing.Title
 	if title == existing.FileName {
@@ -182,9 +207,21 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 		"error_message": "",
 		"updated_at":    time.Now(),
 	}
-	if err := s.repo.UpdateKnowledgeColumns(ctx, existing.ID, sourceColumns); err != nil {
+	var sourceErr error
+	if guarded, ok := s.repo.(interface {
+		UpdateReparseReplacementSource(context.Context, *types.Knowledge, map[string]interface{}) error
+	}); ok {
+		sourceErr = guarded.UpdateReparseReplacementSource(ctx, existing, sourceColumns)
+	} else {
+		sourceErr = s.repo.UpdateKnowledgeColumns(ctx, existing.ID, sourceColumns)
+	}
+	if err := sourceErr; err != nil {
+		if errors.Is(err, types.ErrReparseCleanupReview) || errors.Is(err, types.ErrAssetTaskSuperseded) {
+			s.discardReplacementFile(cleanupCtx, fileSvc, existing.TenantID, existing.ID, newPath)
+			return nil, err
+		}
 		current, readErr := s.repo.GetKnowledgeByID(cleanupCtx, existing.TenantID, existing.ID)
-		if readErr != nil || current == nil || current.FilePath != newPath {
+		if readErr != nil || current == nil || current.FilePath != newPath || current.FileHash != hash || current.FileSize != file.Size || current.FileName != safeFileName {
 			logger.Errorf(ctx, "Failed to point knowledge %s at its replacement file: %v", existing.ID, err)
 			s.discardReplacementFile(cleanupCtx, fileSvc, existing.TenantID, existing.ID, newPath)
 			return nil, err

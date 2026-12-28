@@ -321,16 +321,17 @@ func (s *knowledgeService) wikiChunkRefsForKnowledge(ctx context.Context, knowle
 // pages, and reparse never enqueues retracts for the doc being reparsed.
 // We pass op=WikiOpIngest so DeleteByDedupKey filters to the ingest rows
 // only.
-func (s *knowledgeService) scrubWikiPendingIngest(ctx context.Context, kbID, knowledgeID, reason string) {
+func (s *knowledgeService) scrubWikiPendingIngest(ctx context.Context, kbID, knowledgeID, reason string) error {
 	if s.taskPendingRepo == nil || kbID == "" || knowledgeID == "" {
-		return
+		return nil
 	}
 	err := s.taskPendingRepo.DeleteByDedupKey(ctx, wikiTaskType, wikiTaskScope, kbID, knowledgeID, WikiOpIngest)
 	if err != nil {
 		logger.Warnf(ctx, "wiki %s: failed to scrub pending ingest ops for knowledge %s: %v", reason, knowledgeID, err)
-		return
+		return err
 	}
 	logger.Infof(ctx, "wiki %s: scrubbed pending ingest ops for knowledge %s", reason, knowledgeID)
+	return nil
 }
 
 // prepareWikiForReparse is the reparse counterpart to
@@ -349,16 +350,11 @@ func (s *knowledgeService) scrubWikiPendingIngest(ctx context.Context, kbID, kno
 // the Redis pending list clean so the re-ingest enqueued by
 // KnowledgePostProcess doesn't race with a stale ingest op that would
 // fire mid-flight against zero chunks.
-func (s *knowledgeService) prepareWikiForReparse(ctx context.Context, knowledge *types.Knowledge) {
-	if knowledge == nil {
-		return
+func (s *knowledgeService) prepareWikiForReparse(ctx context.Context, knowledge *types.Knowledge) error {
+	if knowledge == nil || knowledge.KnowledgeBaseID == "" || knowledge.ID == "" {
+		return fmt.Errorf("reparse: incomplete knowledge identity")
 	}
-	kbID := knowledge.KnowledgeBaseID
-	knowledgeID := knowledge.ID
-	if kbID == "" || knowledgeID == "" {
-		return
-	}
-	s.scrubWikiPendingIngest(ctx, kbID, knowledgeID, "reparse")
+	return s.scrubWikiPendingIngest(ctx, knowledge.KnowledgeBaseID, knowledge.ID, "reparse")
 }
 
 // removeSourceRef removes entries from source_refs that match a knowledge ID.
@@ -668,20 +664,43 @@ func (s *knowledgeService) cleanupKnowledgeResources(ctx context.Context, knowle
 		return fmt.Errorf("resolve cleanup knowledge base: %w", err)
 	}
 	tenantInfo := ctx.Value(types.TenantInfoContextKey).(*types.Tenant)
+	durableReparse := types.ReparseCleanupOwner(ctx, knowledge.ID)
+	if durableReparse {
+		// Image deletion has no exact durable outcome contract. Refuse these
+		// inputs BEFORE the first external index deletion, not after chunks go.
+		images, err := s.chunkService.GetRepository().ListImageInfoByKnowledgeIDs(ctx, knowledge.TenantID, []string{knowledge.ID})
+		if err != nil {
+			return err
+		}
+		for _, image := range images {
+			if strings.TrimSpace(image.ImageInfo) != "" && strings.TrimSpace(image.ImageInfo) != "[]" {
+				return types.ErrReparseCleanupReview
+			}
+		}
+	}
 	if knowledge.EmbeddingModelID != "" {
 		retrieveEngine, err := retriever.CreateRetrieveEngineForKB(
 			ctx, s.retrieveEngine, s.ownership, tenantInfo.ID, kb.VectorStoreID)
 		if err != nil {
 			logger.GetLogger(ctx).WithField("error", err).Error("Failed to init retrieve engine during cleanup")
+			if durableReparse {
+				return err
+			}
 			cleanupErr = errors.Join(cleanupErr, err)
 		} else {
 			embeddingModel, modelErr := s.modelService.GetEmbeddingModel(ctx, knowledge.EmbeddingModelID)
 			if modelErr != nil {
 				logger.GetLogger(ctx).WithField("error", modelErr).Error("Failed to get embedding model during cleanup")
+				if durableReparse {
+					return modelErr
+				}
 				cleanupErr = errors.Join(cleanupErr, modelErr)
 			} else {
 				if err := retrieveEngine.DeleteByKnowledgeIDList(ctx, []string{knowledge.ID}, embeddingModel.GetDimensions(), knowledge.Type); err != nil {
 					logger.GetLogger(ctx).WithField("error", err).Error("Failed to delete manual knowledge index")
+					if durableReparse {
+						return err
+					}
 					cleanupErr = errors.Join(cleanupErr, err)
 				}
 			}
@@ -689,10 +708,16 @@ func (s *knowledgeService) cleanupKnowledgeResources(ctx context.Context, knowle
 	}
 
 	// Collect image URLs before chunks are deleted
-	fileSvc := s.resolveFileService(ctx, kb)
+	var fileSvc interfaces.FileService
+	if !durableReparse {
+		fileSvc = s.resolveFileService(ctx, kb)
+	}
 	chunkImageInfos, imgErr := s.chunkService.GetRepository().ListImageInfoByKnowledgeIDs(ctx, tenantInfo.ID, []string{knowledge.ID})
 	if imgErr != nil {
 		logger.GetLogger(ctx).WithField("error", imgErr).Error("Failed to collect image URLs for cleanup")
+		if durableReparse {
+			return imgErr
+		}
 		cleanupErr = errors.Join(cleanupErr, imgErr)
 	}
 	var imageInfoStrs []string
@@ -703,13 +728,18 @@ func (s *knowledgeService) cleanupKnowledgeResources(ctx context.Context, knowle
 
 	if err := s.chunkRepo.DeleteChunksByKnowledgeID(ctx, knowledge.TenantID, knowledge.ID); err != nil {
 		logger.GetLogger(ctx).WithField("error", err).Error("Failed to delete manual knowledge chunks")
+		if durableReparse {
+			return err
+		}
 		cleanupErr = errors.Join(cleanupErr, err)
 	}
 
 	// Delete extracted images after chunks are deleted. The claims released
 	// here are re-taken by triggerManualProcessing, which always runs after
 	// this cleanup and re-binds whatever the new body still references.
-	deleteExtractedImages(ctx, fileSvc, knowledgeResourceOwners(s.resourceCatalog, knowledge.ID), imageURLs)
+	if !durableReparse {
+		deleteExtractedImages(ctx, fileSvc, knowledgeResourceOwners(s.resourceCatalog, knowledge.ID), imageURLs)
+	}
 
 	namespace := types.NameSpace{KnowledgeBase: knowledge.KnowledgeBaseID, Knowledge: knowledge.ID}
 	if err := s.graphEngine.DelGraph(ctx, []types.NameSpace{namespace}); err != nil {
@@ -717,7 +747,7 @@ func (s *knowledgeService) cleanupKnowledgeResources(ctx context.Context, knowle
 		cleanupErr = errors.Join(cleanupErr, err)
 	}
 
-	if knowledge.StorageSize > 0 {
+	if knowledge.StorageSize > 0 && !durableReparse {
 		tenantInfo.StorageUsed -= knowledge.StorageSize
 		if tenantInfo.StorageUsed < 0 {
 			tenantInfo.StorageUsed = 0

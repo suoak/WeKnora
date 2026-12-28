@@ -261,10 +261,7 @@ func (t *spanTracker) takeStart(spanID string) (time.Time, bool) {
 }
 
 func (t *spanTracker) OpenAttempt(ctx context.Context, knowledgeID, langfuseTraceID string) (*Span, int, error) {
-	attempt, err := t.repo.NextAttempt(ctx, knowledgeID)
-	if err != nil {
-		return nil, 0, err
-	}
+	attempt := 0
 	now := time.Now()
 	rootID := newSpanID()
 	meta := types.JSONMap{}
@@ -288,7 +285,19 @@ func (t *spanTracker) OpenAttempt(ctx context.Context, knowledgeID, langfuseTrac
 		Metadata:    meta,
 		StartedAt:   &now,
 	}
-	if err := t.repo.Upsert(ctx, row); err != nil {
+	var err error
+	if atomic, ok := t.repo.(interface {
+		CreateRootAttempt(context.Context, *types.KnowledgeProcessingSpan) (int, error)
+	}); ok {
+		attempt, err = atomic.CreateRootAttempt(ctx, row)
+	} else {
+		attempt, err = t.repo.NextAttempt(ctx, knowledgeID)
+		if err == nil {
+			row.Attempt = attempt
+			err = t.repo.Upsert(ctx, row)
+		}
+	}
+	if err != nil {
 		logger.Warnf(ctx, "[SpanTracker] OpenAttempt failed kid=%s: %v", knowledgeID, err)
 		return nil, attempt, err
 	}

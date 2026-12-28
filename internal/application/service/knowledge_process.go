@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -3106,6 +3107,13 @@ func (s *knowledgeService) reparseKnowledge(
 		logger.Errorf(ctx, "Failed to load knowledge: %v", err)
 		return nil, err
 	}
+	// Ordinary web file reparses use durable admission before any overrides,
+	// index deletion, queue cancellation, attempt allocation or accounting.
+	// Unsupported target files fail closed. Replacement's separate admitted
+	// source-change call and other existing source types retain their protocol.
+	if !tasksDequeued && existing.Type == "file" && existing.Channel == "web" {
+		return s.reparseDurableOrdinary(ctx, existing, kb, processOverrides)
+	}
 
 	tenantID := existing.TenantID
 
@@ -3155,6 +3163,15 @@ func (s *knowledgeService) reparseKnowledge(
 		}
 	}
 
+	// Do not supersede the old attempt, cancel its queued work, reset its
+	// counter or announce a replacement when the exact normal ingest scrub
+	// failed. Protected scopes and retracts are not broadened by this call.
+	// Resource cleanup above may already have partially completed; this is
+	// error propagation, not a rollback across SQL and external indexes.
+	if err := s.prepareWikiForReparse(ctx, existing); err != nil {
+		return nil, err
+	}
+
 	// Everything that can reject the reparse has run. From here on the
 	// previous run is superseded, so stop it before announcing the new one.
 	//
@@ -3187,16 +3204,6 @@ func (s *knowledgeService) reparseKnowledge(
 		}
 	}
 
-	// Keep wiki's pending queue consistent across both manual and non-manual
-	// paths. The destructive work (swapping old wiki contributions for new)
-	// happens asynchronously inside mapOneDocument — see its oldPageSlugs
-	// handling — once post-process re-enqueues wiki ingest. All we need to
-	// do here is stop any stale pending ingest op from firing against the
-	// pre-reparse chunk set. The op's finalizing slot is not released: the
-	// reset below zeroes the counter. Scrub even when wiki is off now: an op
-	// left by an earlier wiki-enabled run would otherwise drain a slot of
-	// the new attempt.
-	s.prepareWikiForReparse(ctx, existing)
 	recordReparseStarted := func() {
 		recordKBActivity(
 			ctx,
@@ -3589,7 +3596,7 @@ func (s *knowledgeService) CancelKnowledgeParse(
 	// doc the user already abandoned. The in-flight worker would skip it
 	// at isWikiKnowledgeAborted anyway, but scrubbing avoids waking the
 	// batch in the first place.
-	s.scrubWikiPendingIngest(ctx, existing.KnowledgeBaseID, knowledgeID, "cancel")
+	_ = s.scrubWikiPendingIngest(ctx, existing.KnowledgeBaseID, knowledgeID, "cancel")
 	recordKBActivity(
 		ctx,
 		s.audit,
@@ -4083,6 +4090,40 @@ func (s *knowledgeService) ProcessDocument(ctx context.Context, t *asynq.Task) e
 	var payload types.DocumentProcessPayload
 	if err := json.Unmarshal(t.Payload(), &payload); err != nil {
 		return nil
+	}
+	if payload.ReparseCleanupID != "" {
+		store, ok := s.repo.(interfaces.ReparseCleanupRepository)
+		taskID, haveID := asynq.GetTaskID(ctx)
+		queue, haveQueue := asynq.GetQueueName(ctx)
+		if !ok || !haveID || !haveQueue || t.Type() != types.TypeDocumentProcess {
+			return types.ErrReparseCleanupReview
+		}
+		admitted, first, err := store.ReceiveReparseDocument(ctx, payload.ReparseCleanupID, queue, taskID, t.Payload())
+		if err != nil {
+			return err
+		}
+		if !first {
+			return nil
+		}
+		current, processErr := s.repo.GetKnowledgeByID(admitted, payload.TenantID, payload.KnowledgeID)
+		if processErr == nil && current == nil {
+			processErr = types.ErrReparseCleanupReview
+		}
+		if processErr == nil {
+			processErr = s.withReparseOriginalFile(admitted, current, func(proof string, file *os.File) error {
+				if proof == "" || proof != types.ReparseOriginalProof(admitted, current.ID) {
+					return types.ErrReparseCleanupReview
+				}
+				pinned, err := s.captureReparseInput(admitted, current, payload, proof, file)
+				if err != nil {
+					return err
+				}
+				return s.processDocument(pinned, t)
+			})
+		}
+		finishCtx, cancel := context.WithTimeout(context.WithoutCancel(admitted), 5*time.Second)
+		defer cancel()
+		return errors.Join(processErr, store.FinishReparseDocument(finishCtx, payload.ReparseCleanupID, processErr))
 	}
 	if payload.OrdinaryEmbeddingID != 0 {
 		if t.Type() != types.TypeDocumentProcess {
@@ -4975,19 +5016,25 @@ func (s *knowledgeService) convert(
 	}
 
 	if !isURL {
-		fileReader, err := s.resolveFileServiceForPath(ctx, kb, payload.FilePath).
-			GetFile(ctx, payload.FilePath)
+		contentBytes, pinned, err := reparseInputContent(ctx, knowledge, payload)
 		if err != nil {
-			s.failStage(ctx, knowledge.ID, types.StageDocReader,
-				werrors.ErrCodeDocReaderParseFailed, "failed to get file", err)
-			return s.failKnowledge(ctx, knowledge, isLastRetry, "failed to get file: %v", err)
+			return nil, err
 		}
-		defer fileReader.Close()
-		contentBytes, err := io.ReadAll(fileReader)
-		if err != nil {
-			s.failStage(ctx, knowledge.ID, types.StageDocReader,
-				werrors.ErrCodeDocReaderParseFailed, "failed to read file", err)
-			return s.failKnowledge(ctx, knowledge, isLastRetry, "failed to read file: %v", err)
+		if !pinned {
+			fileReader, err := s.resolveFileServiceForPath(ctx, kb, payload.FilePath).
+				GetFile(ctx, payload.FilePath)
+			if err != nil {
+				s.failStage(ctx, knowledge.ID, types.StageDocReader,
+					werrors.ErrCodeDocReaderParseFailed, "failed to get file", err)
+				return s.failKnowledge(ctx, knowledge, isLastRetry, "failed to get file: %v", err)
+			}
+			defer fileReader.Close()
+			contentBytes, err = io.ReadAll(fileReader)
+			if err != nil {
+				s.failStage(ctx, knowledge.ID, types.StageDocReader,
+					werrors.ErrCodeDocReaderParseFailed, "failed to read file", err)
+				return s.failKnowledge(ctx, knowledge, isLastRetry, "failed to read file: %v", err)
+			}
 		}
 		req.FileContent = contentBytes
 		if err := officeguard.ValidateBytes(ctx, contentBytes, payload.FileName); err != nil {
