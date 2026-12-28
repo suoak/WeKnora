@@ -13,7 +13,7 @@ production configuration or fixed acceptance contract is distributed here.
 
 ## Approval and immutable inputs
 
-`component_release_sha256` enables a `component-chain-v2` bundle. The optional
+`component_release_sha256` enables a `component-chain-v2` or `component-chain-v3` bundle. The optional
 `component_release_directory` defaults to `/etc/knowhub/component-releases`.
 The directory must be canonical, root owned and not writable by group/others.
 Each `<sha256>.json` or `<sha256>.report` is a root0600, regular, single-link
@@ -42,7 +42,7 @@ expanded scan and exclude the same container mounts at every recheck. Each post-
 and a single-component transition, including the first transition from the
 anchor. No transition may be omitted merely because it lacks acceptance.
 Do not invent approval for an intermediate deployment. Keep cleanup blocked
-until the original evidence supports the full chain. An event missing from
+until original evidence and the authorized protection inventory support the full chain. An event missing from
 all three sources cannot be inferred. Verify scan scope against the release
 authority's complete inventory before enabling this mode. A missing journal
 blocks component admission. Existing unpinned
@@ -52,15 +52,15 @@ Bundle fields:
 
 | Field | Contract |
 | --- | --- |
-| format, host, schema | `component-chain-v2`, exact local hostname, supported schema 3074 |
-| releases | Newest to oldest acceptance document hashes, at least current plus two rollbacks; subsequent updates only prepend |
+| format, host, schema | `component-chain-v2` or `component-chain-v3`, exact local hostname, supported schema 3074 |
+| releases | Newest to oldest release document hashes, with at least the current accepted pair and two accepted component rollback pairs; subsequent updates only prepend |
 | legacy_pin | Existing `derived_pair_bundle.sha256`, or null if the installation has no derived adapter |
 | legacy_current | The original historical anchor's APP/frontend image map |
 | legacy_groups | Complete original selector records (`source_sha`, `images`, `finished`, `metadata`), including original anchor and both rollback groups; all remain protected and must still validate |
 | legacy_dirs | Additional original rollback directories, including those returned by the site's derived adapter |
 | protection_sha256 | SHA256 of `json.dumps({extra_protected_paths, extra_protected_images}, sort_keys=True).encode()` using actual ordered configuration lists |
 
-Each release references `component-acceptance-v1`: exact host, UTC acceptance
+Each accepted release references `component-acceptance-v1`: exact host, UTC acceptance
 time, `pair_verified=true`, and exactly APP/frontend component objects. Each
 object binds receipt digest, full source SHA and tree, full container ID/image,
 `verified=true`, release directory and a verification document digest. The
@@ -91,6 +91,47 @@ protections before fixing hashes. A digest binds bytes; it does not establish
 business acceptance. Existing business reports should be reused within their
 scope. Open unrelated performance or user-client validation is not implicitly
 promoted to a new retention requirement.
+
+### Historical protection without acceptance
+
+A `component-chain-v3` may reference `component-protection-v1` for historical
+transitions whose independent business acceptance is unavailable. The newest
+pair must be accepted and live; two older accepted component pairs with
+available images and directories are still required. Protection-only entries
+never count toward rollback depth or appear in the reported rollback sources.
+The preview reports them in `historical_protection_groups`. All their component
+images, source revisions and release directories join the protected set before
+either deletion plan is built. Existing v2 bundles and unpinned configs keep
+their behavior. The deployment event order in the journal and scanned originals
+determines chronology in v3; every accepted document still validates its
+own deployment and verification times.
+
+A protection-only document has exactly `format`, `host`, `components`, and
+`retention_inventory_sha256`. Use the same two component identities and
+release directories as accepted records, without `verified` and
+`verification_sha256`. The inventory is a root-private content-addressed
+`component-retention-inventory-v1` JSON with exactly `format`, `host`,
+`components` (identical to the protection record), `inventory_complete`
+(true), `extra_protected_paths`, `extra_protected_images`, and
+`report_sha256`. The report is a root-private content-addressed `.report`
+covering the retention-only inventory and its independent authorization.
+The two explicit lists must be subsets of the pinned config's corresponding
+lists. List any related archives, release and rollback directories, and
+images outside the original receipt directories and pair images. Existing
+validation requires these objects in the actual protected set. Include the
+full tree to preserve if an attempt directory covers only the receipt.
+An empty list requires a reviewed inventory establishing no extra objects in
+that category. A digest or a boolean does not establish inventory completeness
+by itself. Keep apply disabled if the deployment authority cannot prove the
+original-event and protection inventories are complete under the managed scan
+scope and on the actual host.
+
+Create no business acceptance for the historical transition. Its original
+receipt bytes, single-component ordering, image provenance, directory identity,
+and the independent deployment journal are checked exactly as for an accepted
+pair. The updater verifies protection-only entries through the same locked CAS
+and effective protection checks. Old document references remain an exact
+suffix; a v3 pin cannot downgrade to v2 or rewrite a prior hold as acceptance.
 
 ## Existing site acceptance adapters
 

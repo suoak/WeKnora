@@ -575,6 +575,9 @@ def execute(config_path, state_dir, apply=False):
         report = {'started': now, 'apply': apply, 'selected_groups': selected, 'other_component_images': components, 'protected_images': sorted(protected), 'archive_plan': archives, 'image_plan': image_plan, 'archives_deleted': [], 'images_removed': [], 'images_retained_by_docker': [], 'storage_before': storage(config)}
         if bundle:
             report['component_release_sha256'] = config['component_release_sha256']
+            if bundle['format'] == 'component-chain-v3':
+                report['selected_groups'] = [g for g in selected if not g.get('protection_only')]
+                report['historical_protection_groups'] = [g for g in selected if g.get('protection_only')]
         if acceptance_report:
             report['derived_pair_index'] = acceptance_report
         history = Path(state_dir) / 'history'
