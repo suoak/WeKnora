@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
@@ -28,11 +27,15 @@ func newReparseFailedPGFixture(t *testing.T, db *gorm.DB) (*knowledgeRepository,
 
 func addReparseFailedRootAndChildren(t *testing.T, db *gorm.DB, kid string) string {
 	t.Helper()
-	rootID := uuid.NewString()
-	require.NoError(t, db.Create(&types.KnowledgeProcessingSpan{
-		KnowledgeID: kid, Attempt: 1, SpanID: rootID, Kind: types.SpanKindRoot,
-		Name: "knowledge_processing", Status: types.SpanStatusDone,
-	}).Error)
+	// newReparseRaceFixture already creates the terminal root for attempt 1.
+	var roots []types.KnowledgeProcessingSpan
+	require.NoError(t, db.Where("knowledge_id=? AND attempt=? AND kind=?", kid, 1, types.SpanKindRoot).
+		Find(&roots).Error)
+	require.Len(t, roots, 1, "failed-generation fixture must reuse the unique existing root")
+	require.Empty(t, roots[0].ParentSpanID)
+	require.Equal(t, types.SpanStatusDone, roots[0].Status)
+	rootID := roots[0].SpanID
+	require.NotEmpty(t, rootID)
 	addReparseSpan(t, db, kid, types.SpanKindStage, types.SpanStatusFailed, rootID)
 	addReparseSpan(t, db, kid, types.SpanKindSubSpan, types.SpanStatusCancelled, rootID)
 	return rootID
