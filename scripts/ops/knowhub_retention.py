@@ -183,7 +183,29 @@ def choose_groups(records, images, current, rollback_count):
 
 
 def identity(containers):
-    return {c['Id']: (c['Image'], c['State']['Running']) for c in containers}
+    return {c['Id']: (c['Image'], c['State']['Running'],
+                      json.dumps(c.get('Mounts', []), sort_keys=True)) for c in containers}
+
+
+def mounted_paths(containers):
+    return sorted({Path(m['Source']).resolve() for c in containers for m in c['Mounts']
+                   if m.get('Source')})
+
+
+def receipt_paths(config, mounts):
+    return sorted(p for p in walk_managed(config, mounts, True)
+                  if receipt_name(p.name) and not any(m == p or m in p.parents for m in mounts))
+
+
+def receipt_name(name):
+    return name == 'deploy-status.json' or name.endswith('replacement-result.json')
+
+
+def observe_objects(evidence, paths):
+    for path in paths:
+        st = component_evidence.canonical(path).lstat()
+        evidence.observe('protected object ' + str(path), (st.st_dev, st.st_ino, st.st_mode))
+
 
 
 def component_retention(current, history, images, count):
@@ -234,7 +256,7 @@ def walk_managed(config, mounts, receipts_only=False):
                 if count > config['max_scan_directories']:
                     raise ValueError('directory scan limit exceeded')
                 for name in names:
-                    if not receipts_only or name == 'deploy-status.json':
+                    if not receipts_only or receipt_name(name):
                         yield parent / name
 
 
@@ -282,11 +304,59 @@ def archive_candidate(path, config, now, protected_dirs, protected_shas, mounts,
         return None
     if (st.st_dev, st.st_ino) in open_inodes or any(str(path).encode() in a for a in arguments) or any(str(path) in text for text in references):
         return None
-    with path.open('rb') as f:
+    parent = path.parent.lstat()
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+    with os.fdopen(os.open(path, flags | getattr(os, 'O_BINARY', 0)), 'rb') as f:
+        if not os.path.samestat(st, os.fstat(f.fileno())):
+            return None
         head = f.read(65536)
     if not (head.startswith((b'PGDMP', b'\x1f\x8b', b'PK\x03\x04', b'-- PostgreSQL', bytes.fromhex('fd377a585a00'), bytes.fromhex('28b52ffd'))) or head[257:262] == b'ustar'):
         return None
-    return {'path': str(path), 'device': st.st_dev, 'inode': st.st_ino, 'bytes': st.st_size, 'allocated_bytes': getattr(st, 'st_blocks', (st.st_size + 511) // 512) * 512, 'mtime_ns': st.st_mtime_ns, 'ctime_ns': st.st_ctime_ns, 'head_sha256': hashlib.sha256(head).hexdigest()}
+    return {'path': str(path), 'parent': [parent.st_dev, parent.st_ino], 'device': st.st_dev, 'inode': st.st_ino, 'bytes': st.st_size, 'allocated_bytes': getattr(st, 'st_blocks', (st.st_size + 511) // 512) * 512, 'mtime_ns': st.st_mtime_ns, 'ctime_ns': st.st_ctime_ns, 'head_sha256': hashlib.sha256(head).hexdigest()}
+
+
+def unlink_archive(row):
+    # All deployment/archive writers must participate in execution.lock.
+    if os.name != 'posix' or not hasattr(os, 'O_NOFOLLOW') or os.unlink not in os.supports_dir_fd:
+        raise ValueError('stable archive identity unavailable')
+    path = Path(row['path'])
+    parent = component_evidence.private_directory(path.parent)
+    directory = os.open(parent, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+    try:
+        base = os.fstat(directory)
+        if ([base.st_dev, base.st_ino] != row['parent'] or not base.st_ino
+                or not component_evidence.root_owned(base) or base.st_mode & 0o022):
+            raise ValueError('archive parent replaced')
+        fd = os.open(path.name, os.O_NOFOLLOW | os.O_NONBLOCK | os.O_RDONLY, dir_fd=directory)
+        try:
+            st = os.fstat(fd)
+            if (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or not st.st_ino
+                    or not component_evidence.root_owned(st) or st.st_mode & 0o022
+                    or (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns) !=
+                       tuple(row[k] for k in ('device', 'inode', 'bytes', 'mtime_ns', 'ctime_ns'))
+                    or hashlib.sha256(os.read(fd, 65536)).hexdigest() != row['head_sha256']
+                    or not os.path.samestat(base, parent.lstat())
+                    or not os.path.samestat(st, os.stat(path.name, dir_fd=directory, follow_symlinks=False))):
+                raise ValueError('archive identity changed')
+            os.unlink(path.name, dir_fd=directory)
+        finally:
+            os.close(fd)
+    finally:
+        os.close(directory)
+
+
+def retire_image(ident, protected):
+    if ident in protected or not re.fullmatch('sha256:[0-9a-f]{64}', ident):
+        raise ValueError('unverified image identity')
+    current, = json.loads(run('docker', 'image', 'inspect', ident))
+    if current['Id'] != ident or current['RepoTags'] not in (None, []):
+        raise ValueError('image identity or tags changed')
+    run('docker', 'image', 'rm', '--no-prune', ident, timeout=120)
+    # A successful list is required. A failed inspect cannot prove absence.
+    ids = run('docker', 'image', 'ls', '-aq', '--no-trunc').decode().split()
+    if any(not re.fullmatch('sha256:[0-9a-f]{64}', item) for item in ids):
+        raise ValueError('invalid image inventory')
+    return ident not in ids
 
 
 def storage(config):
@@ -346,6 +416,9 @@ def release_selection(config, by_name, images, current, records, evidence, *, hi
     mixed = 'component_release_sha256' in config
     chain, chain_dirs, bundle = component_evidence.component_chain(
         config, by_name, images, records, evidence, check_live=not historical) if mixed else ([], [], None)
+    # Preserve the historical selector/adapter input contract. Native
+    # replacement outputs are already checked against the component timeline.
+    records = [r for r in records if not r['path'].endswith('replacement-result.json')]
     derived, derived_dirs, report = accepted_derived_record(
         config, current, images, records, historical=mixed or historical, evidence=evidence)
     if derived is not None:
@@ -378,6 +451,8 @@ def release_selection(config, by_name, images, current, records, evidence, *, hi
         component_evidence.require(all(str(d) in bundle['legacy_dirs'] for d in derived_dirs),
                                    'historical directories missing')
         selected = chain + pinned
+    observe_objects(evidence, chain_dirs + derived_dirs +
+                    [Path(g['metadata']).parent for g in selected if Path(g['metadata']).is_absolute()])
     return selected, all_groups, chain_dirs + derived_dirs, report, bundle
 
 
@@ -390,7 +465,9 @@ def validate_update(old, new, evidence):
     process_usage()
     before = docker_containers()
     healthy(old, before)
-    evidence.observe('container inventory', identity(before))
+    mounts = mounted_paths(before)
+    initial_identity = identity(before)
+    evidence.observe('container inventory', initial_identity)
     images = docker_images()
     evidence.observe('image inventory', images)
     for config in (old, new):
@@ -405,20 +482,23 @@ def validate_update(old, new, evidence):
                           for p in extras for st in (p.lstat(),)])
 
     def select(config, historical):
-        paths = [p for p in walk_managed(config, [], True) if p.name == 'deploy-status.json']
+        paths = receipt_paths(config, mounts)
         evidence.observe('receipt inventory', sorted(map(str, paths)))
         records = [{'path': str(p), 'data': component_evidence.parse(evidence.read(p, private=False))} for p in paths]
         observe_paths(config, historical)
-        return release_selection(config, by_name, images, current, records, evidence, historical=historical)
+        result = release_selection(config, by_name, images, current, records, evidence, historical=historical)
+        if result[4]:
+            component_evidence.require(not any(m == p or m in p.parents for p in result[2] for m in mounts),
+                                       'mounted release directory')
+        return result
     previous = select(old, True)
     proposed = select(new, False)
     component_evidence.require(all(g in proposed[0] for g in previous[0])
                                and set(previous[2]).issubset(proposed[2]), 'effective history protection shrank')
-    component_evidence.require(identity(docker_containers()) == identity(before), 'deployment changed during update')
+    component_evidence.require(identity(docker_containers()) == initial_identity, 'deployment changed during update')
     process_usage()
     evidence.observe('image inventory', docker_images())
-    evidence.observe('receipt inventory', sorted(str(p) for p in walk_managed(new, [], True)
-                                                if p.name == 'deploy-status.json'))
+    evidence.observe('receipt inventory', list(map(str, receipt_paths(new, mounts))))
     observe_paths(old, True)
     observe_paths(new, False)
     evidence.unchanged()
@@ -435,13 +515,17 @@ def execute(config_path, state_dir, apply=False):
         images = docker_images()
         by_name = {c['Name']: c for c in before}
         current = {c: by_name['/WeKnora-' + c]['Image'] for c in ('app', 'frontend')}
-        mounts = [Path(m['Source']).resolve() for c in before for m in c['Mounts']]
+        mounts = mounted_paths(before)
+        initial_identity = identity(before)
         open_inodes, arguments = process_usage()
         files = list(walk_managed(config, mounts))
-        receipt_paths = [p for p in walk_managed(config, mounts, True) if p.name == 'deploy-status.json']
-        records = [{'path': str(p), 'data': component_evidence.parse(evidence.read(p, private=False))} for p in receipt_paths]
+        scanned = receipt_paths(config, mounts)
+        records = [{'path': str(p), 'data': component_evidence.parse(evidence.read(p, private=False))} for p in scanned]
         selected, all_groups, accepted_dirs, acceptance_report, bundle = release_selection(
             config, by_name, images, current, records, evidence)
+        if bundle:
+            component_evidence.require(not any(m == p or m in p.parents for p in accepted_dirs for m in mounts),
+                                       'mounted release directory')
         component_state = Path(state_dir) / 'component-history.json'
         component_history = load_json(component_state) if component_state.exists() else config['initial_component_history']
         other_current = {c: by_name['/WeKnora-' + c]['Image'] for c in ('docreader', 'mcp')}
@@ -460,6 +544,7 @@ def execute(config_path, state_dir, apply=False):
                     configs[path] = Path(path).read_bytes()
         references = [raw.decode(errors='replace') for raw in configs.values()] + [json.dumps(c['Config']) for c in before]
         extra_protected = _extra_protected_paths(config)
+        observe_objects(evidence, extra_protected)
         protected_dirs = [Path(g['metadata']).parent for g in selected] + accepted_dirs + extra_protected
         shas = [g['source_sha'] for g in selected if 'source_sha' in g]
         shas.extend(s for g in selected for s in g.get('component_sources', {}).values())
@@ -473,6 +558,8 @@ def execute(config_path, state_dir, apply=False):
         retired = ({i for g in all_groups for i in g['images'].values()} | component_retired) - protected
         image_plan = []
         for ident in sorted(retired):
+            if 'RepoTags' not in images[ident] or images[ident]['RepoTags'] not in (None, []):
+                continue
             created = dt.datetime.fromisoformat(images[ident]['Created'].replace('Z', '+00:00')).timestamp()
             if created < now - config['staging_grace_hours'] * 3600:
                 image_plan.append({'id': ident, 'tags': images[ident].get('RepoTags') or []})
@@ -491,13 +578,12 @@ def execute(config_path, state_dir, apply=False):
             atomic_json(Path(state_dir) / 'last-run.json', report)
         def unchanged():
             evidence.unchanged()
-            _extra_protected_paths(config)
+            observe_objects(evidence, _extra_protected_paths(config))
             actual = docker_containers()
-            if identity(actual) != identity(before):
+            if identity(actual) != initial_identity:
                 raise ValueError('deployment/container state changed; stop cleanup')
+            component_evidence.require(receipt_paths(config, mounts) == scanned, 'scanned receipt inventory changed')
             if bundle:
-                fresh_paths = [p for p in walk_managed(config, mounts, True) if p.name == 'deploy-status.json']
-                component_evidence.require(fresh_paths == receipt_paths, 'scanned receipt inventory changed')
                 fresh = release_selection(config, {c['Name']: c for c in actual}, docker_images(), current, records, evidence)
                 component_evidence.require(fresh[0] == selected and fresh[2] == accepted_dirs, 'release selection changed')
             if any(Path(p).read_bytes() != data for p, data in configs.items()):
@@ -506,33 +592,24 @@ def execute(config_path, state_dir, apply=False):
         try:
             if apply:
                 for row in archives:
+                    report['deleting_archive'] = row['path']
+                    save()
                     unchanged()
                     inodes, args = process_usage()
                     fresh = archive_candidate(row['path'], config, time.time(), protected_dirs, shas, mounts, inodes, args, references)
                     if fresh is None or fresh != row or any(Path(row['path']) == p or p in Path(row['path']).parents for p in extra_protected):
                         raise ValueError('archive changed/opened since planning; preserve it')
-                    report['deleting_archive'] = row['path']
-                    save()
-                    Path(row['path']).unlink()
+                    unlink_archive(row)
                     report['archives_deleted'].append(row)
                     report.pop('deleting_archive')
                     save()
                 for row in image_plan:
-                    unchanged()
-                    process_usage()
-                    im = json.loads(run('docker', 'image', 'inspect', row['id']))[0]
-                    if im['Id'] in protected or set(im.get('RepoTags') or []) != set(row['tags']):
-                        raise ValueError('image identity or tags changed')
                     report['removing_image'] = row['id']
                     save()
-                    p = subprocess.run(['docker', 'image', 'rm', '--no-prune', *(row['tags'] or [row['id']])], capture_output=True, timeout=120)
-                    remaining = subprocess.run(['docker', 'image', 'inspect', row['id']], capture_output=True, timeout=30)
-                    if p.returncode == 0 and remaining.returncode == 0:
-                        left = json.loads(remaining.stdout)[0]
-                        if left['Id'] == row['id'] and not left.get('RepoTags'):
-                            subprocess.run(['docker', 'image', 'rm', '--no-prune', row['id']], capture_output=True, timeout=120)
-                            remaining = subprocess.run(['docker', 'image', 'inspect', row['id']], capture_output=True, timeout=30)
-                    report['images_removed' if remaining.returncode else 'images_retained_by_docker'].append(row['id'])
+                    unchanged()
+                    process_usage()
+                    removed = retire_image(row['id'], protected)
+                    report['images_removed' if removed else 'images_retained_by_docker'].append(row['id'])
                     report.pop('removing_image')
                     save()
             unchanged()

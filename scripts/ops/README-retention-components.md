@@ -32,8 +32,17 @@ legacy pair at or after the anchor also needs explicit legacy protection.
 
 Keep the journal outside proposal generation. Verify completeness against the
 independent deployment records before bootstrap and serialize journal changes
-with maintenance. An omitted entry in both inputs cannot be inferred from
-timestamps. A missing journal blocks component admission. Existing unpinned
+with maintenance. Admission also compares the ordered event timestamps, exact
+original receipt hashes and parent directories discovered independently under
+the configured managed roots. The scan includes deploy-status.json and names
+ending in replacement-result.json. Each post-anchor event needs one original
+and a single-component transition, including the first transition from the
+anchor. No transition may be omitted merely because it lacks acceptance.
+Do not invent approval for an intermediate deployment. Keep cleanup blocked
+until the original evidence supports the full chain. An event missing from
+all three sources cannot be inferred. Verify scan scope against the release
+authority's complete inventory before enabling this mode. A missing journal
+blocks component admission. Existing unpinned
 legacy installations continue to use the original selector.
 
 Bundle fields:
@@ -140,7 +149,11 @@ TMPDIR=/tmp PYTHONDONTWRITEBYTECODE=1 python3 -I -B -m unittest discover \
 
 Use a disposable Linux container with an **already present pinned Python 3.9+
 image**, network disabled, no Docker socket, read-only source mount at `/src`,
-read-only rootfs, private writable tmpfs `/tmp` (mode1777) and root test UID.
+read-only rootfs, private writable tmpfs `/tmp` (mode1777) and separate root and non-root test UIDs.
+For the full safety workflow, also run discovery with `test_knowhub_*.py` and
+`test_capacity_monitor.py`. Non-root synthetic fixtures substitute only the
+test UID for file ownership. Production owner rejection runs separately
+without that substitution. Both Linux runs must have no skipped tests.
 Do not pull images, connect production mounts or run operational main/dry-run.
 The tests create only synthetic temporary files; Docker/HTTP/mutations are
 mocked. Linux must exercise POSIX modes, symlinks, hardlinks and flock. Windows
@@ -162,3 +175,25 @@ identities and original bytes, then replaces the config. This protocol assumes
 a common state directory and cooperating writers. Keep deployment and manual
 edits quiescent throughout maintenance. Independent filesystem and runtime
 changes cannot be made atomic with a file rename.
+
+## Installation and deletion boundary
+
+Install the reviewed main script and knowhub_retention_components.py from
+the same revision together in the protected program directory. A configured
+derived pin additionally requires the reviewed site adapter in the main
+script. Keep private site inputs and the adapter outside the repository.
+During maintenance, pause the timer, let the existing service finish, and
+serialize deployment, archive writers, configuration and cleanup using the
+same execution.lock inode. Installer holds the lease for installation and
+releases it before invoking the updater, which acquires the lease itself.
+Keep other writers quiescent through the dry run and protection review.
+Do not allow apply if this coordination cannot be enforced.
+
+Updates and cleanup exclude the same container mounts. Preserve tagged images
+for separately coordinated retirement. Only full immutable, untagged IDs can
+be removed without force or pruning. Inventory failure aborts reconciliation.
+File deletion requires POSIX directory descriptors, a root-controlled parent
+and regular file, fresh identity and signature checks after recording intent.
+A relative unlink cannot atomically compare an inode against an uncoordinated
+writer. Never enable scheduled deletion alongside such writers. After a failed
+configuration directory sync, check the actual config digest before retrying.

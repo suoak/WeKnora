@@ -23,6 +23,10 @@ class ComponentTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
+        if os.name == 'posix' and os.geteuid() != 0:
+            owner = patch.object(evidence, 'root_owned', lambda st: st.st_uid == os.geteuid())
+            owner.start()
+            self.addCleanup(owner.stop)
         self.documents = self.root / 'evidence'
         self.documents.mkdir(mode=0o700)
         self.release = self.root / 'release'
@@ -74,11 +78,17 @@ class ComponentTests(unittest.TestCase):
             finals.append(self.store(dict(format='component-acceptance-v1', host='test',
                                          accepted_utc='2020-01-0%dT02:00:00Z' % n, components=parts, pair_verified=True)))
         self.groups = []
-        for n, c in enumerate(('a', 'b', 'c')):
+        for n, c in enumerate(('f', 'b', 'c')):
             pair = {p:'sha256:' + c*63 + ('a' if p == 'app' else 'f') for p in evidence.PARTS}
             for image in pair.values():
                 self.images[image] = dict(Id=image, Config={'Labels':{evidence.REVISION:c*40}})
-            self.groups.append(dict(source_sha=c*40, images=pair, finished=10-n, metadata=str(self.release / (c + '.json'))))
+            self.groups.append(dict(source_sha=c*40, images=pair, finished=1577838600-n, metadata=str(self.release / (c + '.json'))))
+        self.originals = []
+        for ref in finals:
+            part = json.loads((self.documents / (ref + '.json')).read_bytes())['components']['app']
+            path = self.release / (ref + '-replacement-result.json')
+            self.write(path, (self.documents / (part['receipt'] + '.json')).read_bytes())
+            self.originals.append(dict(path=str(path), data=json.loads(path.read_bytes())))
         self.bundle = dict(format='component-chain-v2', host='test', releases=finals, legacy_pin=None,
                            legacy_current=self.groups[0]['images'], legacy_groups=self.groups,
                            legacy_dirs=[str(self.release)], protection_sha256=evidence.protection_hash(self.config), schema=3074)
@@ -94,7 +104,7 @@ class ComponentTests(unittest.TestCase):
 
     def admit(self, records=None):
         with patch.object(evidence.socket, 'gethostname', return_value='test'):
-            return evidence.component_chain(self.config, self.live, self.images, records or [], evidence.Evidence())
+            return evidence.component_chain(self.config, self.live, self.images, self.originals + (records or []), evidence.Evidence())
 
     def change_component(self, change):
         ref = self.bundle['releases'][0]
@@ -334,6 +344,62 @@ class ComponentTests(unittest.TestCase):
             evidence.update_config(path, evidence.sha256(before), proposal, self.root / 'state', validate)
         self.assertEqual(path.read_bytes(), before)
 
+    def test_protected_directory_replaced(self):
+        watched = evidence.Evidence()
+        retention.observe_objects(watched, [self.release])
+        self.release.rename(self.root / 'moved')
+        self.release.mkdir()
+        with self.assertRaisesRegex(ValueError, 'protected object'):
+            retention.observe_objects(watched, [self.release])
+
+    def test_directory_mode_rejected(self):
+        if os.name == 'posix':
+            self.documents.chmod(0o777)
+            with self.assertRaisesRegex(ValueError, 'unsafe directory owner/mode'):
+                evidence.private_directory(self.documents)
+        else:
+            with self.assertRaisesRegex(ValueError, 'directory required'):
+                evidence.private_directory(self.journal)
+
+    def test_mount_masks_rollback_in_update(self):
+        self.bootstrap('mounted')
+
+    def test_missing_from_both_journal_and_chain(self):
+        extra = dict(self.originals[1]['data'], finished_utc='2020-01-02T12:00:00Z')
+        path = self.release / 'deploy-status.json'
+        self.write(path, json.dumps(extra).encode())
+        with self.assertRaisesRegex(ValueError, 'unbound deployment receipt'):
+            self.admit([dict(path=str(path), data=extra)])
+
+    def test_missing_first_transition(self):
+        self.groups[0]['images']['frontend'] = 'sha256:'+'d'*64
+        self.write(self.journal, json.dumps(dict(host='test', legacy_current=self.groups[0]['images'],
+                                                 receipts=self.timeline)).encode())
+        self.pin()
+        with self.assertRaisesRegex(ValueError, 'transition from anchor'):
+            self.admit()
+
+    def test_missing_original_receipt(self):
+        self.originals.pop()
+        with self.assertRaisesRegex(ValueError, 'originals incomplete'):
+            self.admit()
+
+    def test_scanned_input_bound(self):
+        path = self.root / 'deploy-status.json'
+        self.write(path, b'x' * (2 * 1024**2 + 1))
+        with self.assertRaisesRegex(ValueError, 'unsafe scanned receipt'):
+            evidence.Evidence().read(path, private=False)
+
+    def test_fsync_failure_cleans_exclusive_candidate(self):
+        path = self.root / 'current'
+        before = json.dumps({k:v for k,v in self.config.items() if k != 'component_release_sha256'}).encode()
+        self.write(path, before)
+        with patch.object(os, 'fsync', side_effect=OSError('sync failed')), self.assertRaises(OSError):
+            evidence.update_config(path, evidence.sha256(before), json.dumps(self.config).encode(),
+                                   self.root / 'state', lambda *args: (None, self.bundle))
+        self.assertEqual(path.read_bytes(), before)
+        self.assertFalse(list(self.root.glob('.current.*.tmp')))
+
     def test_private_input_cap(self):
         path = self.root / 'private'
         self.write(path, b'x' * 262144)
@@ -391,7 +457,10 @@ class ComponentTests(unittest.TestCase):
             paths.append(path)
         self.pin()
         anchor = dict(path=self.groups[0]['metadata'], data=json.loads(paths[0].read_bytes()))
+        paths.extend(Path(r['path']) for r in self.originals)
         containers = [dict(c, Name=name, Mounts=[]) for name,c in self.live.items()]
+        if fault == 'mounted':
+            containers[0]['Mounts'] = [{'Source':str(paths[2].parent)}]
         config_path = self.root / 'config.json'
         before = json.dumps(old).encode()
         self.write(config_path, before)
@@ -404,6 +473,12 @@ class ComponentTests(unittest.TestCase):
             stack.enter_context(patch.object(retention, 'healthy'))
             stack.enter_context(patch.object(retention, 'process_usage', return_value=(set(), [])))
             cleanup = stack.enter_context(patch.object(retention, 'execute'))
+            if fault == 'mounted':
+                with self.assertRaisesRegex(ValueError, 'fewer than two'):
+                    evidence.update_config(config_path, evidence.sha256(before), json.dumps(self.config).encode(),
+                                           self.root / 'state', retention.validate_update)
+                self.assertEqual(config_path.read_bytes(), before)
+                return
             if fault:
                 sync = os.fsync
                 def inject(fd):
@@ -453,12 +528,41 @@ class ComponentTests(unittest.TestCase):
         records = [{'path':g['metadata'], 'data':dict(source_sha=g['source_sha'], images=g['images'],
                     finished=g['finished'], passed=True)} for g in self.groups]
         with patch.object(evidence.socket, 'gethostname', return_value='test'):
+            records.extend(self.originals)
             selected, _, _, _, _ = retention.release_selection(self.config, self.live, self.images, {},
                                                                records, evidence.Evidence())
             self.assertEqual(selected[-3:], self.groups)
             self.assertEqual(len(selected), 6)
             with self.assertRaisesRegex(ValueError, 'fewer than two'):
-                retention.release_selection(self.config, self.live, self.images, {}, records[:2], evidence.Evidence())
+                retention.release_selection(self.config, self.live, self.images, {}, records[:2] + self.originals, evidence.Evidence())
+
+
+class ProductionOwnershipTests(unittest.TestCase):
+    # No fixture owner override in this class.
+    def test_real_uid_policy(self):
+        from types import SimpleNamespace
+        self.assertTrue(evidence.root_owned(SimpleNamespace(st_uid=0)))
+        self.assertFalse(evidence.root_owned(SimpleNamespace(st_uid=1001)))
+        if os.name == 'posix':
+            with tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp).resolve()
+                path = directory / 'input'
+                path.write_bytes(b'{}')
+                path.chmod(0o600)
+                if os.geteuid() != 0:
+                    with self.assertRaisesRegex(ValueError, 'unsafe directory'):
+                        evidence.private_directory(directory)
+                    with self.assertRaisesRegex(ValueError, 'root0600'):
+                        evidence.private_bytes(path)
+                else:
+                    self.assertEqual(evidence.private_directory(directory), directory)
+                    self.assertEqual(evidence.private_bytes(path), b'{}')
+                    path.chmod(0o644)
+                    directory.chmod(0o777)
+                    with self.assertRaisesRegex(ValueError, 'unsafe directory'):
+                        evidence.private_directory(directory)
+                    with self.assertRaisesRegex(ValueError, 'root0600'):
+                        evidence.private_bytes(path)
 
 
 if __name__ == '__main__':

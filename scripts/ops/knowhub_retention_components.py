@@ -61,24 +61,28 @@ def canonical(path):
     return path
 
 
+def root_owned(st):
+    return st.st_uid == 0
+
+
 def private_directory(path):
     path = canonical(path)
     st = path.lstat()
     require(stat.S_ISDIR(st.st_mode), 'directory required')
     if os.name == 'posix':
-        require(st.st_uid == 0 and not st.st_mode & 0o022, 'unsafe directory owner/mode')
+        require(root_owned(st) and not st.st_mode & 0o022, 'unsafe directory owner/mode')
     return path
 
 
 def private_bytes(path):
     path = canonical(path)
-    fd = os.open(str(path), os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
+    fd = os.open(str(path), os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0))
     try:
         st = os.fstat(fd)
         require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_size <= 256 * 1024,
                 'unsafe evidence file')
         if os.name == 'posix':
-            require(st.st_uid == 0 and stat.S_IMODE(st.st_mode) == 0o600,
+            require(root_owned(st) and stat.S_IMODE(st.st_mode) == 0o600,
                     'evidence must be root0600')
         with os.fdopen(fd, 'rb', closefd=False) as stream:
             data = stream.read(256 * 1024 + 1)
@@ -104,10 +108,21 @@ class Evidence:
         if private:
             raw = private_bytes(path)
         else:
-            st = path.stat()
-            require(stat.S_ISREG(st.st_mode) and st.st_size <= 2 * 1024**2,
-                    'unsafe scanned receipt')
-            raw = path.read_bytes()
+            flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+            fd = os.open(path, flags | getattr(os, 'O_BINARY', 0))
+            try:
+                st = os.fstat(fd)
+                limit = 2 * 1024**2
+                require(stat.S_ISREG(st.st_mode) and st.st_size <= limit, 'unsafe scanned receipt')
+                with os.fdopen(fd, 'rb', closefd=False) as stream:
+                    raw = stream.read(limit + 1)
+                after = os.fstat(fd)
+                require(len(raw) == st.st_size == after.st_size and st.st_mtime_ns == after.st_mtime_ns
+                        and st.st_ctime_ns == after.st_ctime_ns and os.path.samestat(after, path.lstat()),
+                        'scanned receipt changed during read')
+                self.observe('file identity ' + str(path), (st.st_dev, st.st_ino))
+            finally:
+                os.close(fd)
         previous = self.originals.setdefault(path, (raw, private))
         require(previous[0] == raw, 'original changed during admission')
         return raw
@@ -135,7 +150,7 @@ def execution_lock(state_dir):
         st = os.fstat(fd)
         require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1, 'unsafe execution lock')
         if os.name == 'posix':
-            require(st.st_uid == 0 and stat.S_IMODE(st.st_mode) == 0o600, 'unsafe execution lock mode')
+            require(root_owned(st) and stat.S_IMODE(st.st_mode) == 0o600, 'unsafe execution lock mode')
             import fcntl
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         else:
@@ -192,7 +207,7 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
     require(isinstance(bundle['legacy_current'], dict) and set(bundle['legacy_current']) == set(PARTS),
             'legacy current pair')
     selected, dirs, seen, revisions, previous, observations, source_trees = [], [], set(), {}, {}, [], {}
-    timeline = []
+    timeline, origins = [], {}
     newer = time.time()
     for ref in bundle['releases']:
         final = evidence.document(directory, ref)
@@ -243,7 +258,10 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
                     and proof['result'] == 'accepted' and deployed <= timestamp(proof['verified_utc']) <= finished,
                     'component verification')
             evidence.document(directory, proof['report_sha256'], '.report')
-            dirs.append(_release_dir(item['release_dir'], config))
+            directory_path = _release_dir(item['release_dir'], config)
+            require(origins.setdefault(item['receipt'], directory_path) == directory_path,
+                    'receipt release directory changed')
+            dirs.append(directory_path)
             im = images.get(image, {})
             require(im.get('Id') == image and im.get('Config', {}).get('Labels', {}).get(REVISION) == source
                     and revisions.setdefault((part, source), image) == image
@@ -281,6 +299,39 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
     for newer_pair, older_pair in zip(timeline, timeline[1:]):
         require(sum(newer_pair[p] != older_pair[p] for p in PARTS) == 1,
                 'missing intermediate component release')
+    # Reconstruct each post-anchor event from the actual managed originals.
+    # Never infer that an absent generation passed business acceptance.
+    anchors = [g for g in bundle['legacy_groups'] if g['images'] == bundle['legacy_current']]
+    require(len(anchors) == 1, 'ambiguous history anchor')
+    anchor_time = anchors[0]['finished']
+    expected = []
+    for index, pair in enumerate(timeline):
+        prior = selected[index+1]['images'] if index+1 < len(timeline) else bundle['legacy_current']
+        changed = [p for p in PARTS if selected[index]['images'][p] != prior[p]]
+        require(len(changed) == 1, 'missing transition from anchor')
+        part = changed[0]
+        if index+1 < len(timeline):
+            require(pair[part] != timeline[index+1][part], 'event component mismatch')
+        when = observations[index][part]
+        require(when > anchor_time and (not expected or when < expected[-1][0])
+                and observations[index][next(p for p in PARTS if p != part)] < when,
+                'deployment event order')
+        expected.append((when, pair[part]))
+    actual = []
+    for record in records:
+        raw = record['data']
+        if (raw.get('online_validation') != 'ROOT_PENDING'
+                and not str(raw.get('status', '')).endswith('_REPLACED_ONLINE_VALIDATION_ROOT_PENDING')
+                and not str(record.get('path', '')).endswith('replacement-result.json')):
+            continue
+        when = timestamp(raw.get('finished_utc'))
+        if when <= anchor_time or (not check_live and when > expected[0][0]):
+            continue
+        path = canonical(record['path'])
+        ref = sha256(evidence.read(path, private=False))
+        require(ref in origins and origins[ref] == path.parent, 'unbound deployment receipt')
+        actual.append((when, ref))
+    require(sorted(actual, reverse=True) == expected, 'deployment originals incomplete')
     for record in records:
         raw = record['data']
         source = raw.get('source_sha')
@@ -291,6 +342,13 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
         for part in PARTS:
             image = revisions.get((part, raw.get('source_sha')))
             if image:
+                # A native single-component receipt can share its source
+                # revision with the other component without declaring it.
+                other = 'frontend' if part == 'app' else 'app'
+                if (raw.get('status') == other.upper() + '_REPLACED_ONLINE_VALIDATION_ROOT_PENDING'
+                        and part not in raw and 'images' not in raw and 'runtime' not in raw
+                        and 'frontend_runtime' not in raw):
+                    continue
                 declared = raw.get('images', {}).get(part)
                 runtime = raw.get('runtime', {}).get(part, {}).get('image')
                 native = raw.get(part, {}).get('image')
@@ -351,13 +409,10 @@ def update_config(path, expected_sha256, proposed_bytes, state_dir, validate):
         temporary = path.with_name('.' + path.name + '.' + uuid.uuid4().hex + '.tmp')
         fd = os.open(str(temporary), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
         try:
-            with os.fdopen(fd, 'wb', closefd=False) as stream:
+            with os.fdopen(fd, 'wb') as stream:
                 stream.write(proposed_bytes)
                 stream.flush()
                 os.fsync(fd)
-        finally:
-            os.close(fd)
-        try:
             # Recheck after writing the candidate; original evidence is never changed.
             require(validate(old, proposed, evidence) == (old_bundle, new_bundle),
                     'final admission changed')

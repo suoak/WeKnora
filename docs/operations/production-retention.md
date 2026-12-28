@@ -44,11 +44,24 @@ directories are scanned for receipts only, without making their archives
 eligible for deletion. New release tooling must publish a qualifying receipt
 in a configured operation directory before its first retention run.
 
+## Installation safety
+
+Deploy the main script and its companion module from one verified revision.
+Sites with a derived pin must retain their independently reviewed private
+adapter in the main script. The generic entry refuses such a pin on its own.
+Pause the timer and let the service finish before installing under the shared
+state-directory execution.lock. Deployment, archive writers and cleanup must
+honor the same lock. Keep apply disabled if this cannot be guaranteed. Release
+the installer lock before the updater or dry run takes it. Review the complete
+protection union and original receipts before resuming the timer. Tagged images
+remain on hold. See [component admission and maintenance](../../scripts/ops/README-retention-components.md).
+
 ## Installed locations
 
 | Item | Path |
 |---|---|
 | Program | `/opt/knowhub-retention/knowhub_retention.py` |
+| Companion | `/opt/knowhub-retention/knowhub_retention_components.py` |
 | Policy | `/etc/knowhub/retention.json` |
 | Service/timer | `/etc/systemd/system/knowhub-retention.{service,timer}` |
 | Last run | `/var/lib/knowhub-retention/last-run.json` |
