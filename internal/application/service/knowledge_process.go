@@ -3077,6 +3077,23 @@ func (s *knowledgeService) RegenerateKnowledgeSummary(
 	return knowledge, nil
 }
 
+// A failed allocation must never become an unstamped delivery. Only the
+// explicitly disabled tracker (lite/test) has no persistent attempt numbers.
+func (s *knowledgeService) openProcessingAttempt(ctx context.Context, kid, trace string) (int, error) {
+	tracker := s.tracker()
+	if _, disabled := tracker.(noopSpanTracker); disabled {
+		return 0, nil
+	}
+	root, attempt, err := tracker.OpenAttempt(ctx, kid, trace)
+	if err != nil {
+		return 0, fmt.Errorf("open processing attempt for %s: %w", kid, err)
+	}
+	if root == nil || attempt <= 0 {
+		return 0, types.ErrReparseCleanupReview
+	}
+	return attempt, nil
+}
+
 // ReparseKnowledge deletes existing document content and re-parses the knowledge asynchronously.
 // This method reuses the logic from UpdateManualKnowledge for resource cleanup and async parsing.
 func (s *knowledgeService) ReparseKnowledge(
@@ -3197,10 +3214,9 @@ func (s *knowledgeService) reparseKnowledge(
 	// ordinary manual version/root fencing.
 	reparseAttempt := 0
 	if !existing.IsManual() {
-		if root, n, err := s.tracker().OpenAttempt(ctx, existing.ID, ""); err == nil && root != nil {
-			reparseAttempt = n
-		} else if err != nil {
-			logger.Warnf(ctx, "[Reparse] OpenAttempt failed for %s: %v (will fall back in worker)", existing.ID, err)
+		reparseAttempt, err = s.openProcessingAttempt(ctx, existing.ID, "")
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -3985,25 +4001,18 @@ func (s *knowledgeService) ProcessManualUpdate(ctx context.Context, t *asynq.Tas
 		logger.Infof(ctx, "ProcessManualUpdate: knowledge aborted (%s), skipping: %s", status, knowledge.ID)
 		return abortRetryErr(ctx, knowledge.ID, status)
 	}
+	attempt, err := s.openProcessingAttempt(ctx, knowledge.ID, payload.LangfuseTraceID)
+	if err != nil {
+		return err
+	}
+	ctx = withAttempt(ctx, attempt)
+
 	// Update status to processing
 	markKnowledgeProcessing(knowledge, time.Now())
 	if err := s.repo.UpdateKnowledge(ctx, knowledge); err != nil {
-		logger.Errorf(ctx, "ProcessManualUpdate: failed to update status to processing: %v", err)
+		s.finalizeAttemptFailed(ctx, knowledge.ID, attempt, "MANUAL_PROCESSING_FAILED", err.Error())
 		return fmt.Errorf("mark knowledge %s processing: %w", knowledge.ID, err)
 	}
-
-	// Allocate a fresh span-tracking attempt for this manual (re)index.
-	// Without it attemptFromCtx stays 0, so processChunks drops all stage
-	// spans and KnowledgePostProcess falls back to LatestAttempt — piling
-	// this run's summary/wiki subspans onto the previous attempt's trace.
-	attempt := 0
-	if root, n, err := s.tracker().OpenAttempt(ctx, knowledge.ID, payload.LangfuseTraceID); err == nil &&
-		root != nil {
-		attempt = n
-	} else if err != nil {
-		logger.Warnf(ctx, "ProcessManualUpdate: OpenAttempt failed for %s: %v", knowledge.ID, err)
-	}
-	ctx = withAttempt(ctx, attempt)
 
 	// Cleanup old resources (indexes, chunks, graph) for update operations
 	if payload.NeedCleanup {
@@ -4317,16 +4326,6 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 		logger.Infof(ctx, "Document source replaced, skipping stale process task: %s", payload.KnowledgeID)
 		return nil
 	}
-	markKnowledgeProcessing(knowledge, time.Now())
-	if err := s.updateKnowledgeUnlessSourceReplaced(ctx, knowledge); err != nil {
-		logger.Errorf(ctx, "failed to update knowledge status to processing: %v", err)
-		return fmt.Errorf("mark knowledge %s processing: %w", knowledge.ID, err)
-	}
-	if s.isKnowledgeSourceReplaced(ctx, knowledge) {
-		logger.Infof(ctx, "Document source replaced, aborting after status update: %s", payload.KnowledgeID)
-		return nil
-	}
-
 	// Resolve the attempt for span tracking. The enqueue site sets
 	// payload.Attempt to a fresh number for the initial parse and to
 	// max+1 for each user-initiated reparse. Asynq retries within a
@@ -4336,11 +4335,11 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 	attempt := payload.Attempt
 	legacyFallbackAttempt := false
 	if attempt <= 0 {
-		if root, n, err := s.tracker().OpenAttempt(ctx, knowledge.ID, payload.LangfuseTraceID); err == nil &&
-			root != nil {
-			attempt = n
-			legacyFallbackAttempt = true
+		attempt, err = s.openProcessingAttempt(ctx, knowledge.ID, payload.LangfuseTraceID)
+		if err != nil {
+			return err
 		}
+		legacyFallbackAttempt = true
 	}
 	ctx = withAttempt(ctx, attempt)
 	// legacyFallbackAttempt matters on error returns: the payload carries no
@@ -4357,6 +4356,17 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 		}
 		s.finalizeAttemptFailed(ctx, knowledge.ID, attempt, "DOCUMENT_PROCESS_FAILED", err.Error())
 	}
+	markKnowledgeProcessing(knowledge, time.Now())
+	if err := s.updateKnowledgeUnlessSourceReplaced(ctx, knowledge); err != nil {
+		closeFallbackOnError(err)
+		return fmt.Errorf("mark knowledge %s processing: %w", knowledge.ID, err)
+	}
+	if s.isKnowledgeSourceReplaced(ctx, knowledge) {
+		closeFallbackOnError(errors.New("document source replaced"))
+		logger.Infof(ctx, "Document source replaced, aborting after status update: %s", payload.KnowledgeID)
+		return nil
+	}
+
 	ctx = context.WithValue(ctx, ordinaryEmbeddingTaskKey{}, payload)
 
 	// 检查多模态配置（仅对文件导入）

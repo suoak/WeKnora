@@ -143,9 +143,12 @@ func (p *PersonalRecovery) processExactFirstCreateConsumer(
 				Scan(&consumer.resumeStorage).Error; err != nil {
 				return err
 			}
-			_, attempt, err := ks.tracker().OpenAttempt(work, proof.knowledge, payload.LangfuseTraceID)
+			attempt, err := ks.openProcessingAttempt(work, proof.knowledge, payload.LangfuseTraceID)
 			if err != nil {
 				return err
+			}
+			if attempt <= 0 {
+				return errPersonalExactDocument
 			}
 			payload.Attempt = attempt
 		} else {

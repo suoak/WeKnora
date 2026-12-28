@@ -98,13 +98,24 @@ func guardReparsePendingInsert(tx *gorm.DB, ops []*types.TaskPendingOp) error {
 	return nil
 }
 
-// CreateRootAttempt closes the old MAX/Upsert gap for the actual tracker.
-// Its transaction shares Prepare's KB/group order before creating a root.
+// CreateRootAttempt retains the conservative single-flight contract for
+// direct callers replaying a root request after an uncertain commit.
 func (r *knowledgeSpanRepository) CreateRootAttempt(ctx context.Context, row *types.KnowledgeProcessingSpan) (int, error) {
+	return r.createRootAttempt(ctx, row, false)
+}
+
+// CreateOrdinaryRootAttempt starts a distinct delivery, which can supersede
+// interrupted work. A cleanup receipt still owns its document exclusively.
+func (r *knowledgeSpanRepository) CreateOrdinaryRootAttempt(ctx context.Context, row *types.KnowledgeProcessingSpan) (int, error) {
+	return r.createRootAttempt(ctx, row, true)
+}
+
+func (r *knowledgeSpanRepository) createRootAttempt(ctx context.Context, row *types.KnowledgeProcessingSpan, supersede bool) (int, error) {
 	if row == nil || row.KnowledgeID == "" || row.SpanID == "" || row.Kind != types.SpanKindRoot || row.ParentSpanID != "" {
 		return 0, types.ErrReparseCleanupReview
 	}
 	var attempt int
+	var inserted bool
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		present, err := reparseJournalPresent(tx)
 		if err != nil {
@@ -147,7 +158,7 @@ func (r *knowledgeSpanRepository) CreateRootAttempt(ctx context.Context, row *ty
 		if err := tx.Model(&types.KnowledgeProcessingSpan{}).Where("knowledge_id=?", row.KnowledgeID).Select("COALESCE(MAX(attempt),0)").Row().Scan(&attempt); err != nil {
 			return err
 		}
-		if attempt > 0 {
+		if !supersede && attempt > 0 {
 			var live int64
 			if err := tx.Model(&types.KnowledgeProcessingSpan{}).Where("knowledge_id=? AND attempt=? AND status IN ?", row.KnowledgeID, attempt, []string{types.SpanStatusPending, types.SpanStatusRunning}).Count(&live).Error; err != nil {
 				return err
@@ -158,9 +169,14 @@ func (r *knowledgeSpanRepository) CreateRootAttempt(ctx context.Context, row *ty
 		}
 		attempt++
 		row.Attempt = attempt
-		return tx.Create(row).Error
+		err = tx.Create(row).Error
+		inserted = err == nil
+		return err
 	})
 	if err != nil {
+		if !inserted {
+			return 0, fmt.Errorf("create processing root: %w", err)
+		}
 		// The generated SpanID is retained throughout this call. Read back only
 		// that exact root after a possible COMMIT acknowledgement loss; never
 		// infer absence from a failed read and allocate another root.

@@ -287,6 +287,10 @@ func (t *spanTracker) OpenAttempt(ctx context.Context, knowledgeID, langfuseTrac
 	}
 	var err error
 	if atomic, ok := t.repo.(interface {
+		CreateOrdinaryRootAttempt(context.Context, *types.KnowledgeProcessingSpan) (int, error)
+	}); ok {
+		attempt, err = atomic.CreateOrdinaryRootAttempt(ctx, row)
+	} else if atomic, ok := t.repo.(interface {
 		CreateRootAttempt(context.Context, *types.KnowledgeProcessingSpan) (int, error)
 	}); ok {
 		attempt, err = atomic.CreateRootAttempt(ctx, row)
