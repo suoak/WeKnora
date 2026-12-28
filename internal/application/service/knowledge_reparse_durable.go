@@ -249,7 +249,7 @@ func (s *knowledgeService) dispatchReparse(ctx context.Context, store interfaces
 		if err != nil || info == nil {
 			return errors.Join(types.ErrReparseCleanupReview, err)
 		}
-		if info.ID != run.TaskID || info.Queue != run.TaskQueue || info.Type != types.TypeDocumentProcess || !bytes.Equal(info.Payload, run.TaskPayload) {
+		if !matchesReparseDispatch(run, info) {
 			return types.ErrReparseCleanupReview
 		}
 		if run.DispatchState == "sending" {
@@ -281,13 +281,19 @@ func (s *knowledgeService) sendReparseIntent(ctx context.Context, store interfac
 	}
 	// Stable ID, frozen bytes, and no automatic parser retry. A lost broker
 	// result is recorded as unknown; even a duplicate-ID error is inspected.
-	task := asynq.NewTask(types.TypeDocumentProcess, run.TaskPayload, documentProcessTaskOptions(s.config, asynq.TaskID(run.TaskID), asynq.Queue(run.TaskQueue), asynq.MaxRetry(0))...)
-	info, sendErr := s.task.Enqueue(task)
-	if sendErr == nil && info != nil && info.ID == run.TaskID && info.Queue == run.TaskQueue {
+	// The public enqueuer interface receives options explicitly. Asynq merges
+	// these with task defaults; adapters need not inspect its private task opts.
+	task := asynq.NewTask(types.TypeDocumentProcess, run.TaskPayload)
+	info, sendErr := s.task.Enqueue(task, documentProcessTaskOptions(s.config, asynq.TaskID(run.TaskID), asynq.Queue(run.TaskQueue), asynq.MaxRetry(0))...)
+	if sendErr == nil && matchesReparseDispatch(run, info) {
 		return store.TransitionReparseDispatch(ctx, run, "sending", "queued")
 	}
 	retain, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	markErr := store.TransitionReparseDispatch(retain, run, "sending", "unknown")
 	return errors.Join(types.ErrReparseCleanupReview, sendErr, markErr)
+}
+
+func matchesReparseDispatch(run *types.KnowledgeReparseCleanup, info *asynq.TaskInfo) bool {
+	return run != nil && info != nil && info.ID == run.TaskID && info.Queue == run.TaskQueue && info.Type == types.TypeDocumentProcess && bytes.Equal(info.Payload, run.TaskPayload)
 }
