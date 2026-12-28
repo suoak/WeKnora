@@ -257,8 +257,52 @@ class ComponentTests(unittest.TestCase):
             proof['report_sha256'] = self.store(b' \t\r\n', '.report')
             item['verification_sha256'] = self.store(proof)
         self.change_component(replace_report)
-        with self.assertRaisesRegex(ValueError, 'empty acceptance report'):
+        with self.assertRaisesRegex(ValueError, 'empty or invalid evidence report'):
             self.admit()
+
+    def bootstrap_report(self, raw, refusal=None, *, attachment=False):
+        self.frontend_event()
+        if attachment:
+            self.historical_hold(attachment=raw)
+        else:
+            def replace_report(final):
+                item = final['components']['app']
+                proof = json.loads((self.documents / (item['verification_sha256'] + '.json')).read_bytes())
+                proof['report_sha256'] = self.store(raw, '.report')
+                item['verification_sha256'] = self.store(proof)
+            self.change_component(replace_report)
+        self.bootstrap(report_refusal=refusal)
+
+    def test_report_text_refusal_keeps_configuration_and_stops_before_plan(self):
+        for raw, reason in (
+            (bytes.fromhex('c2a0e38080'), 'empty or invalid evidence report'),
+            (bytes.fromhex('efbbbf200a'), 'empty or invalid evidence report'),
+            ('\u200b\u2060'.encode(), 'empty or invalid evidence report'),
+            ('真实文本\u200b'.encode(), 'empty or invalid evidence report'),
+            (b'invalid-\xff-utf8', 'invalid evidence report text'),
+        ):
+            for attachment in (False, True):
+                with self.subTest(raw=raw, attachment=attachment):
+                    case = ComponentTests()
+                    try:
+                        case.setUp()
+                        case.bootstrap_report(raw, reason, attachment=attachment)
+                    finally:
+                        case.doCleanups()
+
+    def test_chinese_business_report_and_inventory_attachment_with_optional_bom(self):
+        text = '独立中文证明，保留原字节。\n'.encode()
+        for raw in (text, bytes.fromhex('efbbbf') + text):
+            for attachment in (False, True):
+                with self.subTest(raw=raw, attachment=attachment):
+                    case = ComponentTests()
+                    try:
+                        case.setUp()
+                        case.bootstrap_report(raw, attachment=attachment)
+                        source = case.documents / (evidence.sha256(raw) + '.report')
+                        self.assertEqual(source.read_bytes(), raw)
+                    finally:
+                        case.doCleanups()
 
     def test_history_only_requires_two_accepted_rollbacks(self):
         self.historical_hold(1)
@@ -731,7 +775,8 @@ class ComponentTests(unittest.TestCase):
     def test_full_synthetic_bootstrap_cas_keeps_original_legacy_selection(self):
         self.bootstrap()
 
-    def bootstrap(self, fault=None, *, preview_holds=None, bad_inventory=None, collision=None):
+    def bootstrap(self, fault=None, *, preview_holds=None, bad_inventory=None, collision=None,
+                  report_refusal=None):
         extra = self.root / 'protected'
         extra.mkdir()
         self.config['extra_protected_paths'].append(str(extra))
@@ -786,19 +831,21 @@ class ComponentTests(unittest.TestCase):
             stack.enter_context(patch.object(retention, 'healthy'))
             stack.enter_context(patch.object(retention, 'process_usage', return_value=(set(), [])))
             cleanup = stack.enter_context(patch.object(retention, 'execute'))
-            if collision:
-                rejected = 'protection-only pair conflicts with legacy rollback evidence'
+            if collision or report_refusal:
+                rejected = report_refusal or 'protection-only pair conflicts with legacy rollback evidence'
                 with self.assertRaisesRegex(ValueError, rejected):
                     evidence.update_config(config_path, evidence.sha256(before), json.dumps(self.config).encode(),
                                            self.root / 'state', retention.validate_update)
                 self.assertEqual(config_path.read_bytes(), before)
-                self.write(config_path, json.dumps(self.config).encode())
+                proposal = json.dumps(self.config).encode()
+                self.write(config_path, proposal)
                 with patch.object(retention, 'archive_candidate') as plan, (
                         patch.object(retention, 'run')) as docker:
                     with self.assertRaisesRegex(ValueError, rejected):
                         execute(config_path, self.root / 'state')
                     plan.assert_not_called()
                     docker.assert_not_called()
+                self.assertEqual(config_path.read_bytes(), proposal)
                 return
             if fault in ('mounted', 'native_mount', 'bad_native'):
                 reason = {'mounted':'fewer than two', 'native_mount':'originals incomplete',

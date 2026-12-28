@@ -11,6 +11,11 @@ or turn deployment health into business acceptance.
 No site receipt, source revision, image identity, acceptance report, host name,
 production configuration or fixed acceptance contract is distributed here.
 
+Business acceptance reports and retention inventory evidence attachments are
+UTF-8 text with an optional initial BOM. Admission checks the digest of the
+unmodified bytes, then decodes strictly and requires substantive text.
+Whitespace-only reports and invisible formatting characters are rejected.
+
 ## Approval and immutable inputs
 
 `component_release_sha256` enables a `component-chain-v2` or `component-chain-v3` bundle. The optional

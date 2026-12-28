@@ -323,8 +323,7 @@ def component_chain(config, live, images, records, evidence, *, check_live=True)
                         and proof['host'] == host and proof['component'] == part and proof['receipt'] == item['receipt']
                         and proof['result'] == 'accepted' and deployed <= timestamp(proof['verified_utc']) <= finished,
                         'component verification')
-                report = evidence.document(directory, proof['report_sha256'], '.report')
-                require(report.strip(), 'empty acceptance report')
+                _report_text(evidence.document(directory, proof['report_sha256'], '.report'))
             directory_path = _release_dir(item['release_dir'], config)
             require(origins.setdefault(item['receipt'], directory_path) == directory_path,
                     'receipt release directory changed')
