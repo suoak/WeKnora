@@ -24,7 +24,8 @@ func TestWebGroupedRetrievalUsesSingleKBGuardForEveryBranch(t *testing.T) {
 			for _, engine := range f.engines {
 				engine.enforceDocumentGuard = true
 			}
-			_, err := access.GuardDocumentRetrieval(types.WithExecutionTenant(f.ctx, 1), types.PostgresRetrieverEngineType,
+			_, err := access.GuardDocumentRetrieval(
+				types.WithExecutionTenant(f.ctx, 1), types.PostgresRetrieverEngineType,
 				types.RetrieveParams{KnowledgeBaseIDs: []string{"a", "b"}, TopK: 20})
 			require.ErrorIs(t, err, access.ErrDocumentFilterDenied, "reproduce old grouped driver input")
 			_, err = f.svc.HybridSearch(f.ctx, "a", types.SearchParams{
