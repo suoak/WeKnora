@@ -30,15 +30,26 @@ type CitationPopoverOptions = {
   getMessageId?: () => string | undefined
   getSessionId?: () => string | undefined
   knowledgeScoped?: () => boolean
+  /** A failed terminal disables every citation interaction, popup and source request. */
+  isDisabled?: () => boolean
   fetchChunk: (chunkId: string) => Promise<{ data?: { content?: unknown } } | undefined>
   notFoundError?: () => string
   loadError: () => string
+}
+
+const FAILED_CITATION_SELECTOR = '.citation-kb, .citation-web, .citation-wiki, a[href]'
+
+function blockDisabledCitationEvent(event: Event) {
+  event.preventDefault?.()
+  event.stopPropagation?.()
+  ;(event as Event & { stopImmediatePropagation?: () => void }).stopImmediatePropagation?.()
 }
 
 /** Shared interaction lifecycle; entry points retain their access and error policies. */
 export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: CitationPopoverOptions) {
   const referencesDrawer = useChatReferencesDrawer()
   const isChat = options.mode === 'chat'
+  const disabled = () => options.isDisabled?.() === true
   const popupSelector = `.${options.mode}-citation-float`
   const float = ref<CitationFloatState>({
     visible: false,
@@ -94,6 +105,7 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
   }
 
   const openWeb = (el: HTMLElement) => {
+    if (disabled()) return
     requestVersion++
     const url = el.getAttribute('data-url') || ''
     float.value.type = 'web'
@@ -108,6 +120,7 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
   }
 
   const openKb = async (el: HTMLElement, retry = false) => {
+    if (disabled()) return
     // Embedded hover historically loads the raw ID; drawer highlights resolve aliases.
     const chunkId = isChat ? resolveChunkId(el) : el.getAttribute('data-chunk-id') || ''
     const title = el.getAttribute('data-doc') || ''
@@ -150,6 +163,7 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
       return
     }
 
+    if (disabled()) return
     float.value.loading = true
     float.value.error = ''
     float.value.content = ''
@@ -174,8 +188,8 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     }
     const result = await request
     if (inFlight.get(key) === request) inFlight.delete(key)
-    // Replaced hovers, roots and access scopes must not receive late responses.
-    if (disposed || version !== requestVersion || scope !== options.getCacheScope()) return
+    // Replaced hovers, roots, disabled failures and access scopes must not receive late responses.
+    if (disposed || disabled() || version !== requestVersion || scope !== options.getCacheScope()) return
     if (cacheAllowed) setCitationChunkCache(scope, chunkId, result)
     float.value.content = result.content
     float.value.error = result.error || ''
@@ -199,6 +213,10 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
   }
 
   const onMouseOver = (e: Event) => {
+    if (disabled()) {
+      cancelHover()
+      return
+    }
     const target = e.target as HTMLElement
     const kbEl = target.closest?.('.citation-kb') as HTMLElement | null
     const webEl = target.closest?.('.citation-web') as HTMLElement | null
@@ -207,12 +225,17 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     cancelHover()
     hoverTimer = window.setTimeout(() => {
       hoverTimer = null
+      if (disabled()) return
       if (kbEl) void openKb(kbEl)
       else if (webEl) openWeb(webEl)
     }, kbEl ? 80 : 40)
   }
 
   const onMouseOut = (e: Event) => {
+    if (disabled()) {
+      cancelHover()
+      return
+    }
     const rt = (e as MouseEvent).relatedTarget as HTMLElement | null
     if (rt?.closest?.(`.citation-kb, .citation-web, ${popupSelector}`)) return
     cancelHover()
@@ -220,6 +243,7 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
   }
 
   const openDrawerForCitation = (payload: ReferenceHighlightTarget) => {
+    if (disabled()) return false
     const refs = options?.getKnowledgeReferences?.() || []
     if (!referencesDrawer || !refs.length) return false
     // A delayed hover or an in-flight load must not resurrect a popup after
@@ -237,6 +261,12 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
 
   const onClick = (e: Event) => {
     const target = e.target as HTMLElement
+    if (disabled()) {
+      cancelHover()
+      reset()
+      if (target?.closest?.(FAILED_CITATION_SELECTOR)) blockDisabledCitationEvent(e)
+      return
+    }
     const webEl = target.closest?.('.citation-web') as HTMLElement | null
     if (webEl) {
       e.preventDefault()
@@ -266,6 +296,14 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     }
   }
 
+  const onKeydown = (e: Event) => {
+    if (!disabled()) return
+    const key = (e as KeyboardEvent).key
+    if (key !== 'Enter' && key !== ' ') return
+    const target = e.target as HTMLElement | null
+    if (target?.closest?.(FAILED_CITATION_SELECTOR)) blockDisabledCitationEvent(e)
+  }
+
   const onViewportChange = () => {
     if (float.value.visible) scheduleClose()
   }
@@ -274,6 +312,7 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     boundRoot?.removeEventListener('mouseover', onMouseOver, true)
     boundRoot?.removeEventListener('mouseout', onMouseOut, true)
     boundRoot?.removeEventListener('click', onClick, true)
+    boundRoot?.removeEventListener('keydown', onKeydown, true)
     window.removeEventListener('scroll', onViewportChange, true)
     window.removeEventListener('resize', onViewportChange, true)
     boundRoot = null
@@ -288,6 +327,7 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     boundRoot.addEventListener('mouseover', onMouseOver, true)
     boundRoot.addEventListener('mouseout', onMouseOut, true)
     boundRoot.addEventListener('click', onClick, true)
+    boundRoot.addEventListener('keydown', onKeydown, true)
     if (isChat) {
       window.addEventListener('scroll', onViewportChange, true)
       window.addEventListener('resize', onViewportChange, true)
@@ -296,6 +336,15 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
 
   watch(rootRef, rebind, { flush: 'post' })
   watch(options.getCacheScope, reset, { flush: 'sync' })
+  watch(() => options.isDisabled?.() === true, (disabledNow) => {
+    if (!disabledNow) return
+    reset()
+    const drawer = referencesDrawer
+    if (drawer?.visible?.value && (!options.getMessageId?.() ||
+        String(drawer.messageId?.value || '') === String(options.getMessageId?.() || ''))) {
+      drawer.close?.()
+    }
+  }, { flush: 'sync' })
   onMounted(rebind)
   onBeforeUnmount(() => {
     disposed = true

@@ -227,11 +227,20 @@ test('all supported failure codes map to actionable details while generic or unk
 
 test('failure display retains the incomplete-output notice and hides verified references', () => {
   const template = source.split('<script')[0]
+  const botmsg = readFileSync(join(here, 'botmsg.vue'), 'utf8')
+  const embed = readFileSync(join(here, '../../embed/EmbedBotMessage.vue'), 'utf8')
   assert.match(template, /v-if="failureTerminal" class="execution-failure-note" role="alert"/)
   assert.match(template, /executionFailedUnverified/)
-  assert.match(source, /if \(props\.session\?\.execution_terminal && typeof props\.session\.execution_terminal === 'object'\) \{\s*return \[\];\s*\}/)
-  assert.match(source, /canOpenToolReferences = \(event: any\): boolean => \(\s*!\(props\.session\?\.execution_terminal/)
+  assert.match(source, /if \(sessionHasFailureTerminal\(\)\) \{\s*return \[\];\s*\}/)
+  assert.match(source, /isDisabled: sessionHasFailureTerminal/)
+  assert.match(source, /canOpenToolReferences = \(event: any\): boolean => \{\s*if \(props\.session\?\.execution_terminal/)
   assert.match(source, /openToolReferences = \(event: any\): boolean => \{\s*if \(props\.session\?\.execution_terminal/)
+  assert.match(botmsg, /getKnowledgeReferences: \(\) => hasFailureTerminal\(\) \? \[\] : props\.session\?\.knowledge_references/)
+  assert.match(botmsg, /isDisabled: hasFailureTerminal/)
+  assert.match(embed, /getKnowledgeReferences: \(\) => hasFailureTerminal\(\) \? \[\] : props\.session\?\.knowledge_references/)
+  assert.match(embed, /isDisabled: hasFailureTerminal/)
+  assert.match(botmsg, /hasFailureTerminal\(\) && target\?\.closest\?\.\('a\[href\], \.citation-kb, \.citation-web, \.citation-wiki'\)/)
+  assert.match(embed, /const handleRootClick = \(event: Event\) => \{/)
 })
 
 test('successful turn without a failure terminal keeps the normal finish presentation', () => {
@@ -261,5 +270,5 @@ test('failed rows block citation navigation and reference drawers in every chat 
   assert.match(embed, /<DocInfo v-if="session\?\.knowledge_references\?\.length && !\(session\?\.execution_terminal && typeof session\.execution_terminal === 'object'\)"/)
   assert.match(rag, /const referencesSuppressed = computed\(\s*\(\) => Boolean\(props\.session\?\.execution_terminal/)
   assert.match(rag, /const visibleReferences = computed\(\s*\(\) => \(referencesSuppressed\.value \? \[\] : props\.session\?\.knowledge_references \?\? \[\]\)/)
-  assert.match(source, /if \(failureTerminal\.value && target\.closest\?\.\('\.citation-kb, \.citation-web'\)\)/)
+  assert.match(source, /if \(failureTerminal\.value && target\.closest\?\.\('\.citation-kb, \.citation-web, \.citation-wiki, a\[href\]'\)\)/)
 })

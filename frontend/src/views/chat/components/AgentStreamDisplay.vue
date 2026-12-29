@@ -1132,22 +1132,30 @@ const artifactRefLabels = computed(() => ({
   deletedHint: t('agent.artifactDrawer.inlineDeleted'),
 }));
 
+const sessionHasFailureTerminal = () => {
+  const session = props.session;
+  if (!session) return false;
+  if (session.execution_terminal && typeof session.execution_terminal === 'object') return true;
+  return (Array.isArray(session.agentEventStream) && session.agentEventStream.some(
+    (event: any) => event?.type === 'failure' && event?.terminal && typeof event.terminal === 'object',
+  )) || (Array.isArray(session.agent_steps) && session.agent_steps.some(
+    (step: any) => step?.type === 'failure' && step?.terminal && typeof step.terminal === 'object',
+  ));
+};
+
 const {
   float: citationFloat,
   rebind: rebindCitations,
   cancelClose: cancelCitationClose,
   scheduleClose: scheduleCitationClose,
 } = useChatCitationPopover(rootElement, {
-  getKnowledgeReferences: () => (
-    props.session?.execution_terminal && typeof props.session.execution_terminal === 'object'
-      ? []
-      : props.session?.knowledge_references
-  ),
+  getKnowledgeReferences: () => sessionHasFailureTerminal() ? [] : props.session?.knowledge_references,
   embedChannelId: () => (props.embeddedMode ? props.embedChannelId : undefined),
   embedToken: () => (props.embeddedMode ? props.embedToken : undefined),
   sessionId: () => props.sessionId,
   messageId: () => props.session?.assistant_message_id || props.session?.id,
   knowledgeScoped: () => props.session?.knowledge_scope_bound === true,
+  isDisabled: sessionHasFailureTerminal,
 });
 
 const referencesDrawer = useChatReferencesDrawer();
@@ -1155,7 +1163,7 @@ const referencesDrawer = useChatReferencesDrawer();
 const getReferencesForDrawer = (
   refsOverride?: KnowledgeReferenceLike[] | null,
 ): KnowledgeReferenceLike[] => {
-  if (props.session?.execution_terminal && typeof props.session.execution_terminal === 'object') {
+  if (sessionHasFailureTerminal()) {
     return [];
   }
   const messageReferences = refsOverride?.length
@@ -1473,10 +1481,12 @@ function getToolReferenceItems(event: any): KnowledgeReferenceLike[] {
   return [];
 }
 
-const canOpenToolReferences = (event: any): boolean => (
-  !(props.session?.execution_terminal && typeof props.session.execution_terminal === 'object') &&
-  getToolReferenceItems(event).length > 0
-);
+const canOpenToolReferences = (event: any): boolean => {
+  if (props.session?.execution_terminal && typeof props.session.execution_terminal === 'object') {
+    return false;
+  }
+  return getToolReferenceItems(event).length > 0;
+};
 
 const openToolReferences = (event: any): boolean => {
   if (props.session?.execution_terminal && typeof props.session.execution_terminal === 'object') {
@@ -2392,8 +2402,9 @@ const getKbIdForWiki = (slug: string): string => {
 const onRootClick = (e: Event) => {
   const target = e.target as HTMLElement;
   if (!target) return;
-  if (failureTerminal.value && target.closest?.('.citation-kb, .citation-web')) {
+  if (failureTerminal.value && target.closest?.('.citation-kb, .citation-web, .citation-wiki, a[href]')) {
     e.preventDefault();
+    e.stopImmediatePropagation?.();
     e.stopPropagation();
     return;
   }
@@ -2496,8 +2507,9 @@ const onRootClick = (e: Event) => {
 const onRootKeydown = (e: KeyboardEvent) => {
   const target = e.target as HTMLElement;
   if (!target) return;
-  if (failureTerminal.value && target.closest?.('.citation-kb, .citation-web')) {
+  if (failureTerminal.value && target.closest?.('.citation-kb, .citation-web, .citation-wiki, a[href]')) {
     e.preventDefault();
+    e.stopImmediatePropagation?.();
     e.stopPropagation();
     return;
   }

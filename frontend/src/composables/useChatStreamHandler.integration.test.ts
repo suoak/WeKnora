@@ -554,6 +554,7 @@ test('reload failure terminal hides references and never presents the persisted 
   assert.equal(row.isAgentMode, true)
   assert.equal(row.hideContent, true)
   assert.equal(row.failure, true)
+  assert.ok(Array.isArray(row.knowledge_references))
   assert.equal(row.knowledge_references.length, 0)
   assert.equal(handler.shouldRenderAssistantMessage(row), true)
   assert.equal(showsSuccessfulFinishRow(row), false)

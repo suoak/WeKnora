@@ -16,6 +16,7 @@ export type ChatCitationPopoverOptions = {
   sessionId?: () => string | undefined
   messageId?: () => string | undefined
   knowledgeScoped?: () => boolean
+  isDisabled?: () => boolean
 }
 
 export function useChatCitationPopover(rootRef: Ref<HTMLElement | null>, options?: ChatCitationPopoverOptions) {
@@ -26,6 +27,7 @@ export function useChatCitationPopover(rootRef: Ref<HTMLElement | null>, options
     getMessageId: options?.messageId,
     getSessionId: options?.sessionId,
     knowledgeScoped: options?.knowledgeScoped,
+    isDisabled: options?.isDisabled,
     getCacheScope: () => {
       const channel = options?.embedChannelId?.()
       const token = options?.embedToken?.()
