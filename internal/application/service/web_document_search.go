@@ -122,6 +122,7 @@ func (s *WebDocumentSearchService) Search(
 	bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	bounded = withPortalQueryEmbeddings(bounded)
+	bounded = access.WithWebRankSQLStages(bounded, beginWebSearchStage)
 	resolveCtx, finishResolve := beginWebSearchStage(bounded, "resolve")
 	targets, reasons, err := s.resolve(resolveCtx, r)
 	finishResolve()
@@ -174,10 +175,13 @@ func (s *WebDocumentSearchService) Search(
 		pending.Add(1)
 		go func(target webDocumentTarget) {
 			defer pending.Done()
+			_, finishWait := beginWebSearchStage(bounded, "target_wait")
 			select {
 			case semaphore <- struct{}{}:
+				finishWait()
 				defer func() { <-semaphore }()
 			case <-bounded.Done():
+				finishWait()
 				mu.Lock()
 				result.Meta.Failed++
 				mark("timeout")

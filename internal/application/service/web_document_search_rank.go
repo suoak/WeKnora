@@ -65,10 +65,12 @@ alternativeLoop:
 		}
 		var modelProof func(context.Context) error
 		if config.IndexingStrategy.VectorEnabled {
-			modelProof, err = a.modelReadProof(ctx, target.Descriptor())
+			embedCtx, finishEmbedding := beginWebSearchStage(ctx, "embedding_prepare")
+			modelProof, err = a.modelReadProof(embedCtx, target.Descriptor())
 			if err == nil {
-				params.Embedding, err = adapter.Embed(ctx, target.Descriptor(), query)
+				params.Embedding, err = adapter.Embed(embedCtx, target.Descriptor(), query)
 			}
+			finishEmbedding()
 			if err != nil {
 				notes = append(notes, "embedding_unavailable")
 			}

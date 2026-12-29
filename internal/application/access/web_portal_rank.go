@@ -85,14 +85,31 @@ func (u *WebTextTargetUnion) Bindings(ctx context.Context, namespace any) ([]Web
 		return nil, ErrForbidden
 	}
 	var bindings []WebDocumentRankBinding
+	var contextFailure error
+	nonContextFailure := false
 	for _, target := range u.alternatives {
 		d, selection, public, err := target.DocumentRankBinding(ctx, namespace)
 		if err != nil {
+			if IsWebKnowledgeAuthorizationDenial(err) || errors.Is(err, ErrDocumentFilterDenied) {
+				nonContextFailure = true
+			} else if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				contextFailure = err
+			} else {
+				nonContextFailure = true
+			}
 			continue
 		}
 		bindings = append(bindings, WebDocumentRankBinding{target, d, selection, public})
 	}
 	if len(bindings) == 0 {
+		// A genuine refusal still wins over a simultaneous timeout. Only a
+		// set of purely context-expired alternatives retains that cause.
+		if contextFailure != nil && !nonContextFailure {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return nil, contextFailure
+		}
 		return nil, ErrForbidden
 	}
 	return bindings, nil

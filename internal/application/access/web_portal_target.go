@@ -170,16 +170,32 @@ func webTextStoreMatches(lookup any, store DocumentPolicyStore) bool {
 
 // Documents returns the current bounded document selection for this target.
 func (t *WebTextTarget) Documents(ctx context.Context) (WebDocumentSelection, error) {
-	if err := t.Revalidate(ctx); err != nil {
+	if t == nil || t.store == nil {
+		return WebDocumentSelection{}, ErrForbidden
+	}
+	if _, _, err := authenticateWebPrincipal(ctx); err != nil {
+		return WebDocumentSelection{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		return WebDocumentSelection{}, err
 	}
 	if t.public != nil {
+		if err := t.public.Revalidate(ctx); err != nil {
+			return WebDocumentSelection{}, err
+		}
 		return WebDocumentSelection{Mode: WebDocumentsSelected, IDs: t.public.DocumentIDs()}, nil
 	}
+	// These operations already revalidate their own concrete grant before
+	// selecting documents. Do not prepend the identical parent-only operation:
+	// member.Documents checks the exact KB, and shared.live is the very same
+	// operation used by Revalidate. No facts survive this call or any I/O phase.
 	if t.shared != nil {
 		return t.shared.live(ctx)
 	}
-	return t.member.Documents(ctx, t.descriptor.ID, t.descriptor.TenantID)
+	if t.member != nil {
+		return t.member.Documents(ctx, t.descriptor.ID, t.descriptor.TenantID)
+	}
+	return WebDocumentSelection{}, ErrForbidden
 }
 
 // CheckDocumentID checks selection, live owner/version and both subject operations.
@@ -202,13 +218,26 @@ func (t *WebTextTarget) CheckDocument(ctx context.Context, row *types.Knowledge)
 		row.ParseStatus == types.ParseStatusDeleting {
 		return ErrForbidden
 	}
-	if err := t.CheckDocumentID(ctx, row.ID); err != nil {
-		return err
-	}
 	if t.member != nil {
+		if t.store == nil {
+			return ErrForbidden
+		}
+		if _, _, err := authenticateWebPrincipal(ctx); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// The exact subject loader admits the target before its transaction
+		// and revalidates after it. Keep the member's own fresh document
+		// selection and immutable stamp check after that I/O, instead of also
+		// running another parent-only selection immediately before the loader.
+		if err := t.checkSubject(ctx, row.ID); err != nil {
+			return err
+		}
 		return t.member.CheckDocument(ctx, row)
 	}
-	return nil
+	return t.CheckDocumentID(ctx, row.ID)
 }
 
 type webTextTargetKey struct{}

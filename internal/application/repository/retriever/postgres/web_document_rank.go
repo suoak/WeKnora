@@ -70,13 +70,13 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 		}
 		branches = branches.Or(branch)
 	}
-	base := func() *gorm.DB {
-		q := g.db.WithContext(read).Table("embeddings").
+	baseOn := func(db *gorm.DB) *gorm.DB {
+		q := db.WithContext(read).Table("embeddings").
 			Where("embeddings.knowledge_base_id=? AND "+
 				"(embeddings.is_enabled IS NULL OR embeddings.is_enabled=true)", d.ID).
 			Where(branches).
 			Where("NOT (" + types.GeneratedQuestionRowPredicate("embeddings") + ")")
-		if predicate := types.EvaluationCorpusSQL(g.db, "embeddings.knowledge_base_id", "?", "?"); predicate != "" {
+		if predicate := types.EvaluationCorpusSQL(db, "embeddings.knowledge_base_id", "?", "?"); predicate != "" {
 			tenant, kb := types.EvaluationCorpusAccess(read)
 			q = q.Where(predicate, kb, tenant)
 		}
@@ -85,6 +85,7 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 		}
 		return q
 	}
+	base := func() *gorm.DB { return baseOn(g.db) }
 	byID := map[string]access.WebDocumentRankCandidate{}
 	truncated := false
 	var channelError error
@@ -150,42 +151,43 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 		row.Score = 2
 		byID[row.DocumentID] = row
 	}
-	var indexed bool
-	probeErr := g.db.WithContext(read).Raw("SELECT EXISTS (?)", base().Select("1").Limit(1)).Scan(&indexed).Error
+	indexedCtx, finishIndexed := access.BeginWebRankSQLStage(read, "rank_indexed")
+	indexed, probeErr := webRankProbeExists(g.db.WithContext(indexedCtx), base().Select("1").Limit(1))
+	finishIndexed()
 	if probeErr != nil {
 		return nil, false, probeErr
 	}
 	if !indexed {
 		channelError = access.ErrWebDocumentIndexNotReady
 	}
-	collect := func(q *gorm.DB, keyword bool) error {
+	collect := func(build func(*gorm.DB) *gorm.DB, keyword bool) error {
 		var rows []access.WebDocumentRankCandidate
-		// An untyped SELECT parameter is described as text by PostgreSQL, which
-		// pgx cannot encode from an integer. Keep the owner projection numeric.
-		q = q.Select("CAST(? AS bigint) AS tenant_id,knowledge_base_id AS kb_id,"+
-			"knowledge_id AS document_id,MAX(rank_score) AS score", int64(d.TenantID)).
-			Group("knowledge_base_id,knowledge_id").
-			Order("score DESC,knowledge_id ASC").
-			Limit(p.Limit + 1)
 		if keyword {
-			outer := q.Session(&gorm.Session{DryRun: true}).Table("embeddings").
-				Joins("JOIN web_lexical ON web_lexical.id=embeddings.id").Find(&rows).Statement
-			vars := append([]any{}, outer.Vars...)
-			vars = append(vars, d.ID, p.Query)
-			// Keep authorization outside ParadeDB custom scans. No chunk/corpus
-			// LIMIT precedes the document aggregation and live SQL predicates.
-			// Carry only lexical identities/scores across the materialization;
-			// canonical/source predicates still inspect the current complete row.
-			sql := "WITH web_lexical AS MATERIALIZED (SELECT id,paradedb.score(id) AS rank_score " +
-				"FROM embeddings WHERE knowledge_base_id=$" + strconv.Itoa(len(vars)-1) +
-				" AND content ||| $" + strconv.Itoa(len(vars)) + ") " + outer.SQL.String()
-			if err := portalKeywordQuerySession(g.db.WithContext(read), func(tx *gorm.DB) error {
+			keywordCtx, finishKeyword := access.BeginWebRankSQLStage(read, "rank_keyword")
+			defer finishKeyword()
+			sql, vars := webRankKeywordSQL(build(g.db).WithContext(keywordCtx), d, p)
+			if err := portalKeywordQuerySession(g.db.WithContext(keywordCtx), func(tx *gorm.DB) error {
 				return tx.Raw("?", clause.Expr{SQL: sql, Vars: vars}).Scan(&rows).Error
 			}); err != nil {
 				return err
 			}
-		} else if err := q.Find(&rows).Error; err != nil {
-			return err
+		} else {
+			vectorCtx, finishVector := access.BeginWebRankSQLStage(read, "rank_vector")
+			defer finishVector()
+			// Construct the same query on the owned transaction instead of
+			// rebinding a statement/connection or rendering SQL with callbacks.
+			// This retains one actual aggregate and the original parameters.
+			err := webRankVectorRows(g.db.WithContext(vectorCtx), func(tx *gorm.DB) *gorm.DB {
+				return build(tx).WithContext(vectorCtx).
+					Select("CAST(? AS bigint) AS tenant_id,knowledge_base_id AS kb_id,"+
+						"knowledge_id AS document_id,MAX(rank_score) AS score", int64(d.TenantID)).
+					Group("knowledge_base_id,knowledge_id").
+					Order("score DESC,knowledge_id ASC").
+					Limit(p.Limit + 1)
+			}, &rows)
+			if err != nil {
+				return err
+			}
 		}
 		if len(rows) > p.Limit {
 			truncated = true
@@ -205,7 +207,7 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 		return nil
 	}
 	if p.Keyword && indexed {
-		if err := collect(base(), true); err != nil {
+		if err := collect(baseOn, true); err != nil {
 			channelError = errors.Join(access.ErrWebDocumentIndexIncomplete, err)
 		}
 	}
@@ -220,21 +222,27 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 			return nil, false, err
 		}
 		dimension := strconv.Itoa(len(p.Embedding))
-		var incompatible bool
 		probe := base().Select("1").Where("dimension IS DISTINCT FROM ?", len(p.Embedding)).Limit(1)
-		if err := g.db.WithContext(read).Raw("SELECT EXISTS (?)", probe).Scan(&incompatible).Error; err != nil {
-			return nil, false, err
+		dimensionCtx, finishDimension := access.BeginWebRankSQLStage(read, "rank_dimension")
+		incompatible, dimensionErr := webRankProbeExists(g.db.WithContext(dimensionCtx), probe)
+		finishDimension()
+		if dimensionErr != nil {
+			return nil, false, dimensionErr
 		}
 		if incompatible {
 			channelError = access.ErrWebDocumentIndexIncomplete
 		}
 		// Aggregate the complete authorized current relation, rather than a
 		// chunk TopK that can starve all but one many-chunk document.
-		q := base().Where("dimension=? AND embedding IS NOT NULL", len(p.Embedding)).
-			Where("embedding::halfvec("+dimension+") <=> ?::halfvec("+dimension+") <= ?", string(vector), 1-threshold).
-			Select("embeddings.*,1-(embedding::halfvec("+dimension+") <=> ?::halfvec("+
-				dimension+")) AS rank_score", string(vector))
-		if err := collect(g.db.WithContext(read).Table("(?) AS embeddings", q), false); err != nil {
+		vectorQuery := func(db *gorm.DB) *gorm.DB {
+			q := baseOn(db).Where("dimension=? AND embedding IS NOT NULL", len(p.Embedding)).
+				Where("embedding::halfvec("+dimension+") <=> ?::halfvec("+dimension+") <= ?",
+					string(vector), 1-threshold).
+				Select("embeddings.*,1-(embedding::halfvec("+dimension+") <=> ?::halfvec("+
+					dimension+")) AS rank_score", string(vector))
+			return db.WithContext(read).Table("(?) AS embeddings", q)
+		}
+		if err := collect(vectorQuery, false); err != nil {
 			channelError = errors.Join(access.ErrWebDocumentIndexIncomplete, err)
 		}
 	}

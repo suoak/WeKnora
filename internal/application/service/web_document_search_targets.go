@@ -73,11 +73,27 @@ func (a *webDocumentAdapters) resolve(
 		}
 		tenant := workspace.TenantID()
 		catalog := types.WithKnowledgeBaseCatalog(types.WithExecutionTenant(ctx, tenant), tenant)
-		kbs, e := a.kbs.GetRepository().ListKnowledgeBasesByTenantID(catalog, tenant)
+		lookup := a.store.WebMemberPolicyLookup(ws, tenant)
+		var kbs []*types.KnowledgeBase
+		var e error
+		if r.Scope == "current_kb" {
+			// A single-KB request must not hydrate every sibling KB (and run
+			// each sibling's source/private hooks) before applying its filter.
+			var kb *types.KnowledgeBase
+			kb, e = lookup.GetKnowledgeBaseByIDOnly(ctx, r.KBID)
+			if e == nil {
+				kbs = []*types.KnowledgeBase{kb}
+			} else if errors.Is(e, gorm.ErrRecordNotFound) || errors.Is(e, access.ErrForbidden) ||
+				errors.Is(e, types.ErrPrivateKnowledgeBase) {
+				// This workspace need not own the requested shared/public KB.
+				e = nil
+			}
+		} else {
+			kbs, e = a.kbs.GetRepository().ListKnowledgeBasesByTenantID(catalog, tenant)
+		}
 		if e != nil {
 			reasons = append(reasons, "membership_catalog_unavailable")
 		} else {
-			lookup := a.store.WebMemberPolicyLookup(ws, tenant)
 			for _, kb := range kbs {
 				if kb == nil || kb.Type != "document" || kb.TenantID != tenant ||
 					r.Scope == "current_kb" && kb.ID != r.KBID {
@@ -331,10 +347,12 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 		defer finishEngine()
 		engine, engineErr = adapters.Engine(engineCtx, d)
 		if config.IndexingStrategy.VectorEnabled && config.EmbeddingModelID != "" {
-			modelProof, err = a.modelReadProof(engineCtx, d)
+			embedCtx, finishEmbedding := beginWebSearchStage(engineCtx, "embedding_prepare")
+			modelProof, err = a.modelReadProof(embedCtx, d)
 			if err == nil {
-				embedding, err = adapters.Embed(engineCtx, d, query)
+				embedding, err = adapters.Embed(embedCtx, d, query)
 			}
+			finishEmbedding()
 			if err != nil {
 				notes = append(notes, "embedding_unavailable")
 			}

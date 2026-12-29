@@ -44,6 +44,12 @@ func (e *webWireEvidence) record(ctx context.Context, method, query string, elap
 		return
 	}
 	kind, relation := webWireStatement(query)
+	// A fixed query-shape label separates the keyword aggregate from other
+	// canonical probes even when conservative tokenization rejects its long
+	// policy expression. No SQL text or dynamic relation name is retained.
+	if strings.HasPrefix(strings.TrimSpace(query), "WITH web_lexical AS MATERIALIZED (") {
+		kind, relation = "select", "web_rank_keyword"
+	}
 	labels := []string{"unscoped"}
 	if e.labels != nil {
 		if current := e.labels(ctx); len(current) > 0 {
@@ -76,7 +82,8 @@ func (e *webWireEvidence) record(ctx context.Context, method, query string, elap
 
 func webWireStage(stage string) bool {
 	switch stage {
-	case "unscoped", "search", "resolve", "rank", "rank_query", "rank_facts", "rank_document", "parsed_read",
+	case "rank_indexed", "rank_dimension", "rank_keyword", "rank_vector",
+		"unscoped", "search", "resolve", "rank", "rank_query", "rank_facts", "rank_document", "parsed_read",
 		"body", "body_document", "body_presence", "engine_prepare", "keyword_retrieve", "vector_retrieve",
 		"chunk_hydrate", "hit_dedupe", "final_validation", "hit_validation", "clocks", "clock_validation":
 		return true
@@ -803,4 +810,18 @@ func TestWebWireTransactionErrorsAreNotReplayed(t *testing.T) {
 	require.NoError(t, err)
 	require.Same(t, sentinel, transaction.(gorm.TxCommitter).Rollback())
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestWebWireRankKeywordLabelRetainsNoSQLOrValues(t *testing.T) {
+	evidence := &webWireEvidence{samples: map[string]webWireSample{}}
+	query := "WITH web_lexical AS MATERIALIZED (SELECT private_body FROM private_table) " +
+		"SELECT private_subject"
+	evidence.record(context.Background(), "query", query, time.Millisecond)
+	require.Equal(t, 1, evidence.count)
+	require.Len(t, evidence.samples, 1)
+	for label, sample := range evidence.samples {
+		require.Equal(t, "unscoped/query/select/web_rank_keyword", label)
+		require.NotContains(t, label, "private")
+		require.Equal(t, 1, sample.count)
+	}
 }

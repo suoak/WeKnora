@@ -68,7 +68,9 @@ func WithWebDocumentSearchStages(ctx context.Context, observe func(WebDocumentSe
 
 func validWebSearchStage(stage string) bool {
 	switch stage {
-	case "search", "resolve", "rank", "rank_query", "rank_facts", "rank_document", "parsed_read",
+	case "rank_indexed", "rank_dimension", "rank_keyword", "rank_vector",
+		"search", "preview", "preview_read", "target_wait", "embedding_prepare", "resolve", "rank",
+		"rank_query", "rank_facts", "rank_document", "parsed_read",
 		"body", "body_document", "body_presence", "engine_prepare", "keyword_retrieve", "vector_retrieve",
 		"chunk_hydrate", "hit_dedupe", "final_validation", "hit_validation", "clocks", "clock_validation":
 		return true
