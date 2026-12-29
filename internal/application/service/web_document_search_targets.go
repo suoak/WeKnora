@@ -561,8 +561,6 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 }
 
 func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID string) (*WebDocumentPreview, error) {
-	ctx, finishPreview := beginWebSearchStage(ctx, "preview")
-	defer finishPreview()
 	bounded, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	// Authenticate before probing document-to-KB identity metadata.
@@ -583,7 +581,6 @@ func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID str
 	var row *types.Knowledge
 	var read context.Context
 	var candidates []*access.WebTextTarget
-	var admissionTimeout error
 	for _, target := range targets {
 		if len(target.alternatives) == 0 {
 			candidates = append(candidates, target.grant)
@@ -592,14 +589,8 @@ func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID str
 		}
 	}
 	for _, target := range candidates {
-		if err := bounded.Err(); err != nil {
-			return nil, err
-		}
 		row, read, err = a.document(bounded, target, id)
 		if err != nil {
-			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-				admissionTimeout = err
-			}
 			continue
 		}
 		config, err = a.store.LoadWebRetrievalConfig(bounded, target)
@@ -607,17 +598,8 @@ func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID str
 			admitted = target
 			break
 		}
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-			admissionTimeout = err
-		}
 	}
 	if admitted == nil {
-		if err := bounded.Err(); err != nil {
-			return nil, err
-		}
-		if admissionTimeout != nil {
-			return nil, admissionTimeout
-		}
 		return nil, access.ErrForbidden
 	}
 	var previewProof func(context.Context) error
@@ -641,22 +623,14 @@ func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID str
 		return nil, err
 	}
 	loadChunks := func() ([]*types.Chunk, int64, error) {
-		pageRead, finishPage := beginWebSearchStage(read, "preview_read")
-		defer finishPage()
 		var chunks []*types.Chunk
 		var total int64
-		err := types.ReadExactPublishedPage(pageRead, id, func(page context.Context) error {
+		err := types.ReadExactPublishedPage(read, id, func(page context.Context) error {
 			enabled := true
 			var err error
-			if pager, ok := a.chunks.(interface {
-				ListWebDocumentTextPage(context.Context, uint64, string, string, int) ([]*types.Chunk, int64, error)
-			}); ok {
-				chunks, total, err = pager.ListWebDocumentTextPage(page, row.TenantID, id, row.KnowledgeBaseID, 100)
-			} else {
-				chunks, total, err = a.chunks.ListPagedChunksByKnowledgeID(page, row.TenantID, id,
-					&types.Pagination{Page: 1, PageSize: 100}, []types.ChunkType{types.ChunkTypeText},
-					nil, "", "", "asc", row.Type, &enabled)
-			}
+			chunks, total, err = a.chunks.ListPagedChunksByKnowledgeID(page, row.TenantID, id,
+				&types.Pagination{Page: 1, PageSize: 100}, []types.ChunkType{types.ChunkTypeText},
+				nil, "", "", "asc", row.Type, &enabled)
 			if err != nil {
 				return err
 			}
