@@ -15,6 +15,7 @@ func TestStoredBuiltinThinkingFalseAllowsOnlyExplicitRequestRecovery(t *testing.
 			require.NoError(t, json.Unmarshal([]byte(`{"thinking":false}`), &agent.Config))
 			agent.EnsureDefaults()
 			svc := newTagTargetSessionService()
+			svc.webSearchProviderRepo = &sharedAgentWebSearchRepo{}
 			cfg, err := svc.buildAgentConfig(tagTargetContext(), &types.QARequest{
 				Session: &types.Session{ID: "s", TenantID: 100}, CustomAgent: agent, ReasoningEffort: override,
 			}, &types.Tenant{ID: 100}, 100)

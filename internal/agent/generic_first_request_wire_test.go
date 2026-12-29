@@ -79,9 +79,10 @@ func TestGenericFirstRequestWireShape(t *testing.T) {
 				}
 				agent.EnsureDefaults()
 				e.config.Thinking = agent.Config.Thinking
-				if mode == "stored_off_auto" {
+				switch mode {
+				case "stored_off_auto":
 					e.config.ReasoningEffort = "auto"
-				} else if mode == "stored_off_session_off" {
+				case "stored_off_session_off":
 					e.config.ReasoningEffort = "off"
 				}
 				messages := emptyMessages()
