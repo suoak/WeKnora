@@ -1,6 +1,6 @@
 <template>
     <div class="refer" :class="{ 'refer-timeline': timelineMode }"
-        v-if="session.knowledge_references && session.knowledge_references.length">
+        v-if="session.knowledge_references && session.knowledge_references.length && !(session.execution_terminal && typeof session.execution_terminal === 'object')">
         <div class="refer_header" v-if="!contentOnly" @click="referBoxSwitch">
             <div class="refer_title">
                 <t-icon v-if="!timelineMode" name="file" class="refer-title-icon" />

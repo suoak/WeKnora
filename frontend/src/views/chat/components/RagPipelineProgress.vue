@@ -276,6 +276,7 @@ const props = defineProps<{
     agentEventStream?: Array<Record<string, unknown>>
     content?: string
     knowledge_references?: Array<{ chunk_type?: string; knowledge_id?: string; knowledge_title?: string }>
+    execution_terminal?: Record<string, unknown> | null
     used_memories?: Array<{ id: string; kind: string; content: string }>
     is_completed?: boolean
   }
@@ -338,11 +339,19 @@ const hasAnswer = computed(() => {
   })
 })
 
-const hasReferences = computed(
-  () => (props.session?.knowledge_references?.length ?? 0) > 0,
+const referencesSuppressed = computed(
+  () => Boolean(props.session?.execution_terminal && typeof props.session.execution_terminal === 'object'),
 )
 
-const referenceSections = computed(() => buildReferenceSections(props.session?.knowledge_references))
+const visibleReferences = computed(
+  () => (referencesSuppressed.value ? [] : props.session?.knowledge_references ?? []),
+)
+
+const hasReferences = computed(
+  () => visibleReferences.value.length > 0,
+)
+
+const referenceSections = computed(() => buildReferenceSections(visibleReferences.value))
 
 const steps = computed(() => {
   const stream = props.session?.agentEventStream
@@ -520,7 +529,9 @@ const referenceSummaryText = computed(() => {
 })
 
 function toggleReferencesDrawer() {
-  const refs = props.session?.knowledge_references
+  const refs = props.session?.execution_terminal && typeof props.session.execution_terminal === 'object'
+    ? []
+    : props.session?.knowledge_references
   if (!referencesDrawer || !refs?.length) return
   referencesDrawer.toggle({
     references: refs,

@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { ensureRagPipelineHistoryStream } from '@/utils/rag-pipeline-history'
 import { applyMessageCreatedAt, bindServerTurnTimestamps, ensureMessageCreatedAt } from '@/utils/messageTimestamp'
 import { expandSteerForksInHistory, forkAfterInjectedUser, steerStepEvents, resetSteerTurnForReplay } from '@/utils/steerStreamFork'
+import { executionFailureMessageKey } from '@/utils/executionFailureDisplay'
 
 export type ChatMessage = Record<string, unknown>
 
@@ -48,6 +49,14 @@ function mergeToolCallArguments(previous: unknown, incoming: unknown): Record<st
       ? (incoming as Record<string, unknown>)
       : { value: incoming }
   return { ...prev, ...next }
+}
+
+const hasFailureTerminal = (message: ChatMessage | undefined): boolean =>
+  Boolean(message && typeof message.execution_terminal === 'object' && message.execution_terminal)
+
+const clearUnverifiedReferences = (message: ChatMessage | undefined): void => {
+  if (!message) return
+  message.knowledge_references = []
 }
 
 export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
@@ -129,6 +138,7 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
           : defaultStopFailureTerminal()
       message.execution_terminal = terminal
       message.failure = true
+      clearUnverifiedReferences(message)
       if (!message.agentEventStream) message.agentEventStream = []
       const stream = message.agentEventStream as ChatMessage[]
       if (!stream.some((e) => e.type === 'stop')) {
@@ -209,6 +219,7 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
     if (!refs.length) return undefined
 
     let message = resolveActiveAssistantMessage(data)
+    if (message && hasFailureTerminal(message)) return undefined
     const created = !message
     if (!message) {
       const rowId = (data.id as string | undefined) || currentAssistantMessageId.value
@@ -507,6 +518,7 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
         item.isAgentMode = true
         item.hideContent = true
         item.failure = true
+        clearUnverifiedReferences(item)
         if (!Array.isArray(item.agentEventStream)) item.agentEventStream = markRaw([])
         const stream = item.agentEventStream as ChatMessage[]
         const terminal = item.execution_terminal as ChatMessage
@@ -604,6 +616,9 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
       onError(errorMsg)
     }
   }
+
+  const safeFailureMessage = (terminal: unknown): string =>
+    t(executionFailureMessageKey(terminal))
 
   const handleAgentChunk = (data: ChatMessage) => {
     const dataId = data.id as string | undefined
@@ -926,8 +941,8 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
             console.warn('[Tool Result] No pending tool call found for', toolCallId || toolName)
           }
           if (responseType === 'error' && !toolName) {
-            const errorMsg = String(data.content || t('chat.processError'))
             const failure = dataPayload.failure as ChatMessage | undefined
+            const errorMsg = safeFailureMessage(failure)
             if (failure && typeof failure === 'object') {
               if (!message.execution_terminal || typeof message.execution_terminal !== 'object') {
                 message.execution_terminal = failure
@@ -935,6 +950,7 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
               message.failure = true
               message.hideContent = true
               message.isAgentMode = true
+              clearUnverifiedReferences(message)
               if (!message.agentEventStream) message.agentEventStream = []
               if (
                 !(message.agentEventStream as ChatMessage[]).some(
@@ -954,7 +970,7 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
             console.error('[Chat Error]', errorMsg)
           }
         } else if (responseType === 'error') {
-          const errorMsg = String(data.content || t('chat.processError'))
+          const errorMsg = safeFailureMessage(undefined)
           message.content = errorMsg
           message.is_completed = true
           isReplying.value = false
@@ -1095,6 +1111,8 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
           message.failure = true
           message.is_completed = true
           message.thinking = false
+          message.hideContent = true
+          clearUnverifiedReferences(message)
           message.artifactsCollecting = false
           if (message.agentEventStream) {
             ;(message.agentEventStream as ChatMessage[]).push({
@@ -1109,7 +1127,7 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
           const usage = (dataPayload as any)?.usage || (data as any).usage
           if (usage) message.usage = usage
           emitMessageUpdated(message, data)
-          reportError(String((data as ChatMessage).content || t('chat.executionFailed')))
+          reportError(safeFailureMessage(completionFailure))
           scrollToBottom()
           break
         }
@@ -1171,6 +1189,7 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
           }
         message.execution_terminal = stopTerminal
         message.failure = true
+        clearUnverifiedReferences(message)
         const stream = message.agentEventStream as ChatMessage[]
         const stopEvent = stream.find((event) => event?.type === 'stop')
         if (stopEvent) {

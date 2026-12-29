@@ -192,3 +192,74 @@ test('coverage_timeout failure shows an actionable timeout detail without the su
   props.session.execution_terminal.code = 'access_denied'
   assert.equal(state.failureCoverageTimeout.value, false, 'other failure codes keep the generic detail')
 })
+
+test('all supported failure codes map to actionable details while generic or unknown codes fall back safely', () => {
+  const failureBlock = source.slice(
+    source.indexOf('const failureTerminal = computed'),
+    source.indexOf('const streamingMermaidSvgCache ='),
+  )
+  const props = reactive({ session: { execution_terminal: { state: 'failed', code: 'coverage_timeout' } } })
+  const state = vm.runInNewContext(
+    `${failureBlock};\n({ failureDetailKey, failureCoverageTimeout })`,
+    { props, computed, eventStream: computed(() => props.session?.agentEventStream || []) },
+  )
+  for (const code of ['coverage_timeout', 'access_denied', 'synthesis_failed', 'deadline_exceeded', 'cancelled']) {
+    props.session.execution_terminal.code = code
+    assert.equal(state.failureDetailKey.value, code)
+  }
+  assert.equal(state.failureCoverageTimeout.value, false)
+  for (const code of ['execution_error', 'persistence_error', 'unknown', 'future_code', '', null]) {
+    props.session.execution_terminal.code = code
+    assert.equal(state.failureDetailKey.value, 'unknown')
+    assert.equal(state.failureCoverageTimeout.value, false)
+  }
+  for (const [code, key] of [
+    ['access_denied', 'chat.executionAccessDenied'],
+    ['synthesis_failed', 'chat.executionSynthesisFailed'],
+    ['deadline_exceeded', 'chat.executionDeadlineExceeded'],
+    ['cancelled', 'chat.executionCancelled'],
+  ]) {
+    assert.match(source, new RegExp(`failureDetailKey === '${code}'[^>]*>\\{\\{ t\\('${key.replace('.', '\\.')}'\\) \\}\\}`))
+  }
+  assert.match(source, /v-else class="execution-failure-detail">\{\{ t\('chat\.executionUnknownError'\) \}\}/)
+  assert.match(source, /v-if="failureTerminal" class="execution-failure-detail">\{\{ t\('chat\.executionFailedUnverified'\) \}\}/)
+})
+
+test('failure display retains the incomplete-output notice and hides verified references', () => {
+  const template = source.split('<script')[0]
+  assert.match(template, /v-if="failureTerminal" class="execution-failure-note" role="alert"/)
+  assert.match(template, /executionFailedUnverified/)
+  assert.match(source, /if \(props\.session\?\.execution_terminal && typeof props\.session\.execution_terminal === 'object'\) \{\s*return \[\];\s*\}/)
+  assert.match(source, /canOpenToolReferences = \(event: any\): boolean => \(\s*!\(props\.session\?\.execution_terminal/)
+  assert.match(source, /openToolReferences = \(event: any\): boolean => \{\s*if \(props\.session\?\.execution_terminal/)
+})
+
+test('successful turn without a failure terminal keeps the normal finish presentation', () => {
+  const failureBlock = source.slice(
+    source.indexOf('const failureTerminal = computed'),
+    source.indexOf('const streamingMermaidSvgCache ='),
+  )
+  const props = reactive({ session: { is_completed: true, code: 'coverage_timeout' } })
+  const state = vm.runInNewContext(
+    `${failureBlock};\n({ failureTerminal, failureDetailKey })`,
+    { props, computed, eventStream: computed(() => props.session?.agentEventStream || []) },
+  )
+  assert.equal(state.failureTerminal.value, null)
+  assert.equal(state.failureDetailKey.value, 'unknown')
+  assert.match(source, /v-if="isConversationDone && !failureTerminal" class="tree-child tree-child-last agent-step-done"/)
+})
+
+
+
+test('failed rows block citation navigation and reference drawers in every chat host', () => {
+  const docInfo = readFileSync(join(here, 'docInfo.vue'), 'utf8')
+  const botmsg = readFileSync(join(here, 'botmsg.vue'), 'utf8')
+  const embed = readFileSync(join(here, '../../embed/EmbedBotMessage.vue'), 'utf8')
+  const rag = readFileSync(join(here, 'RagPipelineProgress.vue'), 'utf8')
+  assert.match(docInfo, /v-if="session\.knowledge_references && session\.knowledge_references\.length && !\(session\.execution_terminal && typeof session\.execution_terminal === 'object'\)"/)
+  assert.match(botmsg, /<docInfo v-if="session\.knowledge_references\?\.length && !\(session\.execution_terminal && typeof session\.execution_terminal === 'object'\)"/)
+  assert.match(embed, /<DocInfo v-if="session\?\.knowledge_references\?\.length && !\(session\?\.execution_terminal && typeof session\.execution_terminal === 'object'\)"/)
+  assert.match(rag, /const referencesSuppressed = computed\(\s*\(\) => Boolean\(props\.session\?\.execution_terminal/)
+  assert.match(rag, /const visibleReferences = computed\(\s*\(\) => \(referencesSuppressed\.value \? \[\] : props\.session\?\.knowledge_references \?\? \[\]\)/)
+  assert.match(source, /if \(failureTerminal\.value && target\.closest\?\.\('\.citation-kb, \.citation-web'\)\)/)
+})

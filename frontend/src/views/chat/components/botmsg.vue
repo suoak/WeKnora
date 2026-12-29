@@ -32,7 +32,7 @@
                      with. -->
                 <RagPipelineProgress v-if="!session.isAgentMode && session.used_memories?.length"
                     :session="session" :session-id="sessionId" :embedded-mode="embeddedMode" memory-only />
-                <docInfo v-if="session.knowledge_references?.length" :session="session" :session-id="sessionId"></docInfo>
+                <docInfo v-if="session.knowledge_references?.length && !(session.execution_terminal && typeof session.execution_terminal === 'object')" :session="session" :session-id="sessionId"></docInfo>
                 <AgentStreamDisplay :session="session" :session-id="sessionId" :user-query="userQuery"
                     v-if="session.isAgentMode" :follow-up-loading="followUpLoading"
                     :embedded-mode="embeddedMode"
