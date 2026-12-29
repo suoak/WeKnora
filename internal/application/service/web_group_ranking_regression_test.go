@@ -126,3 +126,41 @@ func TestWebRankingKeepsSeparateStoreAndIndexUnits(t *testing.T) {
 		})
 	}
 }
+
+func TestWebRankingPreservesOriginalTopKRowBudget(t *testing.T) {
+	models := newWebEmbeddingRecordingModelService()
+	models.addModel("m", "https://embed.example/v1", "synthetic", "bge-m3", []float32{1, 2, 3})
+	kbs := map[string]*types.KnowledgeBase{
+		"a": newVectorOnlyScopeKB("a", 1, "m"),
+		"b": newVectorOnlyScopeKB("b", 1, "m"),
+	}
+	kbs["b"].VectorStoreID = kbs["a"].VectorStoreID
+	f := newWebScopeTestFixture(t, models, kbs, "a", "b")
+	ctx := types.WithExecutionTenant(f.ctx, 1)
+	for _, engine := range f.engines {
+		engine.enforceDocumentGuard = true
+		engine.resultFor = func(p types.RetrieveParams) []*types.IndexWithScore {
+			if p.KnowledgeBaseIDs[0] == "b" {
+				return []*types.IndexWithScore{{ChunkID: "weak", KnowledgeBaseID: "b", Score: 0.1}}
+			}
+			return []*types.IndexWithScore{
+				{ChunkID: "same-winner", KnowledgeBaseID: "a", Score: 0.95},
+				{ChunkID: "same-winner", KnowledgeBaseID: "a", Score: 0.9},
+			}
+		}
+	}
+	groups, err := f.svc.resolveStoreGroups(ctx, kbs["a"], []*types.KnowledgeBase{kbs["a"], kbs["b"]},
+		types.SearchParams{QueryText: "q", DisableKeywordsMatch: true}, 2)
+	require.NoError(t, err)
+	results, err := f.svc.retrieveFromStores(ctx, groups, retriever.EngineAwareNormalizer{})
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.Len(t, results[0].Results, 2)
+	require.Equal(t, "same-winner", results[0].Results[0].ChunkID)
+	require.Equal(t, "same-winner", results[0].Results[1].ChunkID)
+	vectors, keywords := classifyRetrievalResults(ctx, results)
+	fused := fuseOrDeduplicate(ctx, vectors, keywords, nil)
+	require.Len(t, fused, 1,
+		"deduplication must not pull an extra row into the original TopK budget")
+	require.Equal(t, "same-winner", fused[0].ChunkID)
+}

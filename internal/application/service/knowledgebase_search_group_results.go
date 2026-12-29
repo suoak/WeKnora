@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"slices"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -59,7 +60,9 @@ func retrieveStoreGroup(ctx context.Context, group *storeGroup) ([]*types.Retrie
 		}
 		for _, k := range resultOrder {
 			result := merged[k]
-			result.Results = deduplicateByScore(result.Results)
+			// Preserve the original row budget, including duplicate candidates.
+			// Deduplication belongs to the existing downstream fusion step.
+			slices.SortFunc(result.Results, sortByScoreDesc)
 			if group.TopK > 0 && len(result.Results) > group.TopK {
 				result.Results = result.Results[:group.TopK]
 			}
