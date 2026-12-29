@@ -133,6 +133,10 @@ type AgentConfig struct {
 	Thinking *bool `json:"thinking"`
 	// ReasoningEffort is the graded thinking level; empty falls back to Thinking.
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+
+	// Runtime intent only; the selected native model independently checks eligibility.
+	LegacyBuiltinThinkingDefault bool `json:"-"`
+
 	// Whether final answers include knowledge/web source citations. Nil defaults to true.
 	CitationEnabled *bool `json:"citation_enabled"`
 	// Whether to retrieve knowledge base only when explicitly mentioned with @ (default: false)

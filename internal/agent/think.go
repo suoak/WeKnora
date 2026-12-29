@@ -374,6 +374,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 		ParallelToolCalls:   &parallelToolCalls,
 		PromptCacheKey:      sessionID,
 	}
+	opts.LegacyBuiltinThinkingDefault = e.config.LegacyBuiltinThinkingDefault
 
 	pendingToolCalls := make(map[string]bool)
 	thinkingToolIDs := make(map[string]string) // tool_call_id -> event ID for thinking tool streams

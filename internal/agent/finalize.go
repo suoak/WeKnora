@@ -99,6 +99,8 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 			ToolChoice:          "none",
 			Thinking:            e.config.Thinking,
 			ReasoningEffort:     chat.SanitizeReasoningEffort(ctx, e.config.ReasoningEffort, "agent config"),
+
+			LegacyBuiltinThinkingDefault: e.config.LegacyBuiltinThinkingDefault,
 		}, // Inherit this turn's effective thinking preference, as in normal rounds.
 		func(chunk *types.StreamResponse, _ string) {
 			// Defensive filter: only emit answer content, skip thinking chunks

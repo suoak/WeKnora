@@ -24,6 +24,17 @@ func applyRequestReasoningEffort(override string, thinking **bool, effort *strin
 	*effort = string(level)
 }
 
+// Only mark the legacy built-in default. The actual selected model must also
+// accept this intent; explicit request/agent preferences never enter this path.
+func legacyBuiltinThinkingDefault(req *types.QARequest) bool {
+	if req == nil || req.ReasoningEffort != "" || req.CustomAgent == nil {
+		return false
+	}
+	a := req.CustomAgent
+	return a.IsBuiltin && a.ID == types.BuiltinSmartReasoningID &&
+		a.Config.Thinking != nil && !*a.Config.Thinking && a.Config.ReasoningEffort == ""
+}
+
 // ---------------------------------------------------------------------------
 // Shared QA helpers: KB resolution, model resolution, retrieval tenant
 // ---------------------------------------------------------------------------
