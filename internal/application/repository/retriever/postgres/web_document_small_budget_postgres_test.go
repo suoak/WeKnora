@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"testing"
 	"time"
@@ -24,10 +25,38 @@ func exerciseSmallWebDocumentBudget(t *testing.T, db *gorm.DB,
 ) {
 	t.Helper()
 	const kb = "web-small-budget"
+	var originalEngines sql.NullString
+	require.NoError(t, db.Raw("SELECT retriever_engines FROM tenants WHERE id=2").Row().Scan(&originalEngines))
 	require.NoError(t, db.Exec(`INSERT INTO knowledge_bases
 (id,name,tenant_id,creator_id,embedding_model_id,summary_model_id,type,indexing_strategy)
 VALUES(?,'Synthetic budget',2,'reader','synthetic','synthetic','document',
 '{"keyword_enabled":true,"vector_enabled":true}')`, kb).Error)
+	// This child shares its parent's disposable DB. Restore its own rows and
+	// tenant config before the parent's large/hybrid rank scenarios execute.
+	t.Cleanup(func() {
+		require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+			for _, table := range []string{"embeddings", "chunks", "knowledges"} {
+				if err := tx.Exec("DELETE FROM "+table+" WHERE knowledge_base_id=?", kb).Error; err != nil {
+					return err
+				}
+			}
+			if err := tx.Exec("DELETE FROM knowledge_bases WHERE id=?", kb).Error; err != nil {
+				return err
+			}
+			for _, table := range []string{"knowledge_content_clocks", "knowledge_base_content_clocks"} {
+				if err := tx.Exec("DELETE FROM "+table+" WHERE knowledge_base_id=?", kb).Error; err != nil {
+					return err
+				}
+			}
+			for n := range 6 {
+				if err := tx.Exec("DELETE FROM document_access_epochs WHERE knowledge_id=?",
+					fmt.Sprintf("web-small-%d", n)).Error; err != nil {
+					return err
+				}
+			}
+			return tx.Exec("UPDATE tenants SET retriever_engines=? WHERE id=2", originalEngines).Error
+		}))
+	})
 	require.NoError(t, db.Exec(`UPDATE tenants SET retriever_engines=? WHERE id=2`,
 		`{"engines":[{"retriever_type":"keywords","retriever_engine_type":"postgres"},`+
 			`{"retriever_type":"vector","retriever_engine_type":"postgres"}]}`).Error)
