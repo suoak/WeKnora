@@ -355,6 +355,33 @@ func watchStreamStall(
 	return stalled, func() { once.Do(func() { close(done) }) }
 }
 
+// streamGenerationDecision buffers the control response: neither its marker
+// nor an unvalidated partial answer belongs in the user's answer stream.
+func (e *AgentEngine) streamGenerationDecision(ctx context.Context, messages []chat.Message, tools []chat.Tool, sessionID string) (*types.ChatResponse, error) {
+	parallel := true
+	opts := &chat.ChatOptions{
+		Temperature: e.config.Temperature,
+		MaxCompletionTokens: e.clampCompletionBudgetToContext(e.tokenEstimator.EstimateMessages(messages)),
+		Tools: tools, Thinking: e.config.Thinking,
+		ReasoningEffort: chat.SanitizeReasoningEffort(ctx, e.config.ReasoningEffort, "agent config"),
+		ParallelToolCalls: &parallel, PromptCacheKey: sessionID,
+		LegacyBuiltinThinkingDefault: e.config.LegacyBuiltinThinkingDefault,
+	}
+	result, err := e.streamLLMToEventBus(ctx, messages, opts, func(*types.StreamResponse, string) {})
+	if err != nil {
+		return nil, err
+	}
+	response := &types.ChatResponse{
+		Content: agenttools.StripThinkBlocks(result.Content), ToolCalls: result.ToolCalls,
+		FinishReason: result.FinishReason, ReasoningContent: result.ReasoningContent,
+		ReasoningSignature: result.ReasoningSignature, ReasoningMetadata: result.ReasoningMetadata,
+	}
+	if result.Usage != nil {
+		response.Usage = *result.Usage
+	}
+	return response, nil
+}
+
 // streamThinkingToEventBus streams the thinking process through EventBus
 func (e *AgentEngine) streamThinkingToEventBus(
 	ctx context.Context,

@@ -172,6 +172,33 @@ func TestExecuteReportsRerankRejection(t *testing.T) {
 	}
 }
 
+func TestExecuteReportsRerankDegradation(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		model   *stubReranker
+		outcome types.RerankOutcome
+	}{
+		{"model_error", &stubReranker{err: errors.New("upstream unavailable")}, types.RerankOutcomeModelError},
+		{"threshold_degraded", &stubReranker{scores: []float64{0.4}}, types.RerankOutcomeThresholdDegraded},
+		{"fallback_top1", &stubReranker{scores: []float64{0.2}}, types.RerankOutcomeFallbackTop1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &stubKnowledgeBaseService{results: []*types.SearchResult{{
+				ID: "c1", Content: "verified body", KnowledgeID: "d1", KnowledgeBaseID: "kb-1", Score: 0.8,
+			}}}
+			tool := NewSearchKnowledgeTool(svc, nil, nil, types.SearchTargets{{
+				Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-1", TenantID: 1,
+			}}, tc.model, &config.Config{Conversation: &config.ConversationConfig{RerankThreshold: 0.5}})
+			result, err := tool.Execute(context.Background(), json.RawMessage(`{"query":"question"}`))
+			require.NoError(t, err)
+			require.True(t, result.Success)
+			require.Equal(t, string(tc.outcome), result.Data["rerank_outcome"])
+			require.Equal(t, true, result.Data["rerank_degraded"])
+			require.NotEmpty(t, result.Data["results"], "degradation retains useful evidence without declaring it complete")
+		})
+	}
+}
+
 func TestRerankThreshold_default(t *testing.T) {
 	t.Parallel()
 	tool := &SearchKnowledgeTool{}

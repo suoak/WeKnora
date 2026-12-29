@@ -131,6 +131,9 @@ type retrievalProgress struct {
 	stopReason             retrievalStopReason
 	accessDenied           error
 	completeSearchEvidence bool
+	reserveDecisionDone    bool
+	reserveFollowupDone    bool
+	decisionDeadline       time.Time
 }
 
 // reserveGeneration applies only to completed built-in searches with body
@@ -140,6 +143,7 @@ type retrievalProgress struct {
 // and metadata-only batches retain their existing scheduling.
 func (p *retrievalProgress) reserveGeneration(now time.Time) bool {
 	return p.active() && p.completeSearchEvidence && p.accessDenied == nil &&
+		!p.exhausted(now) &&
 		p.overallDeadline().After(p.retrievalDeadline()) &&
 		p.overallDeadline().After(now) &&
 		!p.overallDeadline().After(now.Add(p.budgets.resolved().synthesis))
@@ -154,17 +158,27 @@ func completeSearchBatch(calls []types.ToolCall) bool {
 			return false
 		}
 		data := call.Result.Data
-		for _, key := range []string{"partial_failures", "omitted_for_budget"} {
+		for _, key := range []string{"partial_failures", "omitted_for_budget", "mode_fallbacks"} {
 			if _, ok := data[key]; ok {
 				return false
 			}
 		}
-		for _, key := range []string{"truncated", "has_more", "incomplete"} {
+		for _, key := range []string{"truncated", "has_more", "incomplete", "rerank_degraded"} {
 			if value, ok := data[key]; ok && value != false {
 				return false
 			}
 		}
 		if value, ok := data["next_offset"]; ok && value != nil {
+			return false
+		}
+		if requested, ok := data["requested_mode"]; ok {
+			requestedMode, valid := requested.(string)
+			mode, modeValid := data["mode"].(string)
+			if !valid || !modeValid || requestedMode != mode {
+				return false
+			}
+		}
+		if outcome, ok := data["rerank_outcome"]; ok && outcome != string(types.RerankOutcomeOK) {
 			return false
 		}
 		entries, _ := retrievalEvidenceEntries(call)
@@ -331,6 +345,11 @@ func (p *retrievalProgress) markStop(now time.Time, reason retrievalStopReason) 
 		return p.stopReason
 	}
 	if reason != retrievalStopNone {
+		if reason == retrievalStopGenerationReserve {
+			if hard := p.stopReasonAt(now); hard != retrievalStopNone {
+				reason = hard
+			}
+		}
 		p.stopReason = reason
 		return p.stopReason
 	}

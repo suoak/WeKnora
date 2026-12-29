@@ -61,9 +61,9 @@ func registerGenerationDefaultTools(e *AgentEngine, search *resultSequenceTool) 
 // elapsed seconds. A stalled decision observes the actual child deadline.
 type boundedReserveChat struct {
 	*reserveRegressionChat
-	decisions int
+	decisions        int
 	decisionDeadline time.Time
-	stall bool
+	stall            bool
 }
 
 func (m *boundedReserveChat) ChatStream(ctx context.Context, messages []chat.Message, opts *chat.ChatOptions) (<-chan types.StreamResponse, error) {
@@ -144,10 +144,15 @@ func TestGenerationReserveDefaultToolsKeepRequiredReadNearCallerBoundary(t *test
 			require.NoError(t, err)
 			require.Equal(t, 3, search.count())
 			require.Equal(t, 1, registered[agenttools.ToolReadDocument].count())
+			require.Equal(t, 5, model.callCount, "three searches, one tool decision/read, one validated generation")
 			require.Equal(t, "read completed", s.FinalAnswer)
 			require.True(t, s.IsComplete)
 			for _, deadline := range registered[agenttools.ToolReadDocument].observedDeadlines() {
 				require.False(t, deadline.After(parentDeadline))
+				if offset > 0 {
+					now := start.Add(3 * searchDuration)
+					require.Equal(t, now.Add(start.Add(retrievalTurnBudget).Sub(now)/2), deadline)
+				}
 			}
 		})
 	}

@@ -833,6 +833,11 @@ loop:
 			}
 			return state, iterErr
 		}
+		if iterErr != nil && guards.retrieval.reserveDecisionDone {
+			// An unsuccessful required-tool decision never authorizes fallback
+			// over the old search bodies, even if the provider ignored its timer.
+			return state, iterErr
+		}
 		if budgetExpired && guards.retrieval.active() {
 			guards.retrieval.markStop(e.currentTime(), retrievalStopNone)
 			retrievalSynthesis = true
@@ -1036,6 +1041,30 @@ func (e *AgentEngine) generationReserveAllowsTools() bool {
 	return hasSearch
 }
 
+// A complete search body does not reveal whether another available tool is
+// required. Spend at most one additional decision call on that question. Half
+// the remaining retrieval window bounds decision plus followup execution;
+// the other half and the distinct synthesis window remain available. No
+// retries or error-recovery synthesis may turn a failed decision into success.
+const generationDecisionPrompt = "Decide whether any further tool work is required by the current task. " +
+	"If so, call the necessary tools now. Otherwise, only if the verified evidence independently " +
+	"satisfies the task and no required step remains, respond exactly GENERATION_READY. " +
+	"Do not answer the task or claim an unperformed action succeeded."
+
+type retrievalDecisionFailure struct{ cause error }
+
+func (e *retrievalDecisionFailure) Error() string { return e.cause.Error() }
+func (e *retrievalDecisionFailure) Unwrap() error { return e.cause }
+
+func (e *AgentEngine) generationReserveHasFollowupTools() bool {
+	for _, tool := range e.toolRegistry.GetModelFunctionDefinitions() {
+		if tool.Name != agenttools.ToolSearchKnowledge {
+			return true
+		}
+	}
+	return false
+}
+
 // runReActIteration executes one ReAct step: think → analyze → act → observe.
 // Extracted from executeLoop so the whole iteration body can live inside a
 // single `defer span.Finish()` scope — otherwise we'd need to sprinkle
@@ -1123,14 +1152,30 @@ func (e *AgentEngine) runReActIteration(
 	// updated (the injected text counts as new delta tokens for the next
 	// call), so the very next LLM call sees the user's addition.
 	injected := e.drainSteerMessages(ctx, state, messagesPtr, sessionID, assistantMessageID)
+	decisionRound := false
+	if injected > 0 {
+		guards.retrieval.reserveFollowupDone = false
+		guards.retrieval.completeSearchEvidence = false
+	}
+	if injected == 0 && guards.retrieval.reserveFollowupDone {
+		guards.retrieval.markStop(e.currentTime(), retrievalStopGenerationReserve)
+		return iterOutcomeSynthesize, nil
+	}
 	// New user instructions must first reach a tool-capable round. Otherwise
 	// preserve a distinct final generation window only for the ordinary
 	// knowledge-reading workflow. Complete search bodies are evidence, not
 	// proof that an available external or planning step is unnecessary.
 	if injected == 0 && e.generationReserveAllowsTools() &&
 		guards.retrieval.reserveGeneration(e.currentTime()) {
-		guards.retrieval.markStop(e.currentTime(), retrievalStopGenerationReserve)
-		return iterOutcomeSynthesize, nil
+		if !e.generationReserveHasFollowupTools() {
+			guards.retrieval.markStop(e.currentTime(), retrievalStopGenerationReserve)
+			return iterOutcomeSynthesize, nil
+		}
+		if guards.retrieval.reserveDecisionDone {
+			return iterOutcomeBreak, errIncompleteAgentTurn
+		}
+		guards.retrieval.reserveDecisionDone = true
+		decisionRound = true
 	}
 
 	logger.Infof(ctx, "[Agent][Round-%d/%s] Starting: %d messages, %d tools, est_tokens=%d",
@@ -1146,7 +1191,53 @@ func (e *AgentEngine) runReActIteration(
 
 	// 1. Think: Call LLM with function calling (includes retry + graceful degradation)
 	e.lastSentMsgCount = len(*messagesPtr)
-	resp, err := e.callLLMWithRetry(ctx, messagesPtr, tools, state, query, state.CurrentRound, sessionID)
+	var resp *types.ChatResponse
+	var err error
+	if decisionRound {
+		now := e.currentTime()
+		deadline := now.Add(guards.retrieval.retrievalDeadline().Sub(now) / 2)
+		guards.retrieval.decisionDeadline = deadline
+		decisionCtx, cancel := context.WithDeadline(ctx, deadline)
+		defer cancel()
+		decisionMessages := append(append([]chat.Message(nil), (*messagesPtr)...), chat.Message{Role: "user", Content: generationDecisionPrompt})
+		resp, err = e.streamGenerationDecision(decisionCtx, agenttools.SanitizeMessages(decisionMessages), tools, sessionID)
+		if isNonTimeoutAccessDenied(guards.retrieval.accessDenied) {
+			return iterOutcomeBreak, guards.retrieval.accessDenied
+		}
+		if parentErr := parentCtx.Err(); parentErr != nil {
+			return iterOutcomeBreak, parentErr
+		}
+		if err != nil {
+			return iterOutcomeBreak, &retrievalDecisionFailure{cause: err}
+		}
+		if !e.currentTime().Before(deadline) || decisionCtx.Err() != nil {
+			return iterOutcomeBreak, &retrievalDecisionFailure{cause: context.DeadlineExceeded}
+		}
+		if resp == nil || isLengthFinishReason(resp.FinishReason) {
+			return iterOutcomeBreak, errIncompleteAgentTurn
+		}
+		if len(resp.ToolCalls) == 0 {
+			if e.drainSteerMessages(parentCtx, state, messagesPtr, sessionID, assistantMessageID) > 0 {
+				guards.retrieval.completeSearchEvidence = false
+				return iterOutcomeContinue, nil
+			}
+			if !isNaturalStopFinishReason(resp.FinishReason) || strings.TrimSpace(resp.Content) != "GENERATION_READY" {
+				return iterOutcomeBreak, errIncompleteAgentTurn
+			}
+			guards.retrieval.markStop(e.currentTime(), retrievalStopGenerationReserve)
+			return iterOutcomeSynthesize, nil
+		}
+		for _, call := range resp.ToolCalls {
+			if !isRetrievalToolName(call.Function.Name) && call.Function.Name != agenttools.ToolSearchConversations {
+				return iterOutcomeBreak, errIncompleteAgentTurn
+			}
+		}
+		// The selected tools share the bounded decision slice. They must really
+		// complete before synthesis can be admitted.
+		ctx = decisionCtx
+	} else {
+		resp, err = e.callLLMWithRetry(ctx, messagesPtr, tools, state, query, state.CurrentRound, sessionID)
+	}
 	if err != nil {
 		retErr = err
 		return iterOutcomeNext, err
@@ -1160,7 +1251,7 @@ func (e *AgentEngine) runReActIteration(
 	// the window. Compacting and retrying once turns that into a recovered
 	// round instead of a wasted one. Once per turn: if the retry overflows
 	// too, the problem is not the history size.
-	if !e.overflowRecovered && e.responseHitContextLimit(resp) {
+	if !decisionRound && !e.overflowRecovered && e.responseHitContextLimit(resp) {
 		e.overflowRecovered = true
 		logger.Warnf(ctx, "[Agent][Round-%d] Response hit the context window (finish=%s, "+
 			"completion=%d of %d requested); compacting and retrying once",
@@ -1418,6 +1509,45 @@ func (e *AgentEngine) runReActIteration(
 	state.RoundSteps = append(state.RoundSteps, step)
 	*messagesPtr = e.appendToolResults(*messagesPtr, step)
 	*messagesPtr = e.appendToolImages(ctx, *messagesPtr, step)
+	if decisionRound {
+		if guards.retrieval.accessDenied != nil {
+			return iterOutcomeBreak, guards.retrieval.accessDenied
+		}
+		if err := parentCtx.Err(); err != nil {
+			return iterOutcomeBreak, err
+		}
+		if ctx.Err() != nil || !e.currentTime().Before(guards.retrieval.decisionDeadline) {
+			return iterOutcomeBreak, &retrievalDecisionFailure{cause: context.DeadlineExceeded}
+		}
+		if len(step.ToolCalls) == 0 {
+			return iterOutcomeBreak, errIncompleteAgentTurn
+		}
+		for _, call := range step.ToolCalls {
+			if call.Result == nil || !call.Result.Success {
+				return iterOutcomeBreak, errIncompleteAgentTurn
+			}
+			if call.Name == agenttools.ToolSearchKnowledge && !completeSearchBatch([]types.ToolCall{call}) {
+				return iterOutcomeBreak, errIncompleteAgentTurn
+			}
+			if call.Name == agenttools.ToolReadDocument {
+				hasBody := strings.TrimSpace(retrievalString(call.Result.Data, "content")) != ""
+				for _, row := range retrievalRows(call.Result.Data["chunks"]) {
+					hasBody = hasBody || strings.TrimSpace(retrievalString(row, "content")) != ""
+				}
+				if !hasBody {
+					return iterOutcomeBreak, errIncompleteAgentTurn
+				}
+			}
+			for _, key := range []string{"incomplete", "truncated", "has_more", "partial_failures", "omitted_for_budget", "next_offset"} {
+				if value, exists := call.Result.Data[key]; exists && value != nil && value != false {
+					return iterOutcomeBreak, errIncompleteAgentTurn
+				}
+			}
+		}
+		if !guards.retrieval.disabled {
+			guards.retrieval.reserveFollowupDone = true
+		}
+	}
 	common.PipelineInfo(ctx, "Agent", "round_end", map[string]interface{}{
 		"iteration":   state.CurrentRound,
 		"round":       round,
@@ -1516,6 +1646,8 @@ func (e *AgentEngine) lifecycleFailure(
 		return nil
 	}
 	if guards != nil {
+		var decisionErr *retrievalDecisionFailure
+		decisionFailure := errors.As(err, &decisionErr)
 		// A strict Web coverage timeout recorded on the tool batch is the real
 		// first cause. The scoped stream seal cancels the turn context, which
 		// would otherwise classify the ending as a generic parent cancellation.
@@ -1531,11 +1663,14 @@ func (e *AgentEngine) lifecycleFailure(
 		}
 		// A coverage_timeout terminal keeps its paired stop reason and deadline
 		// origin; other recorded guards values must not overwrite them.
-		if !coverageTimeout && failure.Code != "synthesis_failed" {
+		if !coverageTimeout && failure.Code != "synthesis_failed" &&
+			failure.Code != "access_denied" && failure.Code != "cancelled" {
 			if reason := string(guards.retrieval.stopReason); reason != "" {
-				failure.StopReason = reason
+				if failure.Code != "deadline_exceeded" || guards.retrieval.stopReason != retrievalStopGenerationReserve {
+					failure.StopReason = reason
+				}
 			}
-			if failure.Code == "deadline_exceeded" && errors.Is(err, context.DeadlineExceeded) {
+			if failure.Code == "deadline_exceeded" && errors.Is(err, context.DeadlineExceeded) && !decisionFailure {
 				if origin := guards.retrieval.deadlineOrigin(e.currentTime()); origin != "none" {
 					failure.DeadlineOrigin = origin
 				}
@@ -1565,6 +1700,7 @@ func classifyExecutionFailure(
 		Code:  "execution_error",
 	}
 	var generationErr *generationFailure
+	var decisionErr *retrievalDecisionFailure
 	switch {
 	case errors.Is(err, access.ErrForbidden), errors.Is(err, access.ErrUnauthorized),
 		access.IsNonTimeoutWebKnowledgeCoverageFailure(err):
@@ -1593,6 +1729,12 @@ func classifyExecutionFailure(
 		terminal.StopReason = "synthesis_failed"
 		if errors.Is(err, context.DeadlineExceeded) {
 			terminal.DeadlineOrigin = "synthesis"
+		}
+	case errors.As(err, &decisionErr):
+		if errors.Is(err, context.DeadlineExceeded) {
+			terminal.Code = "deadline_exceeded"
+			terminal.StopReason = "retrieval_deadline"
+			terminal.DeadlineOrigin = "retrieval_child"
 		}
 	case errors.Is(err, context.DeadlineExceeded):
 		terminal.Code = "deadline_exceeded"

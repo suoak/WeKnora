@@ -2,9 +2,11 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
+	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
 )
@@ -24,6 +26,61 @@ func TestGenerationReserveRejectsDegradedSearch(t *testing.T) {
 		}
 		require.False(t, completeSearchBatch([]types.ToolCall{{Name: "search_knowledge", Result: &types.ToolResult{Success: true, Data: full}}}), "%v", data)
 	}
+}
+
+func TestGenerationReserveRequiredReadMustValidate(t *testing.T) {
+	for _, failure := range []string{"failed", "partial", "metadata", "revoked", "cancelled", "late"} {
+		t.Run(failure, func(t *testing.T) {
+			clock := newVirtualClock()
+			start := clock.Now()
+			model := &mockChat{}
+			for i := 0; i < 3; i++ {
+				model.responses = append(model.responses, retrievalToolResponse(fmt.Sprint(i), "search_knowledge", `{"query":"lead"}`))
+			}
+			model.responses = append(model.responses, retrievalToolResponse("read", "read_document", `{"knowledge_id":"workflow-doc"}`), plainAnswerResponse("must not commit"))
+			e := newRetrievalTestEngine(t, model, clock)
+			search := newResultSequenceTool("search_knowledge", generationWorkflowSearchData)
+			search.onCall = func(int) { clock.Advance(50 * time.Second) }
+			registered := registerGenerationDefaultTools(e, search)
+			parent, cancel := context.WithDeadline(context.Background(), start.Add(200*time.Second))
+			defer cancel()
+			read := registered[agenttools.ToolReadDocument]
+			read.result = func(int) (*types.ToolResult, error) {
+				switch failure {
+				case "failed":
+					return &types.ToolResult{Error: "document unavailable"}, nil
+				case "revoked":
+					return &types.ToolResult{Error: "knowledge access changed"}, nil
+				case "cancelled":
+					cancel()
+				case "late":
+					clock.Advance(30 * time.Second)
+				}
+				data := map[string]any{"knowledge_id": "workflow-doc", "content": "verified detail"}
+				if failure == "partial" {
+					data["truncated"] = true
+				}
+				if failure == "metadata" {
+					delete(data, "content")
+				}
+				return &types.ToolResult{Success: true, Data: data}, nil
+			}
+			s, err := e.executeLoop(parent, &types.AgentState{}, "read the necessary detail", emptyMessages(), nil, "s", "m")
+			require.Error(t, err)
+			require.False(t, s.IsComplete)
+			require.Empty(t, s.FinalAnswer)
+			require.Equal(t, 3, search.count())
+			require.Equal(t, 1, read.count())
+			require.Equal(t, 4, model.callCount, "failed required reads cannot trigger final generation")
+		})
+	}
+}
+
+func TestGenerationReserveCannotMaskHardDeadline(t *testing.T) {
+	start := time.Now()
+	p := &retrievalProgress{started: start, parentDeadline: start.Add(200*time.Second), completeSearchEvidence: true}
+	require.False(t, p.reserveGeneration(start.Add(retrievalTurnBudget)))
+	require.Equal(t, retrievalStopRetrievalDeadline, p.markStop(start.Add(retrievalTurnBudget), retrievalStopGenerationReserve))
 }
 
 func TestGenerationReserveTerminalRetainsCause(t *testing.T) {
@@ -73,6 +130,8 @@ func TestGenerationReserveDecisionTimeoutFailsClosed(t *testing.T) {
 				require.Equal(t, 1, bounded.decisions)
 				require.Equal(t, bounded.decisionDeadline, clock.Now())
 				require.True(t, clock.Now().Before(start.Add(retrievalTurnBudget)))
+				require.Equal(t, "retrieval_deadline", s.LifecycleFailure.StopReason)
+				require.Equal(t, "retrieval_child", s.LifecycleFailure.DeadlineOrigin)
 			} else {
 				require.Equal(t, 5, legacy.ordinary)
 				require.Equal(t, start.Add(200*time.Second), clock.Now())
