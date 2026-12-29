@@ -90,7 +90,9 @@ func (u *WebTextTargetUnion) Bindings(ctx context.Context, namespace any) ([]Web
 	for _, target := range u.alternatives {
 		d, selection, public, err := target.DocumentRankBinding(ctx, namespace)
 		if err != nil {
-			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			if IsWebKnowledgeAuthorizationDenial(err) || errors.Is(err, ErrDocumentFilterDenied) {
+				nonContextFailure = true
+			} else if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 				contextFailure = err
 			} else {
 				nonContextFailure = true

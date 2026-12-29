@@ -28,10 +28,10 @@ func observeWebSearchFailure(ctx context.Context, stage string, err error) {
 	switch {
 	case err == nil:
 		class = "invalid_result"
+	case access.IsWebKnowledgeAuthorizationDenial(err), errors.Is(err, access.ErrDocumentFilterDenied):
+		class = "policy_denied"
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		class = "context_expired"
-	case errors.Is(err, access.ErrForbidden), errors.Is(err, access.ErrDocumentFilterDenied):
-		class = "policy_denied"
 	case errors.Is(err, types.ErrExactDocumentScope):
 		class = "exact_scope_denied"
 	case errors.Is(err, types.ErrLegacySourceRestricted):
