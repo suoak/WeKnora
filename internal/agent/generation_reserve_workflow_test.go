@@ -87,7 +87,7 @@ func TestGenerationReserveDefaultToolSurfaceStillPreservesFinalBody(t *testing.T
 }
 
 func TestGenerationReserveDefaultToolsKeepRequiredReadNearCallerBoundary(t *testing.T) {
-	for _, offset := range []time.Duration{-time.Nanosecond, 0} {
+	for _, offset := range []time.Duration{-time.Nanosecond, 0, time.Nanosecond, 20 * time.Second} {
 		t.Run(fmt.Sprint(offset), func(t *testing.T) {
 			clock := newVirtualClock()
 			start := clock.Now()
@@ -99,7 +99,11 @@ func TestGenerationReserveDefaultToolsKeepRequiredReadNearCallerBoundary(t *test
 				retrievalToolResponse("required-read", "read_document", `{"knowledge_id":"workflow-doc"}`), plainAnswerResponse("read completed"))
 			e := newRetrievalTestEngine(t, model, clock)
 			search := newResultSequenceTool("search_knowledge", generationWorkflowSearchData)
-			search.onCall = func(int) { clock.Advance(45 * time.Second) }
+			searchDuration := 45 * time.Second
+			if offset == 20*time.Second {
+				searchDuration = 50 * time.Second
+			}
+			search.onCall = func(int) { clock.Advance(searchDuration) }
 			registered := registerGenerationDefaultTools(e, search)
 			parentDeadline := start.Add(retrievalTurnBudget + offset)
 			parent, cancel := context.WithDeadline(context.Background(), parentDeadline)
