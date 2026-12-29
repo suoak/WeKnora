@@ -1,6 +1,12 @@
 name: Upstream v091 pinned release material
 
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/upstream-v091-release-material.yml'
+      - 'scripts/ci/audit_release.py'
+      - 'scripts/ci/*release_material.py'
+      - 'scripts/ci/*release_packet*.py'
   workflow_dispatch:
     inputs:
       source_sha:
@@ -15,8 +21,33 @@ concurrency:
   group: upstream-v091-material-${{ inputs.source_sha || github.sha }}
   cancel-in-progress: false
 
+env:
+  SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
+
 jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require a full immutable commit
+        shell: bash
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Verify checkout and exercise offline release guards
+        run: |
+          set -eu
+          python3 -IB scripts/ci/release_material.py "$SOURCE_SHA"
+          python3 -IB scripts/ci/test_release_material.py
+          python3 -IB scripts/ci/test_release_packet.py
+          python3 -IB scripts/ci/test_release_packet_gate.py
+
   native-app:
+    needs: preflight
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     container: golang:1.26.7-bookworm
     timeout-minutes: 55
@@ -37,7 +68,7 @@ jobs:
         run: |
           set -eu
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          test "$(git rev-parse HEAD)" = '${{ inputs.source_sha || github.sha }}'
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           go version | grep -F 'go1.26.7 '
           test -z "$(git status --porcelain)"
           mkdir -p /tmp/knowhub-release-material
@@ -109,24 +140,35 @@ jobs:
           cp /tmp/knowhub-release-material/source-sha.txt /tmp/knowhub-regression-material/
           test -z "$(git status --porcelain)"
           (cd /tmp/knowhub-regression-material && sha256sum service.test metric.test source-sha.txt > SHA256SUMS)
+      - name: Verify native and regression material before upload
+        run: |
+          set -eu
+          python3 -IB scripts/ci/release_material.py "$SOURCE_SHA" app /tmp/knowhub-release-material
+          python3 -IB scripts/ci/release_material.py "$SOURCE_SHA" linux-tests /tmp/knowhub-regression-material
       - uses: actions/upload-artifact@v6
         with:
           name: upstream-v091-app-material-${{ inputs.source_sha || github.sha }}
           path: /tmp/knowhub-release-material/
+          if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v6
         with:
           name: upstream-v091-linux-tests-${{ inputs.source_sha || github.sha }}
           path: /tmp/knowhub-regression-material/
+          if-no-files-found: error
           retention-days: 14
 
   frontend:
+    needs: preflight
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.source_sha || github.sha }}
+      - name: Verify frontend checkout
+        run: python3 -IB scripts/ci/release_material.py "$SOURCE_SHA"
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
@@ -147,6 +189,8 @@ jobs:
           printf '%s\n' "$VITE_FRONTEND_COMMIT" > /tmp/knowhub-frontend-material/source-sha.txt
           tar -czf /tmp/knowhub-frontend-material/frontend-dist.tar.gz dist
           (cd /tmp/knowhub-frontend-material && sha256sum frontend-dist.tar.gz source-sha.txt > SHA256SUMS)
+      - name: Verify frontend material before upload
+        run: python3 -IB scripts/ci/release_material.py "$SOURCE_SHA" frontend /tmp/knowhub-frontend-material
       - uses: actions/upload-artifact@v6
         with:
           name: upstream-v091-frontend-material-${{ inputs.source_sha || github.sha }}
@@ -154,4 +198,5 @@ jobs:
             /tmp/knowhub-frontend-material/frontend-dist.tar.gz
             /tmp/knowhub-frontend-material/source-sha.txt
             /tmp/knowhub-frontend-material/SHA256SUMS
+          if-no-files-found: error
           retention-days: 14
