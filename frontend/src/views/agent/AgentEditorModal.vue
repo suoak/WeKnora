@@ -3475,7 +3475,7 @@ const selectedChatModelAlwaysThinks = computed(
 const reasoningEffortOptions = computed<ReasoningLevel[]>(() => optionsFor(selectedChatModel.value?.capabilities));
 const reasoningEffortLevel = computed<ReasoningLevel | ''>({
   get: () => reasoningPreference(
-    formData.value.config.thinking, formData.value.config.reasoning_effort,
+    formData.value.config.thinking, formData.value.config.reasoning_effort, formData.value,
   ).reasoning_effort,
   set: (level: ReasoningLevel | '') => {
     formData.value.config.reasoning_effort = level;
@@ -3556,7 +3556,7 @@ watch(() => props.visible, async (val) => {
       // Legacy rows carry only the boolean: derive the graded level once so
       // the selector and the persisted config agree (true → auto, false → off).
       Object.assign(agentData.config, reasoningPreference(
-        agentData.config.thinking, agentData.config.reasoning_effort,
+        agentData.config.thinking, agentData.config.reasoning_effort, agentData,
       ));
 
       agentData.config.question_suggestions = {

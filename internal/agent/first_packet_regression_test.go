@@ -29,12 +29,18 @@ func TestEvidenceTimeoutGoesDirectlyToSingleToolFreeSynthesis(t *testing.T) {
 			Function: types.FunctionCall{Name: "search_knowledge", Arguments: fmt.Sprintf(`{"query":"q%d"}`, i)},
 		})
 	}
-	model := &mockChat{responses: []mockResponse{
-		first,
-		{chunks: []types.StreamResponse{{ResponseType: types.ResponseTypeError, Content: "upstream timeout"}}},
-		plainAnswerResponse("answer with obtained evidence"),
-	}}
-	e := newRetrievalTestEngine(t, model, newVirtualClock())
+	model := &evidenceStartStallChat{mockChat: &mockChat{responses: []mockResponse{
+		usageResponse(first, 2),
+		{}, // This physical call blocks before returning a stream.
+		usageResponse(plainAnswerResponse("answer with obtained evidence"), 11),
+	}}}
+	e := newRetrievalTestEngine(t, model.mockChat, newVirtualClock())
+	e.chatModel = model
+	e.now = nil
+	e.config.LLMCallTimeout = 1
+	e.retrievalBudgets = retrievalBudgets{
+		retrieve: 10 * time.Second, synthesis: 2 * time.Second, overall: 12 * time.Second,
+	}
 	tool := newResultSequenceTool("search_knowledge", func(i int) map[string]any {
 		return map[string]any{"results": []map[string]any{{
 			"chunk_id": fmt.Sprintf("c%d", i), "knowledge_id": "d", "content": "verified evidence",
@@ -45,7 +51,8 @@ func TestEvidenceTimeoutGoesDirectlyToSingleToolFreeSynthesis(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, state.IsComplete)
 	require.Equal(t, 8, tool.count())
-	require.Equal(t, 3, model.callCount, "no retry of the timed-out tool-enabled round")
+	require.Equal(t, 3, model.callCount, "a measured startup stall goes directly to the one synthesis")
+	require.Equal(t, 13, state.TurnUsage.TotalTokens)
 	require.Empty(t, model.opts[2].Tools)
 	require.Equal(t, "none", model.opts[2].ToolChoice)
 }
@@ -83,4 +90,20 @@ func TestFirstPacketBlockedStartHonorsWatchdogAndParent(t *testing.T) {
 			require.Less(t, time.Since(start), 2*time.Second)
 		})
 	}
+}
+
+// The second request really blocks in ChatStream until the production watchdog
+// cancels it. A provider error string is not used as evidence of a measured stall.
+type evidenceStartStallChat struct{ *mockChat }
+
+func (m *evidenceStartStallChat) ChatStream(ctx context.Context, messages []chat.Message,
+	opts *chat.ChatOptions,
+) (<-chan types.StreamResponse, error) {
+	if m.callCount == 1 {
+		m.callCount++
+		m.opts = append(m.opts, opts)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return m.mockChat.ChatStream(ctx, messages, opts)
 }

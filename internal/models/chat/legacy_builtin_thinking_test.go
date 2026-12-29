@@ -21,22 +21,36 @@ func TestLegacyBuiltinThinkingDefaultEligibility(t *testing.T) {
 		want     bool
 	}{
 		{name: "default generic GLM", model: "glm-5.3", provider: "generic", want: true},
-		{name: "selected alias resolves to GLM", model: "selected-alias", provider: "generic",
-			extra: map[string]string{models.ExtraRemoteModelName: "glm-5.3"}, want: true},
-		{name: "selected alias resolves away from GLM", model: "glm-5.3", provider: "generic",
-			extra: map[string]string{models.ExtraRemoteModelName: "deepseek-v4.1-flash"}},
-		{name: "DeepSeek unchanged", model: "deepseek-v4.1-flash", provider: "generic",
-			extra: map[string]string{models.ExtraThinkingControl: "thinking_type"}},
+		{
+			name: "selected alias resolves to GLM", model: "selected-alias", provider: "generic",
+			extra: map[string]string{models.ExtraRemoteModelName: "glm-5.3"}, want: true,
+		},
+		{
+			name: "selected alias resolves away from GLM", model: "glm-5.3", provider: "generic",
+			extra: map[string]string{models.ExtraRemoteModelName: "deepseek-v4.1-flash"},
+		},
+		{
+			name: "DeepSeek unchanged", model: "deepseek-v4.1-flash", provider: "generic",
+			extra: map[string]string{models.ExtraThinkingControl: "thinking_type"},
+		},
 		{name: "other model", model: "another-model", provider: "generic"},
 		{name: "other provider", model: "glm-5.3", provider: "openai"},
-		{name: "explicit same format", model: "glm-5.3", provider: "generic",
-			extra: map[string]string{models.ExtraThinkingControl: "chat_template_kwargs"}},
-		{name: "explicit different format", model: "glm-5.3", provider: "generic",
-			extra: map[string]string{models.ExtraThinkingControl: "thinking_type"}},
-		{name: "explicit spec format", model: "glm-5.3", provider: "generic",
-			spec: &types.ModelSpecOverride{Compat: map[string]any{"thinking_format": "chat_template_kwargs"}}},
-		{name: "explicit level override", model: "glm-5.3", provider: "generic",
-			spec: &types.ModelSpecOverride{ThinkingLevels: map[string]*string{"off": nil}}},
+		{
+			name: "explicit same format", model: "glm-5.3", provider: "generic",
+			extra: map[string]string{models.ExtraThinkingControl: "chat_template_kwargs"},
+		},
+		{
+			name: "explicit different format", model: "glm-5.3", provider: "generic",
+			extra: map[string]string{models.ExtraThinkingControl: "thinking_type"},
+		},
+		{
+			name: "explicit spec format", model: "glm-5.3", provider: "generic",
+			spec: &types.ModelSpecOverride{Compat: map[string]any{"thinking_format": "chat_template_kwargs"}},
+		},
+		{
+			name: "explicit level override", model: "glm-5.3", provider: "generic",
+			spec: &types.ModelSpecOverride{ThinkingLevels: map[string]*string{"off": nil}},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			config := &ChatConfig{ModelName: tc.model, Provider: tc.provider, ExtraConfig: tc.extra, Spec: tc.spec}

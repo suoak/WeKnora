@@ -54,7 +54,7 @@ func (s *knowledgeBaseService) retrieveFromStores(
 		return nil, nil
 	}
 	if len(groups) == 1 {
-		return groups[0].Engine.Retrieve(ctx, paramsWithTopK(groups[0]))
+		return retrieveStoreGroup(ctx, groups[0])
 	}
 
 	timeout := multiStoreRetrieveTimeout()
@@ -71,7 +71,7 @@ func (s *knowledgeBaseService) retrieveFromStores(
 		g.Go(func() error {
 			gcCtx, cancel := context.WithTimeout(gctx, timeout)
 			defer cancel()
-			res, err := grp.Engine.Retrieve(gcCtx, paramsWithTopK(grp))
+			res, err := retrieveStoreGroup(gcCtx, grp)
 			if err != nil {
 				logger.WarnWithFields(gctx, logger.Fields{
 					"tenant_id":  grp.OwnerTenantID,

@@ -182,6 +182,7 @@ type webScopeRecordingEngine struct {
 	enforceDocumentGuard bool
 	afterMutation        func()
 	waitBeforeRecord     <-chan struct{}
+	resultFor            func(types.RetrieveParams) []*types.IndexWithScore
 }
 
 func newWebScopeRecordingEngine() *webScopeRecordingEngine {
@@ -220,9 +221,14 @@ func (e *webScopeRecordingEngine) Retrieve(ctx context.Context,
 	if e.afterMutation != nil {
 		e.afterMutation()
 	}
+	var hits []*types.IndexWithScore
+	if e.resultFor != nil {
+		hits = e.resultFor(p)
+	}
 	return []*types.RetrieveResult{{
 		RetrieverEngineType: types.PostgresRetrieverEngineType,
 		RetrieverType:       p.RetrieverType,
+		Results:             hits,
 	}}, nil
 }
 

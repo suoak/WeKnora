@@ -38,25 +38,39 @@ func TestLegacyBuiltinThinkingRequestBoundary(t *testing.T) {
 		requestEffort string
 		want          bool
 	}{
-		{name: "legacy builtin default", id: types.BuiltinSmartReasoningID, builtin: true,
-			thinking: new(bool), want: true},
-		{name: "explicit request off", id: types.BuiltinSmartReasoningID, builtin: true,
-			thinking: new(bool), requestEffort: "off"},
-		{name: "explicit request auto", id: types.BuiltinSmartReasoningID, builtin: true,
-			thinking: new(bool), requestEffort: "auto"},
-		{name: "invalid explicit request", id: types.BuiltinSmartReasoningID, builtin: true,
-			thinking: new(bool), requestEffort: "invalid"},
-		{name: "agent explicit effort", id: types.BuiltinSmartReasoningID, builtin: true,
-			thinking: new(bool), agentEffort: "off"},
+		{
+			name: "legacy builtin default", id: types.BuiltinSmartReasoningID, builtin: true,
+			thinking: new(bool), want: true,
+		},
+		{
+			name: "explicit request off", id: types.BuiltinSmartReasoningID, builtin: true,
+			thinking: new(bool), requestEffort: "off",
+		},
+		{
+			name: "explicit request auto", id: types.BuiltinSmartReasoningID, builtin: true,
+			thinking: new(bool), requestEffort: "auto",
+		},
+		{
+			name: "invalid explicit request", id: types.BuiltinSmartReasoningID, builtin: true,
+			thinking: new(bool), requestEffort: "invalid",
+		},
+		{
+			name: "agent explicit effort", id: types.BuiltinSmartReasoningID, builtin: true,
+			thinking: new(bool), agentEffort: "off",
+		},
 		{name: "unset remains unset", id: types.BuiltinSmartReasoningID, builtin: true},
 		{name: "custom agent", id: "custom-agent", thinking: new(bool)},
 		{name: "builtin ID without builtin authority", id: types.BuiltinSmartReasoningID, thinking: new(bool)},
 		{name: "other builtin", id: types.BuiltinDeepResearcherID, builtin: true, thinking: new(bool)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := &types.QARequest{CustomAgent: &types.CustomAgent{ID: tc.id, IsBuiltin: tc.builtin,
-				Config: types.CustomAgentConfig{Thinking: tc.thinking, ReasoningEffort: tc.agentEffort}},
-				ReasoningEffort: tc.requestEffort}
+			req := &types.QARequest{
+				CustomAgent: &types.CustomAgent{
+					ID: tc.id, IsBuiltin: tc.builtin,
+					Config: types.CustomAgentConfig{Thinking: tc.thinking, ReasoningEffort: tc.agentEffort},
+				},
+				ReasoningEffort: tc.requestEffort,
+			}
 			require.Equal(t, tc.want, legacyBuiltinThinkingDefault(req))
 		})
 	}
@@ -77,10 +91,12 @@ func TestLegacyBuiltinGLMDefaultFirstAndSynthesisWire(t *testing.T) {
 			custom       bool
 			manualFormat bool
 			before       bool
+			roundTrip    bool
 			omit         bool
 			fail         bool
 		}{
 			{name: "stored false no override", model: "glm-5.3", omit: true},
+			{name: "untouched editor save no override", model: "glm-5.3", roundTrip: true, omit: true},
 			{name: "legacy path red control", model: "glm-5.3", before: true, fail: true},
 			{name: "explicit off preserved", model: "glm-5.3", override: "off", fail: true},
 			{name: "explicit auto preserved", model: "glm-5.3", override: "auto"},
@@ -115,7 +131,12 @@ func TestLegacyBuiltinGLMDefaultFirstAndSynthesisWire(t *testing.T) {
 				}))
 				defer server.Close()
 				saved := &types.CustomAgent{ID: types.BuiltinSmartReasoningID, IsBuiltin: true}
-				require.NoError(t, json.Unmarshal([]byte(`{"thinking":false}`), &saved.Config))
+				storedJSON := `{"thinking":false}`
+				if tc.roundTrip {
+					// Exact serialized editor result from AgentEditorModal.reasoning.test.ts.
+					storedJSON = `{"thinking":false,"reasoning_effort":""}`
+				}
+				require.NoError(t, json.Unmarshal([]byte(storedJSON), &saved.Config))
 				if tc.custom {
 					saved.ID = "custom-agent"
 					saved.IsBuiltin = false
@@ -124,8 +145,10 @@ func TestLegacyBuiltinGLMDefaultFirstAndSynthesisWire(t *testing.T) {
 				saved.EnsureDefaults()
 				svc := newTagTargetSessionService()
 				svc.webSearchProviderRepo = &sharedAgentWebSearchRepo{}
-				req := &types.QARequest{Session: &types.Session{ID: "synthetic", TenantID: 100},
-					CustomAgent: saved, ReasoningEffort: tc.override}
+				req := &types.QARequest{
+					Session:     &types.Session{ID: "synthetic", TenantID: 100},
+					CustomAgent: saved, ReasoningEffort: tc.override,
+				}
 				cfg, err := svc.buildAgentConfig(tagTargetContext(), req, &types.Tenant{ID: 100}, 100)
 				require.NoError(t, err)
 				if tc.before {
@@ -138,10 +161,12 @@ func TestLegacyBuiltinGLMDefaultFirstAndSynthesisWire(t *testing.T) {
 				if tc.model == "deepseek-v4.1-flash" {
 					extra[models.ExtraThinkingControl] = "thinking_type"
 				}
-				client, err := chat.NewRemoteChat(&chat.ChatConfig{Source: types.ModelSourceRemote,
+				client, err := chat.NewRemoteChat(&chat.ChatConfig{
+					Source:   types.ModelSourceRemote,
 					Provider: "generic", ModelName: tc.model, ModelID: "actual-selected",
 					APIKey:  "synthetic-loopback-only",
-					BaseURL: server.URL + "/v1", ExtraConfig: extra})
+					BaseURL: server.URL + "/v1", ExtraConfig: extra,
+				})
 				require.NoError(t, err)
 				require.Equal(t, tc.model, client.GetModelName())
 				registry := agenttools.NewToolRegistry()

@@ -176,25 +176,27 @@ func TestTurnPhysicalUsageAcrossEntrypoints(t *testing.T) {
 		},
 
 		{
-			"evidence_transient_direct_synthesis",
+			"evidence_transient_retry_success",
 			[]mockResponse{tool(), failure("server error 503", 3), answer()},
-			5, 16, 1, false,
+			5, 16, 0, false,
 		},
 		{
 			"evidence_transient_failed_synthesis",
-			[]mockResponse{tool(), failure("server error 503", 3), failure("nonretryable rejected", 7)},
-			5, 12, 1, true,
+			[]mockResponse{
+				tool(), failure("server error 503", 3),
+				failure("nonretryable rejected", 7), failure("rejected synthesis", 11),
+			},
+			5, 23, 1, true,
 		},
+		{"evidence_429_retry_success", []mockResponse{tool(), failure("HTTP 429", 3), answer()}, 5, 16, 0, false},
 		{"retry_then_success", []mockResponse{failure("server error 503", 7), answer()}, 5, 18, 0, false},
 		{"overflow_retry", []mockResponse{failure("maximum context length exceeded", 7), answer()}, 5, 18, 0, false},
 		{
 			"retry_then_recovery",
 			[]mockResponse{
-				// Transient retries precede evidence. After evidence, the turn
-				// moves directly to its single tool-free synthesis.
+				tool(),
 				failure("server error 503",
 					3),
-				tool(),
 				failure("nonretryable rejected",
 					7),
 				answer(),
