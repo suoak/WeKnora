@@ -244,6 +244,9 @@ VALUES(2,'published','Public','sharer','sharer')`)
 	require.Empty(t, publicGrant.DocumentIDs())
 	_, err = publicGrant.ParsedDocumentContext(ctx, "member-url")
 	require.ErrorIs(t, err, access.ErrForbidden)
+	t.Run("small_current_kb_web_budget", func(t *testing.T) {
+		exerciseSmallWebDocumentBudget(t, db, resolver, shares)
+	})
 	exerciseWebRankAlternativeRevocation(ctx, t, db, resolver, shares)
 	t.Run("rank_exhausted_alternative", func(t *testing.T) {
 		exerciseWebRankExhaustedAlternative(ctx, t, db, resolver, shares)

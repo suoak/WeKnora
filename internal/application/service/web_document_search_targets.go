@@ -73,11 +73,27 @@ func (a *webDocumentAdapters) resolve(
 		}
 		tenant := workspace.TenantID()
 		catalog := types.WithKnowledgeBaseCatalog(types.WithExecutionTenant(ctx, tenant), tenant)
-		kbs, e := a.kbs.GetRepository().ListKnowledgeBasesByTenantID(catalog, tenant)
+		lookup := a.store.WebMemberPolicyLookup(ws, tenant)
+		var kbs []*types.KnowledgeBase
+		var e error
+		if r.Scope == "current_kb" {
+			// A single-KB request must not hydrate every sibling KB (and run
+			// each sibling's source/private hooks) before applying its filter.
+			var kb *types.KnowledgeBase
+			kb, e = lookup.GetKnowledgeBaseByIDOnly(ctx, r.KBID)
+			if e == nil {
+				kbs = []*types.KnowledgeBase{kb}
+			} else if errors.Is(e, gorm.ErrRecordNotFound) || errors.Is(e, access.ErrForbidden) ||
+				errors.Is(e, types.ErrPrivateKnowledgeBase) {
+				// This workspace need not own the requested shared/public KB.
+				e = nil
+			}
+		} else {
+			kbs, e = a.kbs.GetRepository().ListKnowledgeBasesByTenantID(catalog, tenant)
+		}
 		if e != nil {
 			reasons = append(reasons, "membership_catalog_unavailable")
 		} else {
-			lookup := a.store.WebMemberPolicyLookup(ws, tenant)
 			for _, kb := range kbs {
 				if kb == nil || kb.Type != "document" || kb.TenantID != tenant ||
 					r.Scope == "current_kb" && kb.ID != r.KBID {
@@ -331,10 +347,12 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 		defer finishEngine()
 		engine, engineErr = adapters.Engine(engineCtx, d)
 		if config.IndexingStrategy.VectorEnabled && config.EmbeddingModelID != "" {
-			modelProof, err = a.modelReadProof(engineCtx, d)
+			embedCtx, finishEmbedding := beginWebSearchStage(engineCtx, "embedding_prepare")
+			modelProof, err = a.modelReadProof(embedCtx, d)
 			if err == nil {
-				embedding, err = adapters.Embed(engineCtx, d, query)
+				embedding, err = adapters.Embed(embedCtx, d, query)
 			}
+			finishEmbedding()
 			if err != nil {
 				notes = append(notes, "embedding_unavailable")
 			}
@@ -543,6 +561,8 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 }
 
 func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID string) (*WebDocumentPreview, error) {
+	ctx, finishPreview := beginWebSearchStage(ctx, "preview")
+	defer finishPreview()
 	bounded, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	// Authenticate before probing document-to-KB identity metadata.
@@ -563,6 +583,7 @@ func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID str
 	var row *types.Knowledge
 	var read context.Context
 	var candidates []*access.WebTextTarget
+	var admissionTimeout error
 	for _, target := range targets {
 		if len(target.alternatives) == 0 {
 			candidates = append(candidates, target.grant)
@@ -571,8 +592,14 @@ func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID str
 		}
 	}
 	for _, target := range candidates {
+		if err := bounded.Err(); err != nil {
+			return nil, err
+		}
 		row, read, err = a.document(bounded, target, id)
 		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				admissionTimeout = err
+			}
 			continue
 		}
 		config, err = a.store.LoadWebRetrievalConfig(bounded, target)
@@ -580,8 +607,17 @@ func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID str
 			admitted = target
 			break
 		}
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			admissionTimeout = err
+		}
 	}
 	if admitted == nil {
+		if err := bounded.Err(); err != nil {
+			return nil, err
+		}
+		if admissionTimeout != nil {
+			return nil, admissionTimeout
+		}
 		return nil, access.ErrForbidden
 	}
 	var previewProof func(context.Context) error
@@ -605,14 +641,22 @@ func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID str
 		return nil, err
 	}
 	loadChunks := func() ([]*types.Chunk, int64, error) {
+		pageRead, finishPage := beginWebSearchStage(read, "preview_read")
+		defer finishPage()
 		var chunks []*types.Chunk
 		var total int64
-		err := types.ReadExactPublishedPage(read, id, func(page context.Context) error {
+		err := types.ReadExactPublishedPage(pageRead, id, func(page context.Context) error {
 			enabled := true
 			var err error
-			chunks, total, err = a.chunks.ListPagedChunksByKnowledgeID(page, row.TenantID, id,
-				&types.Pagination{Page: 1, PageSize: 100}, []types.ChunkType{types.ChunkTypeText},
-				nil, "", "", "asc", row.Type, &enabled)
+			if pager, ok := a.chunks.(interface {
+				ListWebDocumentTextPage(context.Context, uint64, string, string, int) ([]*types.Chunk, int64, error)
+			}); ok {
+				chunks, total, err = pager.ListWebDocumentTextPage(page, row.TenantID, id, row.KnowledgeBaseID, 100)
+			} else {
+				chunks, total, err = a.chunks.ListPagedChunksByKnowledgeID(page, row.TenantID, id,
+					&types.Pagination{Page: 1, PageSize: 100}, []types.ChunkType{types.ChunkTypeText},
+					nil, "", "", "asc", row.Type, &enabled)
+			}
 			if err != nil {
 				return err
 			}
