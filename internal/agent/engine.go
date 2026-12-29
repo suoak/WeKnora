@@ -1013,6 +1013,29 @@ const (
 	iterOutcomeSynthesize
 )
 
+// generationReserveAllowsTools admits the ordinary knowledge-reading surface.
+// An available external, planning or other workflow capability can still be a
+// necessary next step even when every search returned complete body evidence.
+// Its absence from previous tool calls does not prove that work is finished.
+func (e *AgentEngine) generationReserveAllowsTools() bool {
+	if e.toolRegistry == nil {
+		return false
+	}
+	hasSearch := false
+	// Inspect the advertised canonical definitions before model-context name
+	// encoding; provider aliases must not change the workflow classification.
+	for _, tool := range e.toolRegistry.GetModelFunctionDefinitions() {
+		switch tool.Name {
+		case agenttools.ToolSearchKnowledge:
+			hasSearch = true
+		case agenttools.ToolReadDocument, agenttools.ToolListDocuments, agenttools.ToolSearchConversations:
+		default:
+			return false
+		}
+	}
+	return hasSearch
+}
+
 // runReActIteration executes one ReAct step: think → analyze → act → observe.
 // Extracted from executeLoop so the whole iteration body can live inside a
 // single `defer span.Finish()` scope — otherwise we'd need to sprinkle
@@ -1101,10 +1124,11 @@ func (e *AgentEngine) runReActIteration(
 	// call), so the very next LLM call sees the user's addition.
 	injected := e.drainSteerMessages(ctx, state, messagesPtr, sessionID, assistantMessageID)
 	// New user instructions must first reach a tool-capable round. Otherwise
-	// preserve the single final generation window before another think can
-	// consume the earlier caller deadline. Previously requested tools have
-	// already completed and their results are paired in the live transcript.
-	if injected == 0 && guards.retrieval.reserveGeneration(e.currentTime()) {
+	// preserve a distinct final generation window only for the ordinary
+	// knowledge-reading workflow. Complete search bodies are evidence, not
+	// proof that an available external or planning step is unnecessary.
+	if injected == 0 && e.generationReserveAllowsTools() &&
+		guards.retrieval.reserveGeneration(e.currentTime()) {
 		guards.retrieval.markStop(e.currentTime(), retrievalStopGenerationReserve)
 		return iterOutcomeSynthesize, nil
 	}

@@ -134,11 +134,13 @@ type retrievalProgress struct {
 }
 
 // reserveGeneration applies only to completed built-in searches with body
-// evidence. Failed, paginated, truncated, metadata-only or mixed workflows
-// retain their existing scheduling. It reserves at most the existing final
-// generation window, including when the caller's deadline is earlier.
+// evidence and a distinct final-generation phase. If a shorter caller clips
+// both phases to the same deadline, a successful search cannot turn the whole
+// remaining tool budget into a synthesis window. Failed, paginated, truncated
+// and metadata-only batches retain their existing scheduling.
 func (p *retrievalProgress) reserveGeneration(now time.Time) bool {
 	return p.active() && p.completeSearchEvidence && p.accessDenied == nil &&
+		p.overallDeadline().After(p.retrievalDeadline()) &&
 		p.overallDeadline().After(now) &&
 		!p.overallDeadline().After(now.Add(p.budgets.resolved().synthesis))
 }
