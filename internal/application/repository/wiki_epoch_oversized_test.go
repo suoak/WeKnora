@@ -15,15 +15,19 @@ func TestWikiEpochOversizedGroupCountsGuardOnce(t *testing.T) {
 SELECT ?,tenant_id,knowledge_base_id,type,parse_status,enable_status,channel,updated_at
 FROM knowledges WHERE id='doc'`, id).Error)
 	}
-	require.NoError(t, f.db.Exec(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<16385)
-INSERT INTO chunks(id,tenant_id,knowledge_base_id,knowledge_id,content,content_revision,is_enabled,chunk_type,chunk_index)
+	require.NoError(t, f.db.Exec(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE `+
+		`x<16385)
+INSERT INTO chunks(id,tenant_id,knowledge_base_id,knowledge_id,content,content_revision,is_enabled,`+
+		`chunk_type,chunk_index)
 SELECT 'big-'||x,99,'public-kb','doc','body',1,true,'text',x FROM n`).Error)
 	reads := 0
-	require.NoError(t, f.db.Callback().Query().Before("gorm:query").Register("oversized_epoch_count", func(tx *gorm.DB) {
-		if tx.Statement.Table == "chunks" {
-			reads++
-		}
-	}))
+	require.NoError(t, f.db.Callback().Query().Before("gorm:query").Register(
+		"oversized_epoch_count", func(tx *gorm.DB) {
+			if tx.Statement.Table == "chunks" {
+				reads++
+			}
+		},
+	))
 	ids := []string{"doc", "other", "revoked"}
 	original := newWikiEpochVersions(f.db, "public-kb", 99, ids)
 	wantFirst, _, err := original.single("doc")

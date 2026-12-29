@@ -52,6 +52,8 @@ func reportWikiHoldAlerts(ctx context.Context, held []types.Knowledge,
 		logger.Errorf(ctx, "[Housekeeping] wiki_hold severity=stalled count=%d progress_age_at_least=24h", stalled)
 	}
 	if review > 0 {
-		logger.Errorf(ctx, "[Housekeeping] wiki_hold severity=review_required count=%d progress_age_at_least=48h continuation_requires=exact_operation_original_budget_paid_call_idempotence", review)
+		logger.Errorf(ctx, "[Housekeeping] wiki_hold severity=review_required count=%d "+
+			"progress_age_at_least=48h continuation_requires="+
+			"exact_operation_original_budget_paid_call_idempotence", review)
 	}
 }

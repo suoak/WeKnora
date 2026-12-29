@@ -699,7 +699,9 @@ func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID str
 	if freshTotal != total || !reflect.DeepEqual(fresh, chunks) {
 		return nil, access.ErrForbidden
 	}
-	if err = meta.validate(repository.WithFreshWebPendingWikiBodyProof(access.WithoutPortalSnapshotReads(bounded))); err != nil {
+	if err = meta.validate(
+		repository.WithFreshWebPendingWikiBodyProof(access.WithoutPortalSnapshotReads(bounded)),
+	); err != nil {
 		return nil, err
 	}
 	preview.Document = projected[0]

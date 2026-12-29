@@ -8,7 +8,11 @@ import (
 )
 
 func TestWebMemberTextReadRejectsOtherProvenance(t *testing.T) {
-	for _, target := range []*WebTextTarget{nil, {}, {public: &WebPortalReadGrant{}}, {shared: &WebSharedReadGrant{}},
+	for _, target := range []*WebTextTarget{
+		nil,
+		{},
+		{public: &WebPortalReadGrant{}},
+		{shared: &WebSharedReadGrant{}},
 		{member: &WebKnowledgeReadScope{}, shared: &WebSharedReadGrant{}},
 	} {
 		require.False(t, WebMemberTextRead(context.WithValue(context.Background(), webTextTargetKey{}, target)))

@@ -84,9 +84,11 @@ func (r *EnterpriseAccessRepository) loadWebGitLabBodySource(ctx context.Context
 			}, metadata["sink_external_id"])).Take(&receiptRow).Error
 	var receipt types.OrdinarySinkReceipt
 	if err != nil || json.Unmarshal(receiptRow.Payload, &receipt) != nil ||
-		receipt != (types.OrdinarySinkReceipt{TenantID: d.TenantID, KnowledgeBaseID: d.ID,
+		receipt != (types.OrdinarySinkReceipt{
+			TenantID: d.TenantID, KnowledgeBaseID: d.ID,
 			DataSourceID: source.ID, ExternalID: metadata["sink_external_id"],
-			KnowledgeID: doc.ID, PreviousID: metadata["sink_previous_id"]}) {
+			KnowledgeID: doc.ID, PreviousID: metadata["sink_previous_id"],
+		}) {
 		return nil, gitlab.ReadTarget{}, "", access.ErrForbidden
 	}
 	ds := types.DataSource{Config: source.Config}
@@ -94,7 +96,9 @@ func (r *EnterpriseAccessRepository) loadWebGitLabBodySource(ctx context.Context
 	if err != nil || config == nil {
 		return nil, gitlab.ReadTarget{}, "", access.ErrForbidden
 	}
-	binding := gitlab.ReadTarget{ProjectID: metadata["gitlab_project_id"], Ref: metadata["gitlab_ref"],
-		Path: metadata["gitlab_path"], FileHash: doc.FileHash, ContentSHA256: metadata["gitlab_content_sha256"]}
+	binding := gitlab.ReadTarget{
+		ProjectID: metadata["gitlab_project_id"], Ref: metadata["gitlab_ref"],
+		Path: metadata["gitlab_path"], FileHash: doc.FileHash, ContentSHA256: metadata["gitlab_content_sha256"],
+	}
 	return config, binding, wikiDigest([]any{doc.Metadata, doc.FileHash, source}), nil
 }

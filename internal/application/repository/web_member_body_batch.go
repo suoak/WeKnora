@@ -67,23 +67,31 @@ func (p *webBodyOutputProof) authorize(b *WebPendingWikiBodyBatch,
 	return check.result
 }
 
+// PrepareWebPendingWikiBodyBatch captures the initial authority for a bounded document batch.
 func (r *EnterpriseAccessRepository) PrepareWebPendingWikiBodyBatch(ctx context.Context,
 	target *access.WebTextTarget, ids []string,
 ) *WebPendingWikiBodyBatch {
-	return &WebPendingWikiBodyBatch{store: r, target: target,
-		initial: r.authorizeWebGitLabBodyBatch(ctx, target, ids), outputs: map[string]bool{}}
+	return &WebPendingWikiBodyBatch{
+		store: r, target: target,
+		initial: r.authorizeWebGitLabBodyBatch(ctx, target, ids), outputs: map[string]bool{},
+	}
 }
 
+// Fence checks a document against the batch's initial authority.
 func (b *WebPendingWikiBodyBatch) Fence(ctx context.Context, id string) (string, error) {
-	return b.store.WebMemberPendingWikiBodyFence(context.WithValue(ctx, webBodyBatchAuthorizationKey{}, b.initial), b.target, id)
+	return b.store.WebMemberPendingWikiBodyFence(
+		context.WithValue(ctx, webBodyBatchAuthorizationKey{}, b.initial), b.target, id,
+	)
 }
 
+// RetainForOutput includes a document in the final authority check.
 func (b *WebPendingWikiBodyBatch) RetainForOutput(id string) {
 	b.mu.Lock()
 	b.outputs[id] = true
 	b.mu.Unlock()
 }
 
+// Revalidate checks fresh authority before a retained document is returned.
 func (b *WebPendingWikiBodyBatch) Revalidate(ctx context.Context, id string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -104,7 +112,9 @@ func (b *WebPendingWikiBodyBatch) Revalidate(ctx context.Context, id string) (st
 		// Unscoped callers get fresh authority, never a batch-lifetime cache.
 		final = load()
 	}
-	return b.store.WebMemberPendingWikiBodyFence(context.WithValue(ctx, webBodyBatchAuthorizationKey{}, final), b.target, id)
+	return b.store.WebMemberPendingWikiBodyFence(
+		context.WithValue(ctx, webBodyBatchAuthorizationKey{}, final), b.target, id,
+	)
 }
 
 func (r *EnterpriseAccessRepository) authorizeWebGitLabBodyBatch(ctx context.Context,

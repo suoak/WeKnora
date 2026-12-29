@@ -128,11 +128,13 @@ func portalReadCanonicalChunkRelation(
 	if public {
 		return portalCanonicalChunkRelation(db, tenant, public, defaults...) + " AND FALSE"
 	}
-	relation := portalCanonicalRelationWithSourceTypes(db, tenant, false, "('file','manual','url','file_url')", defaults...)
+	relation := portalCanonicalRelationWithSourceTypes(
+		db, tenant, false, "('file','manual','url','file_url')", defaults...,
+	)
 	if db.Name() == "postgres" && access.WebMemberTextRead(ctx) {
 		relation = strings.Replace(relation, "acl_k.parse_status='completed'",
 			"(acl_k.parse_status='completed' OR "+webbody.PendingWikiPredicate("acl_k")+
-			" OR "+webbody.PendingGitLabWikiPredicate("acl_k")+")", 1)
+				" OR "+webbody.PendingGitLabWikiPredicate("acl_k")+")", 1)
 	}
 	return relation
 }

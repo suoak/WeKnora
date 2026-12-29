@@ -89,22 +89,28 @@ func Test148MigratedPostgresGitLabRootlessBody(t *testing.T) {
 	defer server.Close()
 	config, err := json.Marshal(map[string]any{
 		"type": "gitlab", "credentials": map[string]string{"base_url": server.URL, "access_token": "synthetic-token"},
-		"settings": map[string]any{"projects": []any{map[string]any{"project_id": "1317", "ref": "master", "paths": []string{"docs"}}}},
+		"settings": map[string]any{
+			"projects": []any{map[string]any{"project_id": "1317", "ref": "master", "paths": []string{"docs"}}},
+		},
 	})
 	require.NoError(t, err)
 	metadata := map[string]string{
 		"datasource_id": "web148-gitlab", "external_id": "ordinary-candidate:web148-doc",
-		"sink_external_id": "gitlab:synthetic:1317:master:docs/readme.md", "sink_protocol": "ordinary-v1", "sink_previous_id": "",
-		"gitlab_project_id": "1317", "gitlab_ref": "master", "gitlab_path": "docs/readme.md", "gitlab_content_sha256": version,
+		"sink_external_id": "gitlab:synthetic:1317:master:docs/readme.md",
+		"sink_protocol":    "ordinary-v1", "sink_previous_id": "",
+		"gitlab_project_id": "1317", "gitlab_ref": "master",
+		"gitlab_path": "docs/readme.md", "gitlab_content_sha256": version,
 	}
 	metaJSON, err := json.Marshal(metadata)
 	require.NoError(t, err)
 
 	for _, sql := range []string{
-		`INSERT INTO knowledge_bases(id,name,tenant_id,type,embedding_model_id,summary_model_id,indexing_strategy)
+		`INSERT INTO knowledge_bases(id,name,tenant_id,type,embedding_model_id,summary_model_id,` +
+			`indexing_strategy)
  VALUES('web148-kb','ordinary fixture',99,'document','synthetic','synthetic',
  '{"keyword_enabled":true,"vector_enabled":false,"wiki_enabled":true,"graph_enabled":false}')`,
-		`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,file_name,parse_status,
+		`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,file_name,` +
+			`parse_status,
  enable_status,channel,summary_status,pending_subtasks_count)
  VALUES('web148-doc',99,'web148-kb','file','ordinary title','synthetic-local','ordinary.txt',
  'finalizing','enabled','web','completed',1)`,
@@ -117,50 +123,74 @@ func Test148MigratedPostgresGitLabRootlessBody(t *testing.T) {
 	// Full migrations own the native table/index. Never create a second BM25
 	// index on the same relation (ParadeDB refuses that with XX000).
 	var bm25Indexes int64
-	require.NoError(t, db.Raw(`SELECT count(*) FROM pg_indexes WHERE tablename='embeddings' AND indexdef ILIKE '%USING bm25%'`).Scan(&bm25Indexes).Error)
+	require.NoError(t, db.Raw(`SELECT count(*) FROM pg_indexes WHERE tablename='embeddings' AND `+
+		`indexdef ILIKE '%USING bm25%'`).Scan(&bm25Indexes).Error)
 	require.Greater(t, bm25Indexes, int64(0), "reuse the formal native BM25 index")
 	for _, stage := range []string{"docreader", "chunking", "embedding", "postprocess"} {
-		exec(`INSERT INTO knowledge_processing_spans(span_id,knowledge_id,attempt,parent_span_id,kind,name,status)
+		exec(`INSERT INTO knowledge_processing_spans(span_id,knowledge_id,attempt,parent_span_id,`+
+			`kind,name,status)
  VALUES(?,'web148-doc',1,'','stage',?,'done')`, "web148-"+stage, stage)
 	}
-	exec(`INSERT INTO chunks(id,tenant_id,knowledge_base_id,knowledge_id,content,chunk_type,index_status,
+	exec(`INSERT INTO chunks(id,tenant_id,knowledge_base_id,knowledge_id,content,chunk_type,`+
+		`index_status,
  content_revision,is_enabled,chunk_index,start_at,end_at)
  VALUES('web148-chunk',99,'web148-kb','web148-doc',?,'text','ready',1,true,0,0,100)`, body)
-	exec(`INSERT INTO embeddings(source_id,source_type,chunk_id,knowledge_id,knowledge_base_id,content,
- dimension,embedding,is_enabled) VALUES('web148-chunk',0,'web148-chunk','web148-doc','web148-kb',?,3,'[1,0,0]',true)`, body)
-	exec(`UPDATE knowledge_processing_spans SET output='{"wiki_slot_owned":true}' WHERE knowledge_id='web148-doc' AND name='postprocess'`)
-	exec(`INSERT INTO data_sources(id,tenant_id,knowledge_base_id,name,type,config,status,legacy_access_state)
+	exec(`INSERT INTO embeddings(source_id,source_type,chunk_id,knowledge_id,knowledge_base_id,`+
+		`content,
+ dimension,embedding,is_enabled) VALUES('web148-chunk',0,'web148-chunk','web148-doc','web148-kb',?,`+
+		`3,'[1,0,0]',true)`, body)
+	exec(`UPDATE knowledge_processing_spans SET output='{"wiki_slot_owned":true}' WHERE ` +
+		`knowledge_id='web148-doc' AND name='postprocess'`)
+	exec(`INSERT INTO data_sources(id,tenant_id,knowledge_base_id,name,type,config,status,`+
+		`legacy_access_state)
  VALUES('web148-gitlab',99,'web148-kb','synthetic GitLab','gitlab',?::jsonb,'error','active')`, string(config))
-	exec(`UPDATE knowledges SET channel='gitlab',file_hash='synthetic-source-version',file_path='synthetic/source',metadata=?::jsonb
+	exec(`UPDATE knowledges SET channel='gitlab',file_hash='synthetic-source-version',`+
+		`file_path='synthetic/source',metadata=?::jsonb
  WHERE id='web148-doc'`, string(metaJSON))
-	dispatch := types.KnowledgeDispatch{PayloadVersion: 1, SourceID: "web148-gitlab", ExternalID: metadata["external_id"],
+	dispatch := types.KnowledgeDispatch{
+		PayloadVersion: 1, SourceID: "web148-gitlab", ExternalID: metadata["external_id"],
 		AttemptID: "immutable-dispatch-attempt", Revision: "synthetic-source-version",
-		Task: types.DocumentProcessPayload{TenantID: 99, KnowledgeBaseID: "web148-kb", KnowledgeID: "web148-doc", FilePath: "synthetic/source", DispatchID: "document-web148-doc", Attempt: 1}}
+		Task: types.DocumentProcessPayload{
+			TenantID: 99, KnowledgeBaseID: "web148-kb", KnowledgeID: "web148-doc",
+			FilePath: "synthetic/source", DispatchID: "document-web148-doc", Attempt: 1,
+		},
+	}
 	dispatchJSON, err := json.Marshal(dispatch)
 	require.NoError(t, err)
 	exec(`INSERT INTO task_pending_ops(tenant_id,task_type,scope,scope_id,dedup_key,op,payload)
- VALUES(99,'document:process','knowledge_dispatch','web148-doc','document-web148-doc','completed',?::jsonb)`, string(dispatchJSON))
-	receipt := types.OrdinarySinkReceipt{TenantID: 99, KnowledgeBaseID: "web148-kb", DataSourceID: "web148-gitlab", ExternalID: metadata["sink_external_id"], KnowledgeID: "web148-doc"}
+ VALUES(99,'document:process','knowledge_dispatch','web148-doc','document-web148-doc','completed',?::jsonb)`,
+		string(dispatchJSON))
+	receipt := types.OrdinarySinkReceipt{
+		TenantID: 99, KnowledgeBaseID: "web148-kb", DataSourceID: "web148-gitlab",
+		ExternalID: metadata["sink_external_id"], KnowledgeID: "web148-doc",
+	}
 	receiptJSON, err := json.Marshal(receipt)
 	require.NoError(t, err)
 	keyJSON, err := json.Marshal([]string{"99", "web148-kb", "web148-gitlab", receipt.ExternalID})
 	require.NoError(t, err)
 	exec(`INSERT INTO task_pending_ops(tenant_id,task_type,scope,scope_id,dedup_key,op,payload)
- VALUES(99,'source_accept','ordinary_sink','web148-gitlab',?,'accepted',?::jsonb)`, uuid.NewSHA1(uuid.NameSpaceURL, keyJSON).String(), string(receiptJSON))
+ VALUES(99,'source_accept','ordinary_sink','web148-gitlab',?,'accepted',?::jsonb)`,
+		uuid.NewSHA1(uuid.NameSpaceURL, keyJSON).String(), string(receiptJSON))
 	rows := repository.NewKnowledgeRepository(db)
 	users := webDocIntegrationUsers{db}
 	ws := access.NewWebWorkspaceAccessResolver(users, webDocIntegrationMembers{db}, webDocIntegrationTenants{db})
 	shares := NewKBShareService(repository.NewKBShareRepository(db), repository.NewOrganizationRepository(db),
 		repository.NewKnowledgeBaseRepository(db), rows, repository.NewChunkRepository(db), nil)
 	registry := retriever.NewRetrieveEngineRegistry(nil, nil)
-	driver := retriever.NewKVHybridRetrieveEngine(pgdriver.NewPostgresRetrieveEngineRepository(db), types.PostgresRetrieverEngineType)
+	driver := retriever.NewKVHybridRetrieveEngine(
+		pgdriver.NewPostgresRetrieveEngineRepository(db), types.PostgresRetrieverEngineType,
+	)
 	require.NoError(t, registry.Register(driver))
-	a := &webDocumentAdapters{workspaces: ws, store: f.Store,
+	a := &webDocumentAdapters{
+		workspaces: ws, store: f.Store,
 		kbs:       webDocIntegrationKBs{repo: repository.NewKnowledgeBaseRepository(db)},
 		knowledge: webDocIntegrationKnowledge{rows: rows}, rows: rows, chunks: repository.NewChunkRepository(db),
-		shares: shares, tenants: repository.NewTenantRepository(db), registry: registry}
-	a.public = &access.WebPortalPublicResolver{Enabled: true, Directory: f.Store, Store: f.Store, Users: users,
-		Employees: &repository.KnowHubWebUserEmployeeVerifier{DB: db}}
+		shares: shares, tenants: repository.NewTenantRepository(db), registry: registry,
+	}
+	a.public = &access.WebPortalPublicResolver{
+		Enabled: true, Directory: f.Store, Store: f.Store, Users: users,
+		Employees: &repository.KnowHubWebUserEmployeeVerifier{DB: db},
+	}
 	svc := &WebDocumentSearchService{resolve: a.resolve, preview: a.previewDocument, project: a.projectContentTimes}
 	member := fixture.Web("B", 99)
 	request := WebDocumentSearchRequest{Query: keyword, Scope: "current_kb", KBID: "web148-kb", Limit: 10}
@@ -168,7 +198,9 @@ func Test148MigratedPostgresGitLabRootlessBody(t *testing.T) {
 		t.Helper()
 		var status string
 		var pending int
-		require.NoError(t, db.Raw("SELECT parse_status,pending_subtasks_count FROM knowledges WHERE id='web148-doc'").Row().Scan(&status, &pending))
+		require.NoError(t, db.Raw(
+			"SELECT parse_status,pending_subtasks_count FROM knowledges WHERE id='web148-doc'",
+		).Row().Scan(&status, &pending))
 		require.Equal(t, "finalizing", status)
 		require.Equal(t, 1, pending)
 		var count int64
@@ -203,7 +235,8 @@ func Test148MigratedPostgresGitLabRootlessBody(t *testing.T) {
 		require.NotEmpty(t, preview.Chunks)
 		require.Contains(t, preview.Chunks[0].Snippet, keyword)
 		var roots int64
-		require.NoError(t, db.Table("knowledge_processing_spans").Where("knowledge_id='web148-doc' AND kind='root'").Count(&roots).Error)
+		require.NoError(t, db.Table("knowledge_processing_spans").
+			Where("knowledge_id='web148-doc' AND kind='root'").Count(&roots).Error)
 		require.Zero(t, roots)
 		assertUnchanged()
 	})
@@ -211,17 +244,20 @@ func Test148MigratedPostgresGitLabRootlessBody(t *testing.T) {
 		for _, entry := range []string{"search", "preview"} {
 			t.Run("clock_io_"+change+"_"+entry, func(t *testing.T) {
 				invoked := false
-				counted := &webClockRows{KnowledgeRepository: rows, reader: rows.(repository.ContentTimeRepository), after: func() {
-					invoked = true
-					switch change {
-					case "version":
-						readableVersion.Store(strings.Repeat("b", 64))
-					case "permission":
-						permission.Store(http.StatusForbidden)
-					case "upstream_error":
-						permission.Store(http.StatusInternalServerError)
-					}
-				}}
+				counted := &webClockRows{
+					KnowledgeRepository: rows, reader: rows.(repository.ContentTimeRepository),
+					after: func() {
+						invoked = true
+						switch change {
+						case "version":
+							readableVersion.Store(strings.Repeat("b", 64))
+						case "permission":
+							permission.Store(http.StatusForbidden)
+						case "upstream_error":
+							permission.Store(http.StatusInternalServerError)
+						}
+					},
+				}
 				a.rows = counted
 				defer func() { a.rows = rows; readableVersion.Store(version); permission.Store(http.StatusOK) }()
 				if entry == "search" {
@@ -244,14 +280,19 @@ func Test148MigratedPostgresGitLabRootlessBody(t *testing.T) {
 	}
 	t.Run("public_cannot_borrow_member_readiness", func(t *testing.T) { noBody(t, fixture.Web("A", 1)) })
 	t.Run("share_cannot_borrow_member_readiness", func(t *testing.T) {
-		require.NoError(t, db.Create(&types.Organization{ID: "web148-org", Name: "synthetic", OwnerID: "B", OwnerTenantID: 99}).Error)
+		require.NoError(t, db.Create(&types.Organization{
+			ID: "web148-org", Name: "synthetic", OwnerID: "B", OwnerTenantID: 99,
+		}).Error)
 		for _, row := range []types.OrganizationTenantMember{
 			{ID: "web148-source", OrganizationID: "web148-org", TenantID: 99, Role: types.OrgRoleAdmin},
 			{ID: "web148-recipient", OrganizationID: "web148-org", TenantID: 1, Role: types.OrgRoleViewer},
 		} {
 			require.NoError(t, db.Create(&row).Error)
 		}
-		require.NoError(t, db.Create(&types.KnowledgeBaseShare{ID: "web148-share", KnowledgeBaseID: "web148-kb", OrganizationID: "web148-org", SharedByUserID: "B", SourceTenantID: 99, Permission: types.OrgRoleViewer}).Error)
+		require.NoError(t, db.Create(&types.KnowledgeBaseShare{
+			ID: "web148-share", KnowledgeBaseID: "web148-kb", OrganizationID: "web148-org",
+			SharedByUserID: "B", SourceTenantID: 99, Permission: types.OrgRoleViewer,
+		}).Error)
 		noBody(t, fixture.Web("A", 1))
 	})
 	t.Run("mcp_cannot_borrow_member_readiness", func(t *testing.T) {
@@ -289,9 +330,12 @@ func Test148MigratedPostgresGitLabRootlessBody(t *testing.T) {
 				defer exec(`UPDATE task_pending_ops SET op='completed' WHERE scope='knowledge_dispatch'`)
 				before := sourceHeads.Load()
 				noBody(t, member)
-				require.Equal(t, before, sourceHeads.Load(), "missing history must not be replaced with a current HEAD observation")
+				require.Equal(t, before, sourceHeads.Load(),
+					"missing history must not be replaced with a current HEAD observation")
 				var present bool
-				require.NoError(t, db.Raw(`SELECT metadata ? 'gitlab_content_sha256' FROM knowledges WHERE id='web148-doc'`).Scan(&present).Error)
+				require.NoError(t, db.Raw(
+					`SELECT metadata ? 'gitlab_content_sha256' FROM knowledges WHERE id='web148-doc'`,
+				).Scan(&present).Error)
 				require.False(t, present, "read-only denial must not backfill metadata")
 				assertUnchanged()
 			})
@@ -304,11 +348,14 @@ func Test148MigratedPostgresGitLabRootlessBody(t *testing.T) {
 	})
 	t.Run("historical_source_quarantine_is_not_erased", func(t *testing.T) {
 		exec(`INSERT INTO task_pending_ops(tenant_id,task_type,scope,scope_id,dedup_key,op,payload)
- VALUES(99,'wiki:document_skip','wiki_document_skip','web148-kb','web148-doc','skipped','{"reason":"ordinary_version_superseded"}')`)
+ VALUES(99,'wiki:document_skip','wiki_document_skip','web148-kb','web148-doc','skipped',` +
+			`'{"reason":"ordinary_version_superseded"}')`)
 		defer exec(`DELETE FROM task_pending_ops WHERE scope='wiki_document_skip'`)
 		noBody(t, member)
 	})
-	for _, change := range []string{"live_version_changed", "live_permission_revoked", "source_revoked", "source_configuration_changed"} {
+	for _, change := range []string{
+		"live_version_changed", "live_permission_revoked", "source_revoked", "source_configuration_changed",
+	} {
 		t.Run(change, func(t *testing.T) {
 			invoked := false
 			svc.project = func(ctx context.Context, hits []WebDocumentHit) ([]WebDocumentHit, []string) {
@@ -321,7 +368,8 @@ func Test148MigratedPostgresGitLabRootlessBody(t *testing.T) {
 				case "source_revoked":
 					exec(`UPDATE data_sources SET legacy_access_state='revoked' WHERE id='web148-gitlab'`)
 				case "source_configuration_changed":
-					exec(`UPDATE data_sources SET config=jsonb_set(config,'{settings,projects}','[]') WHERE id='web148-gitlab'`)
+					exec(`UPDATE data_sources SET config=jsonb_set(config,'{settings,projects}',` +
+						`'[]') WHERE id='web148-gitlab'`)
 				}
 				return a.projectContentTimes(ctx, hits)
 			}
@@ -329,7 +377,8 @@ func Test148MigratedPostgresGitLabRootlessBody(t *testing.T) {
 				svc.project = a.projectContentTimes
 				readableVersion.Store(version)
 				permission.Store(http.StatusOK)
-				exec(`UPDATE data_sources SET legacy_access_state='active',config=?::jsonb WHERE id='web148-gitlab'`, string(config))
+				exec(`UPDATE data_sources SET legacy_access_state='active',config=?::jsonb WHERE `+
+					`id='web148-gitlab'`, string(config))
 			}()
 			result, err := svc.Search(member, request)
 			require.True(t, invoked)
@@ -379,8 +428,10 @@ func Test148MigratedPostgresGitLabRootlessBody(t *testing.T) {
 		t.Run(channel+"_preview_rejects_noncanonical_body", func(t *testing.T) {
 			exec(`UPDATE knowledges SET channel=? WHERE id='web148-doc'`, channel)
 			if channel == "web" {
-				exec(`INSERT INTO knowledge_processing_spans(span_id,knowledge_id,attempt,parent_span_id,kind,name,status,output)
- VALUES('web148-proof-root','web148-doc',1,'','root','knowledge_processing','done','{"wiki_slot_owned":true}')`)
+				exec(`INSERT INTO knowledge_processing_spans(span_id,knowledge_id,attempt,` +
+					`parent_span_id,kind,name,status,output)
+ VALUES('web148-proof-root','web148-doc',1,'','root','knowledge_processing','done',` +
+					`'{"wiki_slot_owned":true}')`)
 			}
 			t.Cleanup(func() {
 				exec(`UPDATE knowledges SET channel='gitlab' WHERE id='web148-doc'`)
