@@ -109,7 +109,8 @@ func TestLegacyBuiltinGLMDefaultFirstAndSynthesisWire(t *testing.T) {
 						return
 					}
 					w.Header().Set("Content-Type", "text/event-stream")
-					_, _ = w.Write([]byte("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"fixture answer\"}," +
+					_, _ = w.Write([]byte("data: " +
+						"{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"fixture answer\"}," +
 						"\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
 				}))
 				defer server.Close()
