@@ -170,15 +170,20 @@ WHERE knowledge_id LIKE 'vector-irrelevant-%'`, types.ChunkSourceType).Error)
 						_ = db.Callback().Query().Remove(callback)
 						_ = db.Callback().Row().Remove(callback)
 					})
+					var failures []string
+					request := service.WebDocumentSearchRequest{
+						Query: query, Scope: "current_kb", KBID: "member", Limit: 50,
+					}
 					started := time.Now()
 					result, err := search.Search(
 						service.WithWebDocumentSearchDiagnostics(
 							withWebStageEvidence(ctx, t, db),
 							func(stage, class string) {
+								failures = append(failures, stage+"/"+class)
 								t.Logf("synthetic vector failure stage=%s class=%s", stage, class)
 							},
 						),
-						service.WebDocumentSearchRequest{Query: query, Scope: "current_kb", KBID: "member", Limit: 50},
+						request,
 					)
 					require.NoError(t, err)
 					t.Logf(
@@ -194,6 +199,31 @@ WHERE knowledge_id LIKE 'vector-irrelevant-%'`, types.ChunkSourceType).Error)
 					t.Logf("synthetic embedding positive=%d orthogonal=%d unexpected=%d",
 						calls.positive.Load(), calls.orthogonal.Load(), calls.unexpected.Load())
 					require.Zero(t, calls.unexpected.Load(), "the unchanged query must reach the synthetic embedder")
+					t.Logf("synthetic scope kb=%s searched=%d failed=%d partial=%t reasons=%v warnings=%v",
+						request.KBID, result.Meta.Searched, result.Meta.Failed, result.Meta.Partial,
+						result.Meta.Reasons, result.Meta.Warnings)
+					require.Equal(t, 1, result.Meta.Searched, "an empty answer still needs completed target coverage")
+					require.Zero(t, result.Meta.Failed)
+					require.NotContains(t, result.Meta.Reasons, "timeout")
+					require.NotContains(t, result.Meta.Warnings, "timeout")
+					require.Empty(t, result.Meta.Warnings)
+					for _, hit := range result.Documents {
+						require.Equal(t, request.KBID, hit.KBID, "only the requested authorized KB may return hits")
+					}
+					// This fixture intentionally also publishes the same KB with
+					// held/stale public candidates. Keep that independent exclusion
+					// explicit instead of treating its global partial flag as a
+					// timeout, or silently clearing it in the service.
+					expectedReasons := []string{"public_target_unavailable"}
+					var expectedFailures []string
+					if query == "rarecobaltneedle" {
+						expectedReasons = append(expectedReasons, "candidate_revalidation_failed")
+						expectedFailures = []string{"rank_filter_empty/policy_denied"}
+					}
+					require.ElementsMatch(t, expectedReasons, result.Meta.Reasons,
+						"only the exact fixture exclusions for requested KB member are expected")
+					require.ElementsMatch(t, expectedFailures, failures, "unknown or live-proof failures must fail")
+					require.True(t, result.Meta.Partial, "the independently asserted public exclusion stays visible")
 					if !profile.vector {
 						require.Zero(t, vectorRanks.Load())
 					} else if query == "rarecobaltneedle" {

@@ -151,7 +151,9 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 		byID[row.DocumentID] = row
 	}
 	var indexed bool
-	probeErr := g.db.WithContext(read).Raw("SELECT EXISTS (?)", base().Select("1").Limit(1)).Scan(&indexed).Error
+	indexedCtx, finishIndexed := access.BeginWebRankSQLStage(read, "rank_indexed")
+	probeErr := g.db.WithContext(indexedCtx).Raw("SELECT EXISTS (?)", base().Select("1").Limit(1)).Scan(&indexed).Error
+	finishIndexed()
 	if probeErr != nil {
 		return nil, false, probeErr
 	}
@@ -161,13 +163,18 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 	collect := func(q *gorm.DB, keyword bool) error {
 		var rows []access.WebDocumentRankCandidate
 		if keyword {
-			sql, vars := webRankKeywordSQL(q, d, p)
-			if err := portalKeywordQuerySession(g.db.WithContext(read), func(tx *gorm.DB) error {
+			keywordCtx, finishKeyword := access.BeginWebRankSQLStage(read, "rank_keyword")
+			defer finishKeyword()
+			sql, vars := webRankKeywordSQL(q.WithContext(keywordCtx), d, p)
+			if err := portalKeywordQuerySession(g.db.WithContext(keywordCtx), func(tx *gorm.DB) error {
 				return tx.Raw("?", clause.Expr{SQL: sql, Vars: vars}).Scan(&rows).Error
 			}); err != nil {
 				return err
 			}
 		} else {
+			vectorCtx, finishVector := access.BeginWebRankSQLStage(read, "rank_vector")
+			defer finishVector()
+			q = q.WithContext(vectorCtx)
 			// Keep owner parameters numeric for PostgreSQL/pgx description.
 			q = q.Select("CAST(? AS bigint) AS tenant_id,knowledge_base_id AS kb_id,"+
 				"knowledge_id AS document_id,MAX(rank_score) AS score", int64(d.TenantID)).
@@ -213,8 +220,11 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 		dimension := strconv.Itoa(len(p.Embedding))
 		var incompatible bool
 		probe := base().Select("1").Where("dimension IS DISTINCT FROM ?", len(p.Embedding)).Limit(1)
-		if err := g.db.WithContext(read).Raw("SELECT EXISTS (?)", probe).Scan(&incompatible).Error; err != nil {
-			return nil, false, err
+		dimensionCtx, finishDimension := access.BeginWebRankSQLStage(read, "rank_dimension")
+		dimensionErr := g.db.WithContext(dimensionCtx).Raw("SELECT EXISTS (?)", probe).Scan(&incompatible).Error
+		finishDimension()
+		if dimensionErr != nil {
+			return nil, false, dimensionErr
 		}
 		if incompatible {
 			channelError = access.ErrWebDocumentIndexIncomplete
