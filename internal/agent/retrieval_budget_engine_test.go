@@ -57,12 +57,13 @@ func (c *virtualClock) Advance(d time.Duration) {
 // window and the tool-free synthesis window.
 type resultSequenceTool struct {
 	agenttools.BaseTool
-	mu        sync.Mutex
-	calls     int
-	dataFor   func(call int) map[string]any
-	onCall    func(call int)
-	result    func(call int) (*types.ToolResult, error)
-	deadlines []time.Time
+	mu             sync.Mutex
+	calls          int
+	dataFor        func(call int) map[string]any
+	onCall         func(call int)
+	observeContext func(context.Context)
+	result         func(call int) (*types.ToolResult, error)
+	deadlines      []time.Time
 }
 
 func newResultSequenceTool(name string, dataFor func(call int) map[string]any) *resultSequenceTool {
@@ -78,8 +79,11 @@ func (t *resultSequenceTool) Execute(ctx context.Context, _ json.RawMessage) (*t
 	t.calls++
 	deadline, _ := ctx.Deadline()
 	t.deadlines = append(t.deadlines, deadline)
-	dataFor, onCall, result := t.dataFor, t.onCall, t.result
+	dataFor, onCall, result, observeContext := t.dataFor, t.onCall, t.result, t.observeContext
 	t.mu.Unlock()
+	if observeContext != nil {
+		observeContext(ctx)
+	}
 	if onCall != nil {
 		onCall(call)
 	}

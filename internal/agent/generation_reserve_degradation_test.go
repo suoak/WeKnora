@@ -78,7 +78,7 @@ func TestGenerationReserveRequiredReadMustValidate(t *testing.T) {
 
 func TestGenerationReserveCannotMaskHardDeadline(t *testing.T) {
 	start := time.Now()
-	p := &retrievalProgress{started: start, parentDeadline: start.Add(200*time.Second), completeSearchEvidence: true}
+	p := &retrievalProgress{started: start, parentDeadline: start.Add(200 * time.Second), completeSearchEvidence: true}
 	require.False(t, p.reserveGeneration(start.Add(retrievalTurnBudget)))
 	require.Equal(t, retrievalStopRetrievalDeadline, p.markStop(start.Add(retrievalTurnBudget), retrievalStopGenerationReserve))
 }

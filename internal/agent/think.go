@@ -360,10 +360,10 @@ func watchStreamStall(
 func (e *AgentEngine) streamGenerationDecision(ctx context.Context, messages []chat.Message, tools []chat.Tool, sessionID string) (*types.ChatResponse, error) {
 	parallel := true
 	opts := &chat.ChatOptions{
-		Temperature: e.config.Temperature,
+		Temperature:         e.config.Temperature,
 		MaxCompletionTokens: e.clampCompletionBudgetToContext(e.tokenEstimator.EstimateMessages(messages)),
-		Tools: tools, Thinking: e.config.Thinking,
-		ReasoningEffort: chat.SanitizeReasoningEffort(ctx, e.config.ReasoningEffort, "agent config"),
+		Tools:               tools, Thinking: e.config.Thinking,
+		ReasoningEffort:   chat.SanitizeReasoningEffort(ctx, e.config.ReasoningEffort, "agent config"),
 		ParallelToolCalls: &parallel, PromptCacheKey: sessionID,
 		LegacyBuiltinThinkingDefault: e.config.LegacyBuiltinThinkingDefault,
 	}

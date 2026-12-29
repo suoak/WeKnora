@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
+	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
@@ -137,6 +139,7 @@ func TestGenerationReserveDefaultToolsKeepRequiredReadNearCallerBoundary(t *test
 			}
 			search.onCall = func(int) { clock.Advance(searchDuration) }
 			registered := registerGenerationDefaultTools(e, search)
+			readDeadline := observeGenerationReadDeadline(e, registered[agenttools.ToolReadDocument])
 			parentDeadline := start.Add(retrievalTurnBudget + offset)
 			parent, cancel := context.WithDeadline(context.Background(), parentDeadline)
 			defer cancel()
@@ -149,12 +152,103 @@ func TestGenerationReserveDefaultToolsKeepRequiredReadNearCallerBoundary(t *test
 			require.True(t, s.IsComplete)
 			for _, deadline := range registered[agenttools.ToolReadDocument].observedDeadlines() {
 				require.False(t, deadline.After(parentDeadline))
-				if offset > 0 {
-					now := start.Add(3 * searchDuration)
-					require.Equal(t, now.Add(start.Add(retrievalTurnBudget).Sub(now)/2), deadline)
-				}
 			}
+			approvalDeadline := minDeadline(start.Add(retrievalTurnBudget), parentDeadline)
+			if offset > 0 {
+				now := start.Add(3 * searchDuration)
+				approvalDeadline = now.Add(start.Add(retrievalTurnBudget).Sub(now) / 2)
+			}
+			requireGenerationReadEarliestDeadline(t, readDeadline, approvalDeadline)
 		})
+	}
+}
+
+type generationReadDeadline struct {
+	mu          sync.Mutex
+	callEvent   time.Time
+	entered     time.Time
+	approval    time.Time
+	execution   time.Time
+	timeout     time.Duration
+	hasMetadata bool
+}
+
+func observeGenerationReadDeadline(e *AgentEngine, read *resultSequenceTool) *generationReadDeadline {
+	observed := &generationReadDeadline{}
+	// act.go emits this event before constructing its independent per-tool
+	// timeout. Tool entry is after that construction. These two real-clock
+	// observations bound the construction instant without an arbitrary epsilon.
+	e.eventBus.On(event.EventAgentToolCall, func(_ context.Context, evt event.Event) error {
+		data, ok := evt.Data.(event.AgentToolCallData)
+		if ok && data.ToolName == agenttools.ToolReadDocument {
+			observed.mu.Lock()
+			if observed.callEvent.IsZero() {
+				observed.callEvent = time.Now()
+			}
+			observed.mu.Unlock()
+		}
+		return nil
+	})
+	read.observeContext = func(ctx context.Context) {
+		observed.mu.Lock()
+		defer observed.mu.Unlock()
+		observed.entered = time.Now()
+		observed.execution, _ = ctx.Deadline()
+		meta, ok := agenttools.ToolExecFromContext(ctx)
+		if ok && meta.ApprovalCtx != nil {
+			observed.approval, observed.hasMetadata = meta.ApprovalCtx.Deadline()
+			observed.timeout = meta.ExecTimeout
+		}
+	}
+	return observed
+}
+
+func requireGenerationReadEarliestDeadline(t *testing.T, observed *generationReadDeadline, approval time.Time) {
+	t.Helper()
+	observed.mu.Lock()
+	defer observed.mu.Unlock()
+	require.True(t, observed.hasMetadata)
+	require.False(t, observed.callEvent.IsZero())
+	require.False(t, observed.entered.Before(observed.callEvent))
+	// Pin the engine's virtual-clock budget exactly, independently of the
+	// existing real-clock per-tool timeout. Neither ceiling may be widened.
+	require.Equal(t, approval, observed.approval)
+	require.Equal(t, defaultToolExecTimeout, observed.timeout)
+	lower := minDeadline(observed.callEvent.Add(observed.timeout), approval)
+	upper := minDeadline(observed.entered.Add(observed.timeout), approval)
+	require.False(t, observed.execution.Before(lower), "unexpected earlier deadline outside the actual timeout-construction interval")
+	require.False(t, observed.execution.After(upper), "tool execution cannot outlive either existing ceiling")
+	if lower.Equal(upper) {
+		require.Equal(t, approval, observed.execution)
+	}
+}
+
+func TestGenerationReserveRetrievalDeadlinePrecedesToolTimeout(t *testing.T) {
+	clock := newVirtualClock()
+	start := clock.Now()
+	model := &mockChat{responses: []mockResponse{
+		retrievalToolResponse("short-search", "search_knowledge", `{"query":"lead"}`),
+		retrievalToolResponse("required-read", "read_document", `{"knowledge_id":"workflow-doc"}`),
+		plainAnswerResponse("read completed"),
+	}}
+	e := newRetrievalTestEngine(t, model, clock)
+	e.retrievalBudgets = retrievalBudgets{retrieve: 10 * time.Second, synthesis: 5 * time.Second, overall: 15 * time.Second}
+	search := newResultSequenceTool("search_knowledge", generationWorkflowSearchData)
+	search.onCall = func(int) { clock.Advance(time.Second) }
+	registered := registerGenerationDefaultTools(e, search)
+	readDeadline := observeGenerationReadDeadline(e, registered[agenttools.ToolReadDocument])
+	parent, cancel := context.WithDeadline(context.Background(), start.Add(30*time.Second))
+	defer cancel()
+	s, err := e.executeLoop(parent, &types.AgentState{}, "read the necessary detail", emptyMessages(), nil, "s", "m")
+	require.NoError(t, err)
+	require.Equal(t, 1, search.count())
+	require.Equal(t, 1, registered[agenttools.ToolReadDocument].count())
+	require.Equal(t, 3, model.callCount)
+	require.True(t, s.IsComplete)
+	require.Equal(t, "read completed", s.FinalAnswer)
+	requireGenerationReadEarliestDeadline(t, readDeadline, start.Add(e.retrievalBudgets.retrieve))
+	for _, deadline := range registered[agenttools.ToolReadDocument].observedDeadlines() {
+		require.Equal(t, start.Add(e.retrievalBudgets.retrieve), deadline)
 	}
 }
 
