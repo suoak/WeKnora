@@ -27,8 +27,14 @@ func TestWebDocumentPreviewProofCostBounded(t *testing.T) {
 				}
 				for n := 1; n < count; n++ {
 					require.NoError(t, f.DB.Exec(`INSERT INTO chunks
-(id,knowledge_id,knowledge_base_id,tenant_id,chunk_index,chunk_type,content,is_enabled,status)
-SELECT ?,knowledge_id,knowledge_base_id,tenant_id,?,chunk_type,content,is_enabled,status
+(id,chunk_index,tenant_id,knowledge_base_id,knowledge_id,content,source_content,content_revision,index_status,
+last_editor_id,context_header,is_enabled,start_at,end_at,pre_chunk_id,next_chunk_id,chunk_type,
+parent_chunk_id,image_info,video_info,relation_chunks,indirect_relation_chunks,metadata,tag_id,status,
+content_hash,flags,created_at,updated_at,deleted_at)
+SELECT ?,?,tenant_id,knowledge_base_id,knowledge_id,content,source_content,content_revision,index_status,
+last_editor_id,context_header,is_enabled,start_at,end_at,pre_chunk_id,next_chunk_id,chunk_type,
+parent_chunk_id,image_info,video_info,relation_chunks,indirect_relation_chunks,metadata,tag_id,status,
+content_hash,flags,created_at,updated_at,deleted_at
 FROM chunks WHERE id='public-doc-chunk'`, fmt.Sprintf("perf-chunk-%d", n), n).Error)
 				}
 				var queries atomic.Int64
