@@ -29,7 +29,8 @@ func exerciseSmallWebDocumentBudget(t *testing.T, db *gorm.DB,
 VALUES(?,'Synthetic budget',2,'reader','synthetic','synthetic','document',
 '{"keyword_enabled":true,"vector_enabled":true}')`, kb).Error)
 	require.NoError(t, db.Exec(`UPDATE tenants SET retriever_engines=? WHERE id=2`,
-		`{"engines":[{"retriever_type":"keywords","retriever_engine_type":"postgres"},{"retriever_type":"vector","retriever_engine_type":"postgres"}]}`).Error)
+		`{"engines":[{"retriever_type":"keywords","retriever_engine_type":"postgres"},`+
+			`{"retriever_type":"vector","retriever_engine_type":"postgres"}]}`).Error)
 	for n := range 6 {
 		doc, chunk := fmt.Sprintf("web-small-%d", n), fmt.Sprintf("web-small-chunk-%d", n)
 		const text = "HTTP API Linux synthetic canonical original text"

@@ -56,7 +56,8 @@ FROM chunks WHERE id='public-doc-chunk'`, fmt.Sprintf("perf-chunk-%d", n), n).Er
 					require.Equal(t, warm.Chunks[i].ChunkID, preview.Chunks[i].ChunkID)
 					require.Equal(t, warm.Chunks[i].Snippet, preview.Chunks[i].Snippet)
 				}
-				t.Logf("chunks=%d repetition=%d sql_callbacks=%d preview_elapsed=%s", count, repetition, queries.Load(), elapsed)
+				t.Logf("chunks=%d repetition=%d sql_callbacks=%d preview_elapsed=%s",
+					count, repetition, queries.Load(), elapsed)
 			}
 			require.NoError(t, f.DB.Exec("UPDATE users SET is_active=false WHERE id='B'").Error)
 			denied, err := a.previewDocument(ctx, "public-doc", "")
