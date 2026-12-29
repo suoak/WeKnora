@@ -150,9 +150,8 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 		row.Score = 2
 		byID[row.DocumentID] = row
 	}
-	var indexed bool
 	indexedCtx, finishIndexed := access.BeginWebRankSQLStage(read, "rank_indexed")
-	probeErr := g.db.WithContext(indexedCtx).Raw("SELECT EXISTS (?)", base().Select("1").Limit(1)).Scan(&indexed).Error
+	indexed, probeErr := webRankProbeExists(g.db.WithContext(indexedCtx), base().Select("1").Limit(1))
 	finishIndexed()
 	if probeErr != nil {
 		return nil, false, probeErr
@@ -218,10 +217,9 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 			return nil, false, err
 		}
 		dimension := strconv.Itoa(len(p.Embedding))
-		var incompatible bool
 		probe := base().Select("1").Where("dimension IS DISTINCT FROM ?", len(p.Embedding)).Limit(1)
 		dimensionCtx, finishDimension := access.BeginWebRankSQLStage(read, "rank_dimension")
-		dimensionErr := g.db.WithContext(dimensionCtx).Raw("SELECT EXISTS (?)", probe).Scan(&incompatible).Error
+		incompatible, dimensionErr := webRankProbeExists(g.db.WithContext(dimensionCtx), probe)
 		finishDimension()
 		if dimensionErr != nil {
 			return nil, false, dimensionErr
