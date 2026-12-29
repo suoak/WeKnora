@@ -679,6 +679,9 @@ func (t *turnExecution) admitSynthesis(
 	ctx context.Context,
 	now time.Time,
 ) (context.Context, context.CancelFunc, error) {
+	if t.retrieval != nil && isNonTimeoutAccessDenied(t.retrieval.accessDenied) {
+		return nil, nil, t.retrieval.accessDenied
+	}
 	if err := t.parentErr(); err != nil {
 		return nil, nil, err
 	}
@@ -843,6 +846,9 @@ loop:
 			break loop
 		}
 		switch outcome {
+		case iterOutcomeSynthesize:
+			retrievalSynthesis = true
+			break loop
 		case iterOutcomeContinue:
 			continue loop
 		case iterOutcomeBreak:
@@ -975,6 +981,8 @@ func retrievalSynthesisPrompt(reason retrievalStopReason) string {
 		stop = "New retrieval stopped when the turn time window ended. "
 	case retrievalStopMaxIterations:
 		stop = "New retrieval stopped at the agent iteration limit. "
+	case retrievalStopGenerationReserve:
+		stop = "The remaining turn budget is reserved for one final generation from the completed search evidence. "
 	case retrievalStopAccessDenied:
 		stop = "New retrieval stopped because a source authorization check denied access. "
 	case retrievalStopCoverageTimeout:
@@ -1001,6 +1009,8 @@ const (
 	iterOutcomeContinue
 	// iterOutcomeBreak exits the loop (final answer, stuck loop, or end).
 	iterOutcomeBreak
+	// iterOutcomeSynthesize preserves the remaining final generation window.
+	iterOutcomeSynthesize
 )
 
 // runReActIteration executes one ReAct step: think → analyze → act → observe.
@@ -1089,7 +1099,15 @@ func (e *AgentEngine) runReActIteration(
 	// text stays inside the protected tail) and before lastSentMsgCount is
 	// updated (the injected text counts as new delta tokens for the next
 	// call), so the very next LLM call sees the user's addition.
-	e.drainSteerMessages(ctx, state, messagesPtr, sessionID, assistantMessageID)
+	injected := e.drainSteerMessages(ctx, state, messagesPtr, sessionID, assistantMessageID)
+	// New user instructions must first reach a tool-capable round. Otherwise
+	// preserve the single final generation window before another think can
+	// consume the earlier caller deadline. Previously requested tools have
+	// already completed and their results are paired in the live transcript.
+	if injected == 0 && guards.retrieval.reserveGeneration(e.currentTime()) {
+		guards.retrieval.markStop(e.currentTime(), retrievalStopGenerationReserve)
+		return iterOutcomeSynthesize, nil
+	}
 
 	logger.Infof(ctx, "[Agent][Round-%d/%s] Starting: %d messages, %d tools, est_tokens=%d",
 		round, e.maxIterationsDisplay(), len(*messagesPtr), len(tools), currentTokens)
@@ -1395,6 +1413,8 @@ func (o iterOutcome) String() string {
 		return "continue"
 	case iterOutcomeBreak:
 		return "break"
+	case iterOutcomeSynthesize:
+		return "synthesize"
 	default:
 		return "unknown"
 	}
@@ -1464,6 +1484,9 @@ func decodeDataURIBytes(dataURI string) ([]byte, error) {
 func (e *AgentEngine) lifecycleFailure(
 	ctx context.Context, state *types.AgentState, guards *loopGuards, err error, startTime time.Time,
 ) *types.MessageExecutionTerminal {
+	if guards != nil && isNonTimeoutAccessDenied(guards.retrieval.accessDenied) {
+		err = errors.Join(err, guards.retrieval.accessDenied)
+	}
 	failure := classifyExecutionFailure(ctx, state, err)
 	if failure == nil {
 		return nil
@@ -1473,7 +1496,8 @@ func (e *AgentEngine) lifecycleFailure(
 		// first cause. The scoped stream seal cancels the turn context, which
 		// would otherwise classify the ending as a generic parent cancellation.
 		// A real authorization/non-timeout denial always wins over the timeout.
-		coverageTimeout := access.IsWebKnowledgeCoverageTimeout(guards.retrieval.accessDenied) &&
+		coverageTimeout := failure.Code != "access_denied" && !isNonTimeoutAccessDenied(err) &&
+			access.IsWebKnowledgeCoverageTimeout(guards.retrieval.accessDenied) &&
 			!access.IsWebKnowledgeAuthorizationDenial(guards.retrieval.accessDenied) &&
 			!access.IsNonTimeoutWebKnowledgeCoverageFailure(guards.retrieval.accessDenied)
 		if coverageTimeout {
@@ -1483,12 +1507,14 @@ func (e *AgentEngine) lifecycleFailure(
 		}
 		// A coverage_timeout terminal keeps its paired stop reason and deadline
 		// origin; other recorded guards values must not overwrite them.
-		if !coverageTimeout {
+		if !coverageTimeout && failure.Code != "synthesis_failed" {
 			if reason := string(guards.retrieval.stopReason); reason != "" {
 				failure.StopReason = reason
 			}
-			if origin := guards.retrieval.deadlineOrigin(e.currentTime()); origin != "none" {
-				failure.DeadlineOrigin = origin
+			if failure.Code == "deadline_exceeded" && errors.Is(err, context.DeadlineExceeded) {
+				if origin := guards.retrieval.deadlineOrigin(e.currentTime()); origin != "none" {
+					failure.DeadlineOrigin = origin
+				}
 			}
 		}
 	}
@@ -1514,6 +1540,7 @@ func classifyExecutionFailure(
 		Stage: "agent_execution",
 		Code:  "execution_error",
 	}
+	var generationErr *generationFailure
 	switch {
 	case errors.Is(err, access.ErrForbidden), errors.Is(err, access.ErrUnauthorized),
 		access.IsNonTimeoutWebKnowledgeCoverageFailure(err):
@@ -1536,6 +1563,13 @@ func classifyExecutionFailure(
 		if errors.Is(err, context.DeadlineExceeded) {
 			terminal.DeadlineOrigin = "web_search_budget"
 		}
+	case errors.As(err, &generationErr):
+		terminal.Stage = "final_answer"
+		terminal.Code = "synthesis_failed"
+		terminal.StopReason = "synthesis_failed"
+		if errors.Is(err, context.DeadlineExceeded) {
+			terminal.DeadlineOrigin = "synthesis"
+		}
 	case errors.Is(err, context.DeadlineExceeded):
 		terminal.Code = "deadline_exceeded"
 		terminal.StopReason = "overall_deadline"
@@ -1553,7 +1587,7 @@ func classifyExecutionFailure(
 		terminal.Code = "synthesis_failed"
 		terminal.StopReason = "synthesis_failed"
 	}
-	if ctx != nil && ctx.Err() != nil && terminal.Code != "deadline_exceeded" &&
+	if ctx != nil && ctx.Err() != nil && terminal.Code != "access_denied" && terminal.Code != "deadline_exceeded" &&
 		terminal.Code != "cancelled" && terminal.Code != "coverage_timeout" {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			terminal.Code = "deadline_exceeded"

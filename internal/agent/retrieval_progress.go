@@ -77,6 +77,7 @@ const (
 	retrievalStopMaxIterations     retrievalStopReason = "max_iterations"
 	retrievalStopAccessDenied      retrievalStopReason = "access_denied"
 	retrievalStopCoverageTimeout   retrievalStopReason = "coverage_timeout"
+	retrievalStopGenerationReserve retrievalStopReason = "generation_reserve"
 )
 
 type retrievalBudgets struct {
@@ -127,8 +128,58 @@ type retrievalProgress struct {
 	convergenceNotified bool
 	pendingNotice       string
 
-	stopReason   retrievalStopReason
-	accessDenied error
+	stopReason             retrievalStopReason
+	accessDenied           error
+	completeSearchEvidence bool
+}
+
+// reserveGeneration applies only to completed built-in searches with body
+// evidence. Failed, paginated, truncated, metadata-only or mixed workflows
+// retain their existing scheduling. It reserves at most the existing final
+// generation window, including when the caller's deadline is earlier.
+func (p *retrievalProgress) reserveGeneration(now time.Time) bool {
+	return p.active() && p.completeSearchEvidence && p.accessDenied == nil &&
+		p.overallDeadline().After(now) &&
+		!p.overallDeadline().After(now.Add(p.budgets.resolved().synthesis))
+}
+
+func completeSearchBatch(calls []types.ToolCall) bool {
+	if len(calls) == 0 {
+		return false
+	}
+	for _, call := range calls {
+		if call.Name != "search_knowledge" || call.Result == nil || !call.Result.Success {
+			return false
+		}
+		data := call.Result.Data
+		for _, key := range []string{"partial_failures", "omitted_for_budget"} {
+			if _, ok := data[key]; ok {
+				return false
+			}
+		}
+		for _, key := range []string{"truncated", "has_more", "incomplete"} {
+			if value, ok := data[key]; ok && value != false {
+				return false
+			}
+		}
+		if value, ok := data["next_offset"]; ok && value != nil {
+			return false
+		}
+		entries, _ := retrievalEvidenceEntries(call)
+		if len(entries) == 0 {
+			return false
+		}
+		rows := retrievalRows(data["results"])
+		if len(rows) == 0 {
+			return false
+		}
+		for _, row := range rows {
+			if strings.TrimSpace(retrievalString(row, "content")) == "" {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func isRetrievalToolName(name string) bool {
@@ -317,6 +368,7 @@ func (p *retrievalProgress) observe(calls []types.ToolCall, now time.Time) {
 	}
 
 	p.calls += len(calls)
+	p.completeSearchEvidence = (p.calls == len(calls) || p.completeSearchEvidence) && completeSearchBatch(calls)
 	progress := false
 	evidenceTracked := false
 	for _, call := range calls {

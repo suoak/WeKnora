@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -13,6 +14,13 @@ import (
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
 )
+
+// generationFailure marks an actual final generation failure. Admission
+// failures (including an already expired parent) never receive this marker.
+type generationFailure struct{ cause error }
+
+func (e *generationFailure) Error() string { return e.cause.Error() }
+func (e *generationFailure) Unwrap() error { return e.cause }
 
 const defaultFinalAnswerPrompt = "Tool execution has ended for this run. Respond to the current task, including " +
 	"the latest user corrections and source restrictions in the conversation. Base claims on " +
@@ -55,7 +63,14 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		return err
 	}
 	defer cancel()
-	defer func() { turn.finishSynthesis(retErr) }()
+	defer func() {
+		if retErr != nil && turn.retrieval != nil && turn.retrieval.active() &&
+			turn.parentErr() == nil && !isNonTimeoutAccessDenied(retErr) &&
+			!errors.Is(retErr, context.Canceled) {
+			retErr = &generationFailure{cause: retErr}
+		}
+		turn.finishSynthesis(retErr)
+	}()
 	ctx = work
 	totalToolCalls := countTotalToolCalls(state.RoundSteps)
 	logger.Infof(ctx, "[Agent][FinalAnswer] Synthesizing from %d steps, %d tool calls",
@@ -122,8 +137,14 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	// Parent authorization wins over both a provider result and a provider
 	// error. Only expiration of the bounded child phase can preserve a valid
 	// completed answer.
+	if turn.retrieval != nil && isNonTimeoutAccessDenied(turn.retrieval.accessDenied) {
+		return turn.retrieval.accessDenied
+	}
 	if parentErr := turn.parentErr(); parentErr != nil {
 		return parentErr
+	}
+	if turn.retrieval != nil && turn.retrieval.accessDenied != nil {
+		return turn.retrieval.accessDenied
 	}
 	if err != nil {
 		logger.Errorf(ctx, "[Agent][FinalAnswer] Final answer generation failed: %v", err)
@@ -144,6 +165,10 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	}
 	_, tail := splitter.Flush()
 	truncated := isLengthFinishReason(llmResult.FinishReason)
+	if turn.retrieval != nil && turn.retrieval.stopReason == retrievalStopGenerationReserve &&
+		(truncated || !isNaturalStopFinishReason(llmResult.FinishReason)) {
+		return errIncompleteAgentTurn
+	}
 	if err := turn.parentErr(); err != nil {
 		return err
 	}
