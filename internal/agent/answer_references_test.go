@@ -105,9 +105,10 @@ func TestAgentAnswerReferencesIgnoreUncitedForgedAndMissingEvidence(t *testing.T
 		want   int
 	}{
 		{
-			name:   "forged handles are not backfilled",
-			answer: `Used <ref id="c1"/>, forged <ref id="c999"/> and <web url="https://forged.example/x" title="Forged" />.`,
-			want:   1,
+			name: "forged handles are not backfilled",
+			answer: `Used <ref id="c1"/>, forged <ref id="c999"/> and ` +
+				`<web url="https://forged.example/x" title="Forged" />.`,
+			want: 1,
 		},
 		{
 			name:   "direct public tags do not create citations",
@@ -127,7 +128,7 @@ func TestAgentAnswerReferencesIgnoreUncitedForgedAndMissingEvidence(t *testing.T
 			})
 			engine.toolRegistry.RegisterTool(tool)
 			var refsEvents int
-			engine.eventBus.On(event.EventAgentReferences, func(_ context.Context, evt event.Event) error {
+			engine.eventBus.On(event.EventAgentReferences, func(_ context.Context, _ event.Event) error {
 				refsEvents++
 				return nil
 			})
@@ -285,7 +286,7 @@ func TestAgentAnswerReferencesRevalidateLiveScope(t *testing.T) {
 		model := &revokingAnswerRefsChat{mockChat: base, revoke: revokeNow}
 		engine := newAnswerRefsScopedEngine(t, model, svc, docs, targets)
 		var refsEvents, done int
-		engine.eventBus.On(event.EventAgentReferences, func(_ context.Context, evt event.Event) error {
+		engine.eventBus.On(event.EventAgentReferences, func(_ context.Context, _ event.Event) error {
 			refsEvents++
 			return nil
 		})
