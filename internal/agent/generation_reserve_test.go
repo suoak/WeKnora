@@ -59,7 +59,7 @@ func TestGenerationReserveEligibilityAndLimits(t *testing.T) {
 	}
 	p := &retrievalProgress{started: start, completeSearchEvidence: completeSearchBatch([]types.ToolCall{valid()})}
 	require.False(t, p.reserveGeneration(start.Add(140*time.Second)), "default overall window still has 100 seconds")
-	p.parentDeadline = start.Add(200*time.Second)
+	p.parentDeadline = start.Add(200 * time.Second)
 	require.False(t, p.reserveGeneration(start.Add(139*time.Second)))
 	require.True(t, p.reserveGeneration(start.Add(140*time.Second)))
 	require.Equal(t, start.Add(180*time.Second), p.retrievalDeadline())
@@ -137,7 +137,7 @@ func TestGenerationReserveActualGenerationTimeout(t *testing.T) {
 	e.now = clock.Now
 	s := &types.AgentState{}
 	p := &retrievalProgress{
-		started: start, parentDeadline: start.Add(200*time.Second), stopReason: retrievalStopGenerationReserve,
+		started: start, parentDeadline: start.Add(200 * time.Second), stopReason: retrievalStopGenerationReserve,
 	}
 	clock.Advance(140 * time.Second)
 	turn := &turnExecution{parent: context.Background(), state: s, retrieval: p}
