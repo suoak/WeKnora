@@ -15,7 +15,8 @@ type webCountedMemberLookup struct {
 }
 
 func (l *webCountedMemberLookup) GetKnowledgeBaseByIDOnly(ctx context.Context,
-	id string) (*types.KnowledgeBase, error) {
+	id string,
+) (*types.KnowledgeBase, error) {
 	l.calls++
 	return l.boundWebSharedLookup.GetKnowledgeBaseByIDOnly(ctx, id)
 }
@@ -26,7 +27,8 @@ type webCostSubjectStore struct {
 }
 
 func (s *webCostSubjectStore) LoadWebDocumentReadFacts(ctx context.Context,
-	target *WebTextTarget, document string) (*WebDocumentReadFacts, error) {
+	target *WebTextTarget, document string,
+) (*WebDocumentReadFacts, error) {
 	facts, err := s.fakeWebPortalStore.LoadWebDocumentReadFacts(ctx, target, document)
 	if s.afterRead != nil {
 		s.afterRead()
@@ -49,7 +51,8 @@ func TestWebMemberTargetAvoidsDuplicateParentChecksAndKeepsLiveDenials(t *testin
 			kb := &types.KnowledgeBase{ID: "member", TenantID: 2, Name: "Canonical", Type: "document"}
 			snapshot := makePublishedSnapshot("user-a", 2, kb.ID, "doc")
 			store := &webCostSubjectStore{fakeWebPortalStore: &fakeWebPortalStore{
-				snapshots: map[string]*types.EnterpriseReadSnapshot{kb.ID: snapshot}}}
+				snapshots: map[string]*types.EnterpriseReadSnapshot{kb.ID: snapshot},
+			}}
 			lookup := &webCountedMemberLookup{boundWebSharedLookup: boundWebSharedLookup{webKBLookup{kb.ID: kb}, store}}
 			policy := &webTestPolicy{selection: WebDocumentSelection{Mode: WebDocumentsInherit}}
 			scope, err := NewWebKnowledgeReadScope(ctx, ws, []*types.KnowledgeBase{kb}, lookup, policy)
