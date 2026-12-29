@@ -41,3 +41,39 @@ func TestGenerationReserveTerminalRetainsCause(t *testing.T) {
 	normalized := types.NormalizeMessageExecutionTerminal(&types.MessageExecutionTerminal{StopReason: "generation_reserve"})
 	require.Equal(t, "generation_reserve", normalized.StopReason)
 }
+
+func TestGenerationReserveDecisionTimeoutFailsClosed(t *testing.T) {
+	for _, ignoresDeadline := range []bool{false, true} {
+		t.Run(map[bool]string{false: "child_deadline", true: "ignores_cancellation"}[ignoresDeadline], func(t *testing.T) {
+			clock := newVirtualClock()
+			start := clock.Now()
+			legacy := &reserveRegressionChat{mockChat: &mockChat{}, clock: clock}
+			for i := 0; i < 4; i++ {
+				legacy.responses = append(legacy.responses, retrievalToolResponse("s", "search_knowledge", `{"query":"lead"}`))
+			}
+			legacy.responses = append(legacy.responses, plainAnswerResponse("must not fabricate completion"))
+			bounded := &boundedReserveChat{reserveRegressionChat: legacy, stall: true}
+			e := newRetrievalTestEngine(t, bounded, clock)
+			if ignoresDeadline { e.chatModel = legacy }
+			search := newResultSequenceTool("search_knowledge", generationWorkflowSearchData)
+			search.onCall = func(int) { clock.Advance(35*time.Second) }
+			registerGenerationDefaultTools(e, search)
+			parent, cancel := context.WithDeadline(context.Background(), start.Add(200*time.Second))
+			defer cancel()
+			s, err := e.executeLoop(parent, &types.AgentState{}, "read any necessary detail before answering", emptyMessages(), nil, "s", "m")
+			require.Error(t, err)
+			require.False(t, s.IsComplete)
+			require.Empty(t, s.FinalAnswer)
+			require.Equal(t, 4, search.count())
+			require.Zero(t, legacy.final)
+			if !ignoresDeadline {
+				require.Equal(t, 1, bounded.decisions)
+				require.Equal(t, bounded.decisionDeadline, clock.Now())
+				require.True(t, clock.Now().Before(start.Add(retrievalTurnBudget)))
+			} else {
+				require.Equal(t, 5, legacy.ordinary)
+				require.Equal(t, start.Add(200*time.Second), clock.Now())
+			}
+		})
+	}
+}

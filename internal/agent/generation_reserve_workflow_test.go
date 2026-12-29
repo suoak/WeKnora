@@ -3,10 +3,12 @@ package agent
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
+	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
 )
@@ -55,10 +57,35 @@ func registerGenerationDefaultTools(e *AgentEngine, search *resultSequenceTool) 
 	return registered
 }
 
+// boundedReserveChat recognizes the decision protocol, not call counts or
+// elapsed seconds. A stalled decision observes the actual child deadline.
+type boundedReserveChat struct {
+	*reserveRegressionChat
+	decisions int
+	decisionDeadline time.Time
+	stall bool
+}
+
+func (m *boundedReserveChat) ChatStream(ctx context.Context, messages []chat.Message, opts *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+	for _, message := range messages {
+		if strings.Contains(message.Content, "GENERATION_READY") {
+			m.decisions++
+			m.decisionDeadline, _ = ctx.Deadline()
+			if m.stall {
+				m.clock.Advance(m.decisionDeadline.Sub(m.clock.Now()))
+				return nil, context.DeadlineExceeded
+			}
+			ready := &mockChat{responses: []mockResponse{plainAnswerResponse("GENERATION_READY")}}
+			return ready.ChatStream(ctx, messages, opts)
+		}
+	}
+	return m.reserveRegressionChat.ChatStream(ctx, messages, opts)
+}
+
 func TestGenerationReserveDefaultToolSurfaceStillPreservesFinalBody(t *testing.T) {
 	clock := newVirtualClock()
 	start := clock.Now()
-	model := &reserveRegressionChat{mockChat: &mockChat{}, clock: clock}
+	model := &boundedReserveChat{reserveRegressionChat: &reserveRegressionChat{mockChat: &mockChat{}, clock: clock}}
 	for i := 0; i < 4; i++ {
 		model.responses = append(model.responses, retrievalToolResponse(fmt.Sprint("default-search-", i), "search_knowledge", `{"query":"new lead"}`))
 	}
@@ -76,6 +103,11 @@ func TestGenerationReserveDefaultToolSurfaceStillPreservesFinalBody(t *testing.T
 	require.NoError(t, err)
 	require.Equal(t, 4, search.count())
 	require.Equal(t, 4, model.ordinary)
+	require.Equal(t, 1, model.decisions)
+	require.True(t, model.decisionDeadline.After(start.Add(140*time.Second)))
+	require.True(t, model.decisionDeadline.Before(start.Add(retrievalTurnBudget)))
+	require.Equal(t, start.Add(200*time.Second), model.finalDeadline)
+	require.Equal(t, 60*time.Second, model.finalDeadline.Sub(clock.Now()))
 	require.Equal(t, 1, model.final)
 	require.Equal(t, "Verified evidence summary", s.FinalAnswer)
 	require.True(t, s.IsComplete)
