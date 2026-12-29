@@ -27,7 +27,9 @@ func TestWebGroupedRetrievalUsesSingleKBGuardForEveryBranch(t *testing.T) {
 			_, err := access.GuardDocumentRetrieval(types.WithExecutionTenant(f.ctx, 1), types.PostgresRetrieverEngineType,
 				types.RetrieveParams{KnowledgeBaseIDs: []string{"a", "b"}, TopK: 20})
 			require.ErrorIs(t, err, access.ErrDocumentFilterDenied, "reproduce old grouped driver input")
-			_, err = f.svc.HybridSearch(f.ctx, "a", types.SearchParams{QueryText: "q", KnowledgeBaseIDs: []string{"a", "b"}, DisableKeywordsMatch: true})
+			_, err = f.svc.HybridSearch(f.ctx, "a", types.SearchParams{
+				QueryText: "q", KnowledgeBaseIDs: []string{"a", "b"}, DisableKeywordsMatch: true,
+			})
 			require.NoError(t, err)
 			seen := map[string]int{}
 			for _, engine := range f.engines {
@@ -43,7 +45,9 @@ func TestWebGroupedRetrievalUsesSingleKBGuardForEveryBranch(t *testing.T) {
 			// splitting store params must never mint fresh authorization.
 			before := f.totalRetrieveCalls()
 			f.user.IsActive = false
-			_, err = f.svc.HybridSearch(f.ctx, "a", types.SearchParams{QueryText: "q", KnowledgeBaseIDs: []string{"a", "b"}, DisableKeywordsMatch: true})
+			_, err = f.svc.HybridSearch(f.ctx, "a", types.SearchParams{
+				QueryText: "q", KnowledgeBaseIDs: []string{"a", "b"}, DisableKeywordsMatch: true,
+			})
 			require.Error(t, err)
 			require.Equal(t, before, f.totalRetrieveCalls())
 			require.Equal(t, 1, models.embedCount())

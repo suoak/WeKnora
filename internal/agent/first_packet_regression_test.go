@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-
 	"testing"
 	"time"
 
@@ -15,7 +14,9 @@ import (
 
 type blockingStartChat struct{ *mockChat }
 
-func (m *blockingStartChat) ChatStream(ctx context.Context, _ []chat.Message, _ *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+func (m *blockingStartChat) ChatStream(
+	ctx context.Context, _ []chat.Message, _ *chat.ChatOptions,
+) (<-chan types.StreamResponse, error) {
 	<-ctx.Done()
 	return nil, ctx.Err()
 }
@@ -35,7 +36,9 @@ func TestEvidenceTimeoutGoesDirectlyToSingleToolFreeSynthesis(t *testing.T) {
 	}}
 	e := newRetrievalTestEngine(t, model, newVirtualClock())
 	tool := newResultSequenceTool("search_knowledge", func(i int) map[string]any {
-		return map[string]any{"results": []map[string]any{{"chunk_id": fmt.Sprintf("c%d", i), "knowledge_id": "d", "content": "verified evidence"}}}
+		return map[string]any{"results": []map[string]any{{
+			"chunk_id": fmt.Sprintf("c%d", i), "knowledge_id": "d", "content": "verified evidence",
+		}}}
 	})
 	e.toolRegistry.RegisterTool(tool)
 	state, err := e.executeLoop(context.Background(), &types.AgentState{}, "q", emptyMessages(), nil, "s", "m")
@@ -48,7 +51,9 @@ func TestEvidenceTimeoutGoesDirectlyToSingleToolFreeSynthesis(t *testing.T) {
 }
 
 func TestFirstModelBadRequestDoesNotRetry(t *testing.T) {
-	model := &mockChat{responses: []mockResponse{{chunks: []types.StreamResponse{{ResponseType: types.ResponseTypeError, Content: "HTTP 400 Bad Request"}}}}}
+	model := &mockChat{responses: []mockResponse{{chunks: []types.StreamResponse{{
+		ResponseType: types.ResponseTypeError, Content: "HTTP 400 Bad Request",
+	}}}}}
 	e := newTestEngine(t, model)
 	_, err := e.executeLoop(context.Background(), &types.AgentState{}, "q", emptyMessages(), nil, "s", "m")
 	require.ErrorContains(t, err, "400")
@@ -56,7 +61,8 @@ func TestFirstModelBadRequestDoesNotRetry(t *testing.T) {
 }
 
 func TestFirstPacketBlockedStartHonorsWatchdogAndParent(t *testing.T) {
-	t.Logf("child GOTMPDIR=%s TEMP=%s TMP=%s os.TempDir=%s", os.Getenv("GOTMPDIR"), os.Getenv("TEMP"), os.Getenv("TMP"), os.TempDir())
+	t.Logf("child GOTMPDIR=%s TEMP=%s TMP=%s os.TempDir=%s",
+		os.Getenv("GOTMPDIR"), os.Getenv("TEMP"), os.Getenv("TMP"), os.TempDir())
 	for _, parentCancel := range []bool{false, true} {
 		t.Run(map[bool]string{false: "stall", true: "parent"}[parentCancel], func(t *testing.T) {
 			e := newTestEngine(t, &blockingStartChat{&mockChat{}})

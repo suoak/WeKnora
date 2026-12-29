@@ -630,7 +630,8 @@ func (s *knowledgeBaseService) buildRetrievalParams(
 			for _, id := range p.KnowledgeBaseIDs {
 				branch := p
 				branch.KnowledgeBaseIDs = []string{id}
-				branch.ExcludeGeneratedQuestionKBIDs = generatedQuestionKBIDs(branch.KnowledgeBaseIDs, p.ExcludeGeneratedQuestionKBIDs)
+				branch.ExcludeGeneratedQuestionKBIDs = generatedQuestionKBIDs(
+					branch.KnowledgeBaseIDs, p.ExcludeGeneratedQuestionKBIDs)
 				scoped = append(scoped, branch)
 			}
 		}
