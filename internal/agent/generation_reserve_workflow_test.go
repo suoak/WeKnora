@@ -30,7 +30,8 @@ func TestGenerationReserveRequiresDistinctCallerWindow(t *testing.T) {
 		{"distinct_final_phase", budgets.retrieve + time.Nanosecond, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := &retrievalProgress{started: start, parentDeadline: start.Add(tc.parent), budgets: budgets, completeSearchEvidence: true}
+			p := &retrievalProgress{started: start, parentDeadline: start.Add(tc.parent),
+				budgets: budgets, completeSearchEvidence: true}
 			now := start.Add(tc.parent - min(tc.parent/2, budgets.synthesis/2))
 			require.Equal(t, tc.want, p.reserveGeneration(now))
 		})
@@ -68,7 +69,8 @@ type boundedReserveChat struct {
 	stall            bool
 }
 
-func (m *boundedReserveChat) ChatStream(ctx context.Context, messages []chat.Message, opts *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+func (m *boundedReserveChat) ChatStream(ctx context.Context, messages []chat.Message,
+	opts *chat.ChatOptions) (<-chan types.StreamResponse, error) {
 	for _, message := range messages {
 		if strings.Contains(message.Content, "GENERATION_READY") {
 			m.decisions++
@@ -89,7 +91,8 @@ func TestGenerationReserveDefaultToolSurfaceStillPreservesFinalBody(t *testing.T
 	start := clock.Now()
 	model := &boundedReserveChat{reserveRegressionChat: &reserveRegressionChat{mockChat: &mockChat{}, clock: clock}}
 	for i := 0; i < 4; i++ {
-		model.responses = append(model.responses, retrievalToolResponse(fmt.Sprint("default-search-", i), "search_knowledge", `{"query":"new lead"}`))
+		model.responses = append(model.responses, retrievalToolResponse(fmt.Sprint("default-search-", i),
+			"search_knowledge", `{"query":"new lead"}`))
 	}
 	model.responses = append(model.responses, plainAnswerResponse("Verified evidence summary"))
 	e := newTestEngine(t, model, withMaxIterations(10))
@@ -127,10 +130,12 @@ func TestGenerationReserveDefaultToolsKeepRequiredReadNearCallerBoundary(t *test
 			start := clock.Now()
 			model := &mockChat{}
 			for i := 0; i < 3; i++ {
-				model.responses = append(model.responses, retrievalToolResponse(fmt.Sprint("short-search-", i), "search_knowledge", `{"query":"new lead"}`))
+				model.responses = append(model.responses,
+					retrievalToolResponse(fmt.Sprint("short-search-", i), "search_knowledge", `{"query":"new lead"}`))
 			}
 			model.responses = append(model.responses,
-				retrievalToolResponse("required-read", "read_document", `{"knowledge_id":"workflow-doc"}`), plainAnswerResponse("read completed"))
+				retrievalToolResponse("required-read", "read_document",
+					`{"knowledge_id":"workflow-doc"}`), plainAnswerResponse("read completed"))
 			e := newRetrievalTestEngine(t, model, clock)
 			search := newResultSequenceTool("search_knowledge", generationWorkflowSearchData)
 			searchDuration := 45 * time.Second
@@ -143,7 +148,8 @@ func TestGenerationReserveDefaultToolsKeepRequiredReadNearCallerBoundary(t *test
 			parentDeadline := start.Add(retrievalTurnBudget + offset)
 			parent, cancel := context.WithDeadline(context.Background(), parentDeadline)
 			defer cancel()
-			s, err := e.executeLoop(parent, &types.AgentState{}, "read the necessary detail", emptyMessages(), nil, "s", "m")
+			s, err := e.executeLoop(parent, &types.AgentState{}, "read the necessary detail",
+				emptyMessages(), nil, "s", "m")
 			require.NoError(t, err)
 			require.Equal(t, 3, search.count())
 			require.Equal(t, 1, registered[agenttools.ToolReadDocument].count())
@@ -216,7 +222,8 @@ func requireGenerationReadEarliestDeadline(t *testing.T, observed *generationRea
 	require.Equal(t, defaultToolExecTimeout, observed.timeout)
 	lower := minDeadline(observed.callEvent.Add(observed.timeout), approval)
 	upper := minDeadline(observed.entered.Add(observed.timeout), approval)
-	require.False(t, observed.execution.Before(lower), "unexpected earlier deadline outside the actual timeout-construction interval")
+	require.False(t, observed.execution.Before(lower),
+		"unexpected earlier deadline outside the actual timeout-construction interval")
 	require.False(t, observed.execution.After(upper), "tool execution cannot outlive either existing ceiling")
 	if lower.Equal(upper) {
 		require.Equal(t, approval, observed.execution)
@@ -232,7 +239,8 @@ func TestGenerationReserveRetrievalDeadlinePrecedesToolTimeout(t *testing.T) {
 		plainAnswerResponse("read completed"),
 	}}
 	e := newRetrievalTestEngine(t, model, clock)
-	e.retrievalBudgets = retrievalBudgets{retrieve: 10 * time.Second, synthesis: 5 * time.Second, overall: 15 * time.Second}
+	e.retrievalBudgets = retrievalBudgets{retrieve: 10 * time.Second, synthesis: 5 * time.Second,
+		overall: 15 * time.Second}
 	search := newResultSequenceTool("search_knowledge", generationWorkflowSearchData)
 	search.onCall = func(int) { clock.Advance(time.Second) }
 	registered := registerGenerationDefaultTools(e, search)
@@ -257,9 +265,11 @@ func TestGenerationReserveDefaultToolsKeepIncompleteSearchFollowup(t *testing.T)
 	start := clock.Now()
 	model := &mockChat{}
 	for i := 0; i < 4; i++ {
-		model.responses = append(model.responses, retrievalToolResponse(fmt.Sprint("partial-search-", i), "search_knowledge", `{"query":"new lead"}`))
+		model.responses = append(model.responses, retrievalToolResponse(fmt.Sprint("partial-search-", i),
+			"search_knowledge", `{"query":"new lead"}`))
 	}
-	model.responses = append(model.responses, retrievalToolResponse("needed-read", "read_document", `{"knowledge_id":"workflow-doc"}`), plainAnswerResponse("followup completed"))
+	model.responses = append(model.responses, retrievalToolResponse("needed-read", "read_document",
+		`{"knowledge_id":"workflow-doc"}`), plainAnswerResponse("followup completed"))
 	e := newRetrievalTestEngine(t, model, clock)
 	search := newResultSequenceTool("search_knowledge", func(i int) map[string]any {
 		data := generationWorkflowSearchData(i)
@@ -283,9 +293,11 @@ func TestGenerationReserveKeepsExternalStepAfterSeveralSearches(t *testing.T) {
 	start := clock.Now()
 	model := &mockChat{}
 	for i := 0; i < 4; i++ {
-		model.responses = append(model.responses, retrievalToolResponse(fmt.Sprint("mixed-search-", i), "search_knowledge", `{"query":"new lead"}`))
+		model.responses = append(model.responses, retrievalToolResponse(fmt.Sprint("mixed-search-", i),
+			"search_knowledge", `{"query":"new lead"}`))
 	}
-	model.responses = append(model.responses, retrievalToolResponse("needed-mcp", "call_mcp_tool", `{"server_id":"s","tool_name":"t","arguments":{}}`), plainAnswerResponse("external completed"))
+	model.responses = append(model.responses, retrievalToolResponse("needed-mcp", "call_mcp_tool",
+		`{"server_id":"s","tool_name":"t","arguments":{}}`), plainAnswerResponse("external completed"))
 	e := newRetrievalTestEngine(t, model, clock)
 	search := newResultSequenceTool("search_knowledge", generationWorkflowSearchData)
 	search.onCall = func(int) { clock.Advance(35 * time.Second) }

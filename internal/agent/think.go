@@ -357,7 +357,8 @@ func watchStreamStall(
 
 // streamGenerationDecision buffers the control response: neither its marker
 // nor an unvalidated partial answer belongs in the user's answer stream.
-func (e *AgentEngine) streamGenerationDecision(ctx context.Context, messages []chat.Message, tools []chat.Tool, sessionID string) (*types.ChatResponse, error) {
+func (e *AgentEngine) streamGenerationDecision(ctx context.Context, messages []chat.Message,
+	tools []chat.Tool, sessionID string) (*types.ChatResponse, error) {
 	parallel := true
 	opts := &chat.ChatOptions{
 		Temperature:         e.config.Temperature,

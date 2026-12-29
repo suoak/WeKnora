@@ -1199,8 +1199,10 @@ func (e *AgentEngine) runReActIteration(
 		guards.retrieval.decisionDeadline = deadline
 		decisionCtx, cancel := context.WithDeadline(ctx, deadline)
 		defer cancel()
-		decisionMessages := append(append([]chat.Message(nil), (*messagesPtr)...), chat.Message{Role: "user", Content: generationDecisionPrompt})
-		resp, err = e.streamGenerationDecision(decisionCtx, agenttools.SanitizeMessages(decisionMessages), tools, sessionID)
+		decisionMessages := append(append([]chat.Message(nil), (*messagesPtr)...),
+			chat.Message{Role: "user", Content: generationDecisionPrompt})
+		resp, err = e.streamGenerationDecision(decisionCtx,
+			agenttools.SanitizeMessages(decisionMessages), tools, sessionID)
 		if isNonTimeoutAccessDenied(guards.retrieval.accessDenied) {
 			return iterOutcomeBreak, guards.retrieval.accessDenied
 		}
@@ -1538,7 +1540,8 @@ func (e *AgentEngine) runReActIteration(
 					return iterOutcomeBreak, errIncompleteAgentTurn
 				}
 			}
-			for _, key := range []string{"incomplete", "truncated", "has_more", "partial_failures", "omitted_for_budget", "next_offset"} {
+			for _, key := range []string{"incomplete", "truncated", "has_more", "partial_failures",
+				"omitted_for_budget", "next_offset"} {
 				if value, exists := call.Result.Data[key]; exists && value != nil && value != false {
 					return iterOutcomeBreak, errIncompleteAgentTurn
 				}
@@ -1666,7 +1669,8 @@ func (e *AgentEngine) lifecycleFailure(
 		if !coverageTimeout && failure.Code != "synthesis_failed" &&
 			failure.Code != "access_denied" && failure.Code != "cancelled" {
 			if reason := string(guards.retrieval.stopReason); reason != "" {
-				if failure.Code != "deadline_exceeded" || guards.retrieval.stopReason != retrievalStopGenerationReserve {
+				if failure.Code != "deadline_exceeded" ||
+					guards.retrieval.stopReason != retrievalStopGenerationReserve {
 					failure.StopReason = reason
 				}
 			}

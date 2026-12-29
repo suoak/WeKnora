@@ -191,7 +191,8 @@ func TestGenerationReserveCancellationAndRevocation(t *testing.T) {
 	}
 }
 
-func (m *reserveRegressionChat) ChatStream(ctx context.Context, messages []chat.Message, opts *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+func (m *reserveRegressionChat) ChatStream(ctx context.Context, messages []chat.Message,
+	opts *chat.ChatOptions) (<-chan types.StreamResponse, error) {
 	if opts.ToolChoice == "none" {
 		m.final++
 		m.finalDeadline, _ = ctx.Deadline()
@@ -214,7 +215,8 @@ func TestGenerationReserveFourReranksPreserveFinalBody(t *testing.T) {
 	start := clock.Now()
 	model := &reserveRegressionChat{mockChat: &mockChat{}, clock: clock}
 	for i := 0; i < 4; i++ {
-		model.responses = append(model.responses, retrievalToolResponse(fmt.Sprint("search-", i), "search_knowledge", `{"query":"new lead"}`))
+		model.responses = append(model.responses, retrievalToolResponse(fmt.Sprint("search-", i),
+			"search_knowledge", `{"query":"new lead"}`))
 	}
 	model.responses = append(model.responses, plainAnswerResponse("Verified evidence summary"))
 	e := newTestEngine(t, model, withMaxIterations(10))

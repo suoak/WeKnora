@@ -194,7 +194,8 @@ func TestExecuteReportsRerankDegradation(t *testing.T) {
 			require.True(t, result.Success)
 			require.Equal(t, string(tc.outcome), result.Data["rerank_outcome"])
 			require.Equal(t, true, result.Data["rerank_degraded"])
-			require.NotEmpty(t, result.Data["results"], "degradation retains useful evidence without declaring it complete")
+			require.NotEmpty(t, result.Data["results"],
+				"degradation retains useful evidence without declaring it complete")
 		})
 	}
 }
