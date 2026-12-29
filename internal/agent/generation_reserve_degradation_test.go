@@ -53,10 +53,13 @@ func TestGenerationReserveDecisionTimeoutFailsClosed(t *testing.T) {
 			}
 			legacy.responses = append(legacy.responses, plainAnswerResponse("must not fabricate completion"))
 			bounded := &boundedReserveChat{reserveRegressionChat: legacy, stall: true}
-			e := newRetrievalTestEngine(t, bounded, clock)
-			if ignoresDeadline { e.chatModel = legacy }
+			e := newTestEngine(t, bounded, withMaxIterations(60))
+			e.now = clock.Now
+			if ignoresDeadline {
+				e.chatModel = legacy
+			}
 			search := newResultSequenceTool("search_knowledge", generationWorkflowSearchData)
-			search.onCall = func(int) { clock.Advance(35*time.Second) }
+			search.onCall = func(int) { clock.Advance(35 * time.Second) }
 			registerGenerationDefaultTools(e, search)
 			parent, cancel := context.WithDeadline(context.Background(), start.Add(200*time.Second))
 			defer cancel()
