@@ -77,6 +77,7 @@ const (
 	retrievalStopMaxIterations     retrievalStopReason = "max_iterations"
 	retrievalStopAccessDenied      retrievalStopReason = "access_denied"
 	retrievalStopCoverageTimeout   retrievalStopReason = "coverage_timeout"
+	retrievalStopGenerationReserve retrievalStopReason = "generation_reserve"
 )
 
 type retrievalBudgets struct {
@@ -127,8 +128,74 @@ type retrievalProgress struct {
 	convergenceNotified bool
 	pendingNotice       string
 
-	stopReason   retrievalStopReason
-	accessDenied error
+	stopReason             retrievalStopReason
+	accessDenied           error
+	completeSearchEvidence bool
+	reserveDecisionDone    bool
+	reserveFollowupDone    bool
+	decisionDeadline       time.Time
+}
+
+// reserveGeneration applies only to completed built-in searches with body
+// evidence and a distinct final-generation phase. If a shorter caller clips
+// both phases to the same deadline, a successful search cannot turn the whole
+// remaining tool budget into a synthesis window. Failed, paginated, truncated
+// and metadata-only batches retain their existing scheduling.
+func (p *retrievalProgress) reserveGeneration(now time.Time) bool {
+	return p.active() && p.completeSearchEvidence && p.accessDenied == nil &&
+		!p.exhausted(now) &&
+		p.overallDeadline().After(p.retrievalDeadline()) &&
+		p.overallDeadline().After(now) &&
+		!p.overallDeadline().After(now.Add(p.budgets.resolved().synthesis))
+}
+
+func completeSearchBatch(calls []types.ToolCall) bool {
+	if len(calls) == 0 {
+		return false
+	}
+	for _, call := range calls {
+		if call.Name != "search_knowledge" || call.Result == nil || !call.Result.Success {
+			return false
+		}
+		data := call.Result.Data
+		for _, key := range []string{"partial_failures", "omitted_for_budget", "mode_fallbacks"} {
+			if _, ok := data[key]; ok {
+				return false
+			}
+		}
+		for _, key := range []string{"truncated", "has_more", "incomplete", "rerank_degraded"} {
+			if value, ok := data[key]; ok && value != false {
+				return false
+			}
+		}
+		if value, ok := data["next_offset"]; ok && value != nil {
+			return false
+		}
+		if requested, ok := data["requested_mode"]; ok {
+			requestedMode, valid := requested.(string)
+			mode, modeValid := data["mode"].(string)
+			if !valid || !modeValid || requestedMode != mode {
+				return false
+			}
+		}
+		if outcome, ok := data["rerank_outcome"]; ok && outcome != string(types.RerankOutcomeOK) {
+			return false
+		}
+		entries, _ := retrievalEvidenceEntries(call)
+		if len(entries) == 0 {
+			return false
+		}
+		rows := retrievalRows(data["results"])
+		if len(rows) == 0 {
+			return false
+		}
+		for _, row := range rows {
+			if strings.TrimSpace(retrievalString(row, "content")) == "" {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func isRetrievalToolName(name string) bool {
@@ -278,6 +345,11 @@ func (p *retrievalProgress) markStop(now time.Time, reason retrievalStopReason) 
 		return p.stopReason
 	}
 	if reason != retrievalStopNone {
+		if reason == retrievalStopGenerationReserve {
+			if hard := p.stopReasonAt(now); hard != retrievalStopNone {
+				reason = hard
+			}
+		}
 		p.stopReason = reason
 		return p.stopReason
 	}
@@ -317,6 +389,7 @@ func (p *retrievalProgress) observe(calls []types.ToolCall, now time.Time) {
 	}
 
 	p.calls += len(calls)
+	p.completeSearchEvidence = (p.calls == len(calls) || p.completeSearchEvidence) && completeSearchBatch(calls)
 	progress := false
 	evidenceTracked := false
 	for _, call := range calls {

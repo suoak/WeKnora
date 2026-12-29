@@ -546,6 +546,7 @@ var (
 		"overall_deadline": true, "max_iterations": true, "access_denied": true,
 		"coverage_timeout": true,
 		"parent_cancelled": true, "synthesis_failed": true, "unknown": true,
+		"generation_reserve": true,
 	}
 	allowedDeadlineOrigins = map[string]bool{
 		"retrieval_child": true, "retrieval_overall": true, "synthesis": true,

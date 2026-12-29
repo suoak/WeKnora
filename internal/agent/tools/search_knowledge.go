@@ -293,8 +293,10 @@ func (t *SearchKnowledgeTool) Execute(ctx context.Context, args json.RawMessage)
 
 	ranked := deduplicated
 	rerankRejected := 0
+	var rerankOutcome types.RerankOutcome
 	if t.rerankModel != nil && len(deduplicated) > 0 {
-		reranked, err := t.rerankResults(ctx, query, deduplicated, mode == SearchModeKeyword)
+		reranked, outcome, err := t.rerankResultsWithOutcome(ctx, query, deduplicated, mode == SearchModeKeyword)
+		rerankOutcome = outcome
 		if err != nil {
 			logger.Warnf(ctx, "[Tool][SearchKnowledge] Rerank failed, using retrieval order: %v", err)
 		} else {
@@ -360,6 +362,12 @@ func (t *SearchKnowledgeTool) Execute(ctx context.Context, args json.RawMessage)
 		result.Data["partial_failures"] = searchFailures
 	}
 	annotateModeFallback(result.Data, mode, kbModes)
+	if rerankOutcome != "" {
+		result.Data["rerank_outcome"] = string(rerankOutcome)
+		if rerankOutcome != types.RerankOutcomeOK {
+			result.Data["rerank_degraded"] = true
+		}
+	}
 	if rerankRejected > 0 {
 		result.Data["rerank_rejected"] = rerankRejected
 	}
@@ -862,8 +870,15 @@ func (t *SearchKnowledgeTool) rerankResults(
 	results []*searchResultWithMeta,
 	orderOnly bool,
 ) ([]*searchResultWithMeta, error) {
+	results, _, err := t.rerankResultsWithOutcome(ctx, query, results, orderOnly)
+	return results, err
+}
+
+func (t *SearchKnowledgeTool) rerankResultsWithOutcome(
+	ctx context.Context, query string, results []*searchResultWithMeta, orderOnly bool,
+) ([]*searchResultWithMeta, types.RerankOutcome, error) {
 	if len(results) == 0 || t.rerankModel == nil {
-		return results, nil
+		return results, "", nil
 	}
 
 	rows := make([]*types.SearchResult, len(results))
@@ -893,7 +908,7 @@ func (t *SearchKnowledgeTool) rerankResults(
 	if res.Diagnostics.Outcome == types.RerankOutcomeModelError {
 		logger.Warnf(ctx, "[Tool][SearchKnowledge] Rerank model failed, using raw retrieval results: %s",
 			res.Diagnostics.Error)
-		return results, nil
+		return results, res.Diagnostics.Outcome, nil
 	}
 
 	reranked := make([]*searchResultWithMeta, 0, len(res.Results))
@@ -904,7 +919,7 @@ func (t *SearchKnowledgeTool) rerankResults(
 	}
 	logger.Infof(ctx, "[Tool][SearchKnowledge] Reranked %d/%d results above threshold %.2f (%s)",
 		len(reranked), len(results), threshold, res.Diagnostics.Outcome)
-	return reranked, nil
+	return reranked, res.Diagnostics.Outcome, nil
 }
 
 // faqMetadataFromResult parses FAQ metadata carried on the search result.
