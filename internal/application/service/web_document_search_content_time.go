@@ -35,6 +35,7 @@ func projectWebDocumentContentTimes(
 		return nil, []string{"result_cap"}
 	}
 	ctx = access.WithoutPortalSnapshotReads(ctx)
+	ctx = repository.WithFreshWebPendingWikiBodyProof(ctx)
 	keys := make([]types.DocumentContentClockKey, 0, len(selected))
 	seen := make(map[types.DocumentContentClockKey]bool)
 	valid := make([]WebDocumentHit, 0, len(selected))
@@ -88,6 +89,9 @@ func projectWebDocumentContentTimes(
 			}
 		}
 	}
+	// Optional metadata I/O ends the previous live source proof phase, even if
+	// that I/O failed. Re-attest permission and version for actual output.
+	ctx = repository.WithFreshWebPendingWikiBodyProof(ctx)
 	out := make([]WebDocumentHit, 0, len(valid))
 	for _, hit := range valid {
 		// Optional metadata I/O is itself a revocation window. No stale body,

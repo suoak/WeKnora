@@ -21,12 +21,13 @@ type wikiEpochVersion struct {
 // rights or source state. Both input-stamp fences and every connector check
 // remain live in wikiDependenciesSelected, including the final output boundary.
 type wikiEpochVersions struct {
-	db        *gorm.DB
-	kb        string
-	tenant    uint64
-	ids       []string
-	positions map[string]int
-	versions  map[string]wikiEpochVersion
+	db           *gorm.DB
+	kb           string
+	tenant       uint64
+	ids          []string
+	positions    map[string]int
+	versions     map[string]wikiEpochVersion
+	singleGroups map[int]bool
 }
 
 func newWikiEpochVersions(db *gorm.DB, kb string, tenant uint64, ids []string) *wikiEpochVersions {
@@ -35,12 +36,13 @@ func newWikiEpochVersions(db *gorm.DB, kb string, tenant uint64, ids []string) *
 		positions[id] = i
 	}
 	return &wikiEpochVersions{
-		db:        db,
-		kb:        kb,
-		tenant:    tenant,
-		ids:       ids,
-		positions: positions,
-		versions:  map[string]wikiEpochVersion{},
+		db:           db,
+		kb:           kb,
+		tenant:       tenant,
+		ids:          ids,
+		positions:    positions,
+		versions:     map[string]wikiEpochVersion{},
+		singleGroups: map[int]bool{},
 	}
 }
 
@@ -56,6 +58,9 @@ func (v *wikiEpochVersions) get(id string) (string, uint64, error) {
 		return "", 0, ErrWikiMCPUnverified
 	}
 	start := position / wikiEpochVersionBatchDocuments * wikiEpochVersionBatchDocuments
+	if v.singleGroups[start] {
+		return v.single(id)
+	}
 	ids := v.ids[start:min(start+wikiEpochVersionBatchDocuments, len(v.ids))]
 	var chunks int64
 	if err := v.db.Table("chunks").Where("knowledge_id IN ?", ids).Count(&chunks).Error; err != nil {
@@ -64,6 +69,7 @@ func (v *wikiEpochVersions) get(id string) (string, uint64, error) {
 	if chunks > wikiEpochVersionBatchChunks {
 		// Large documents retain their original per-document path.
 		// Never allocate all chunk metadata for an unbounded KB batch.
+		v.singleGroups[start] = true
 		return v.single(id)
 	}
 	docs := make([]types.EnterpriseDocumentState, len(ids))
@@ -74,6 +80,7 @@ func (v *wikiEpochVersions) get(id string) (string, uint64, error) {
 		if errors.Is(err, errDocumentVersionBatchTooLarge) {
 			// A concurrent writer may enlarge the batch after its count. The
 			// actual fetch has its own LIMIT and never retains an oversized set.
+			v.singleGroups[start] = true
 			return v.single(id)
 		}
 		return "", 0, err

@@ -264,6 +264,7 @@ WHERE scope=? AND scope_id=?)`, types.KnowledgeDispatchScope, row.ID).Scan(&pers
 	// The heartbeat filter compacts its argument in place. Probe a copy so
 	// every Wiki-held row survives for rearming and heartbeat-based expiry.
 	_, wikiHeartbeat := h.filterByLastSpanActivity(ctx, append([]types.Knowledge(nil), wikiHeld...), cutoff)
+	reportWikiHoldAlerts(ctx, wikiHeld, wikiHeartbeat, time.Now(), threshold)
 	// Age is evidence of stalled Wiki work, not a failed parser. Retain the
 	// original lane and indexed document; do not grant an unbounded new model
 	// retry budget. Younger holds retain their existing trigger recovery.

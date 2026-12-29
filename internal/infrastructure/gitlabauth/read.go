@@ -21,7 +21,12 @@ import (
 )
 
 // ReadTarget identifies the exact project, ref, path and stored source hash.
-type ReadTarget struct{ ProjectID, Ref, Path, FileHash string }
+type ReadTarget struct {
+	ProjectID, Ref, Path, FileHash string
+	// ContentSHA256 is optional for existing callers. Web connector body reads
+	// require this exact stored version to be readable at the selected ref.
+	ContentSHA256 string
+}
 
 type selection struct {
 	ProjectID string   `json:"project_id"`
@@ -165,6 +170,9 @@ func VerifyReadAccess(ctx context.Context, config *types.DataSourceConfig, targe
 				return err
 			}
 			defer func() { _ = response.Body.Close() }()
+			if err := verifyContentVersion(response.Header, target.ContentSHA256); err != nil {
+				return err
+			}
 			if response.Header.Get("X-Gitlab-Size") == "0" && target.FileHash != "d41d8cd98f00b204e9800998ecf8427e" {
 				return errors.New("GitLab source was cleared; prior nonempty version unavailable")
 			}

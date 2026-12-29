@@ -13,11 +13,12 @@ const (
 )
 
 type wikiSourceInputs struct {
-	db         *gorm.DB
-	ids        []string
-	positions  map[string]int
-	identities map[string]map[string]interface{}
-	chunks     map[string][]map[string]interface{}
+	db           *gorm.DB
+	ids          []string
+	positions    map[string]int
+	identities   map[string]map[string]interface{}
+	chunks       map[string][]map[string]interface{}
+	singleGroups map[int]bool
 }
 
 const wikiIdentityColumns = "id,tenant_id,knowledge_base_id,type,title,description,source,channel,enable_status," +
@@ -31,7 +32,7 @@ func newWikiSourceInputs(db *gorm.DB, ids []string) *wikiSourceInputs {
 	for i, id := range ids {
 		positions[id] = i
 	}
-	return &wikiSourceInputs{db: db, ids: ids, positions: positions}
+	return &wikiSourceInputs{db: db, ids: ids, positions: positions, singleGroups: map[int]bool{}}
 }
 
 // The scalar aggregate and rows are read in the same SQL statement snapshot.
@@ -76,6 +77,9 @@ func (v *wikiSourceInputs) get(
 		return nil, nil, ErrWikiMCPUnverified
 	}
 	start := position / 8 * 8
+	if v.singleGroups[start] {
+		return v.single(id, tenant, kb)
+	}
 	ids := v.ids[start:min(start+8, len(v.ids))]
 	identities, err := v.boundedRows("knowledges", wikiIdentityColumns, "id IN ? AND deleted_at IS NULL", ids)
 	if err != nil {
@@ -92,6 +96,9 @@ func (v *wikiSourceInputs) get(
 	}
 	// Empty or oversized batches cannot prove completeness. Use original reads.
 	if len(identities) != len(ids) || len(chunks) == 0 || len(chunks) > wikiSourceInputRows {
+		// Remember only the batch strategy, never a failed proof or rights.
+		// Every document still takes its complete original read path.
+		v.singleGroups[start] = true
 		return v.single(id, tenant, kb)
 	}
 	v.identities = make(map[string]map[string]interface{}, len(ids))

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -210,6 +211,7 @@ func (s *WebDocumentSearchService) Search(
 	// Authorization is checked again AFTER every branch completed, using the
 	// original request deadline rather than an expired retrieval budget.
 	finalCtx, finishValidation := beginWebSearchStage(finalCtx, "final_validation")
+	finalCtx = repository.WithFreshWebPendingWikiBodyProof(finalCtx)
 	valid := result.Documents[:0]
 	for _, hit := range result.Documents {
 		validationErr := access.ErrForbidden

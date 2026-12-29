@@ -342,6 +342,10 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 			notes = append(notes, "embedding_unavailable")
 		}
 	}
+	var bodyBatch *repository.WebPendingWikiBodyBatch
+	if !filenameOnly {
+		bodyBatch = a.store.PrepareWebPendingWikiBodyBatch(ctx, target, ids)
+	}
 	var hits []WebDocumentHit
 	for _, id := range ids {
 		if ctx.Err() != nil {
@@ -366,9 +370,16 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 		if filenameOnly {
 			continue
 		}
+		var bodyFence string
 		if row.ParseStatus != types.ParseStatusCompleted {
-			notes = append(notes, "index_not_ready")
-			continue
+			var readyErr error
+			if row.ParseStatus == types.ParseStatusFinalizing {
+				bodyFence, readyErr = bodyBatch.Fence(read, id)
+			}
+			if bodyFence == "" || readyErr != nil {
+				notes = append(notes, "index_not_ready")
+				continue
+			}
 		}
 		if row.Type != "file" && row.Type != types.KnowledgeTypeManual && row.Type != "url" && row.Type != "file_url" {
 			notes = append(notes, "body_type_unavailable")
@@ -427,7 +438,7 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 			if mode == types.VectorRetrieverType {
 				params.Threshold = webVectorThreshold(ctx)
 			}
-			if access.WebTextCanonicalBindingRequired(read) {
+			if access.WebTextCanonicalBindingRequired(read) || row.ParseStatus == types.ParseStatusFinalizing {
 				if retriever.NativeWebCanonicalEngine(engine) == nil {
 					observeWebSearchFailure(ctx, "native_engine", nil)
 					notes = append(notes, "body_unavailable")
@@ -473,8 +484,20 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 						_, err := adapters.Engine(current, d)
 						return err
 					}
-					hit, e := a.hit(ctx, target, config, row, chunk, query, modelProof, engineProof)
+					bodyProof := func(current context.Context) error {
+						if row.ParseStatus == types.ParseStatusFinalizing {
+							freshFence, err := bodyBatch.Revalidate(current, id)
+							if err != nil || freshFence != bodyFence {
+								return access.ErrForbidden
+							}
+						}
+						return nil
+					}
+					hit, e := a.hit(ctx, target, config, row, chunk, query, modelProof, engineProof, bodyProof)
 					if e == nil {
+						if row.ParseStatus == types.ParseStatusFinalizing {
+							bodyBatch.RetainForOutput(id)
+						}
 						hit.score += 1 / float64(61+rank)
 						hits = append(hits, hit)
 					} else {
@@ -561,7 +584,23 @@ func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID str
 	if admitted == nil {
 		return nil, access.ErrForbidden
 	}
-	meta, err := a.hit(bounded, admitted, config, row, nil, "")
+	var previewProof func(context.Context) error
+	if row.ParseStatus == types.ParseStatusFinalizing {
+		batch := a.store.PrepareWebPendingWikiBodyBatch(bounded, admitted, []string{id})
+		fence, err := batch.Fence(read, id)
+		if err != nil {
+			return nil, err
+		}
+		batch.RetainForOutput(id)
+		previewProof = func(current context.Context) error {
+			fresh, err := batch.Revalidate(current, id)
+			if err != nil || fence != fresh {
+				return access.ErrForbidden
+			}
+			return nil
+		}
+	}
+	meta, err := a.hit(bounded, admitted, config, row, nil, "", previewProof)
 	if err != nil {
 		return nil, err
 	}
@@ -660,7 +699,7 @@ func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID str
 	if freshTotal != total || !reflect.DeepEqual(fresh, chunks) {
 		return nil, access.ErrForbidden
 	}
-	if err = meta.validate(access.WithoutPortalSnapshotReads(bounded)); err != nil {
+	if err = meta.validate(repository.WithFreshWebPendingWikiBodyProof(access.WithoutPortalSnapshotReads(bounded))); err != nil {
 		return nil, err
 	}
 	preview.Document = projected[0]

@@ -79,12 +79,42 @@ VALUES(?,99,'public-kb',?,'unicode source text','text',1)`, id+"-c", id).Error,
 	rows, err := batch.boundedRows("chunks", wikiInputColumns, "knowledge_id IN ?", ids)
 	require.NoError(t, err)
 	require.Empty(t, rows)
-	identity, chunks, err := newWikiSourceInputs(f.db, ids).get("doc", 99, "public-kb")
+	reads = 0
+	oversized := newWikiSourceInputs(f.db, ids)
+	var identity map[string]interface{}
+	var chunks []map[string]interface{}
+	for _, id := range ids {
+		gotIdentity, gotChunks, readErr := oversized.get(id, 99, "public-kb")
+		require.NoError(t, readErr)
+		if id == "doc" {
+			identity, chunks = gotIdentity, gotChunks
+		}
+	}
+	require.Equal(t, 2+2*len(ids), reads, "one rejected group guard plus complete single reads; formerly four reads per document")
+	// Strategy memory is confined to this proof; a fresh proof retries its guard.
+	reads = 0
+	_, _, err = newWikiSourceInputs(f.db, ids).get("doc", 99, "public-kb")
 	require.NoError(t, err)
+	require.Equal(t, 4, reads)
+	_, _, err = oversized.get(ids[1], 1, "public-kb")
+	require.Error(t, err, "a rejected group never caches authority or skips the scoped single read")
 	original, originalChunks, err := batch.single("doc", 99, "public-kb")
 	require.NoError(t, err)
 	require.Equal(t, wikiDigest([]any{original, originalChunks}), wikiDigest([]any{identity, chunks}))
 	require.NoError(t, f.db.Exec("UPDATE chunks SET content='small' WHERE knowledge_id='doc'").Error)
+	require.NoError(t, f.db.Exec(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<2049)
+INSERT INTO chunks(id,tenant_id,knowledge_base_id,knowledge_id,content,chunk_type,chunk_index)
+SELECT 'row-limit-'||x,99,'public-kb','doc','body','text',x FROM n`).Error)
+	reads = 0
+	rowLimited := newWikiSourceInputs(f.db, ids)
+	for _, id := range ids {
+		_, complete, readErr := rowLimited.get(id, 99, "public-kb")
+		require.NoError(t, readErr)
+		if id == "doc" {
+			require.Greater(t, len(complete), wikiSourceInputRows, "row limit must not truncate the single-document fallback")
+		}
+	}
+	require.Equal(t, 2+2*len(ids), reads, "the row guard rejection is also remembered only for this proof")
 	_, _, err = newWikiSourceInputs(f.db, ids).get("doc", 1, "public-kb")
 	require.Error(t, err)
 	_, _, err = newWikiSourceInputs(f.db, ids).get("doc", 99, "other")

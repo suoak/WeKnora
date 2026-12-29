@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/application/repository/webbody"
 	"github.com/Tencent/WeKnora/internal/types"
 	"gorm.io/gorm"
 )
@@ -127,7 +128,13 @@ func portalReadCanonicalChunkRelation(
 	if public {
 		return portalCanonicalChunkRelation(db, tenant, public, defaults...) + " AND FALSE"
 	}
-	return portalCanonicalRelationWithSourceTypes(db, tenant, false, "('file','manual','url','file_url')", defaults...)
+	relation := portalCanonicalRelationWithSourceTypes(db, tenant, false, "('file','manual','url','file_url')", defaults...)
+	if db.Name() == "postgres" && access.WebMemberTextRead(ctx) {
+		relation = strings.Replace(relation, "acl_k.parse_status='completed'",
+			"(acl_k.parse_status='completed' OR "+webbody.PendingWikiPredicate("acl_k")+
+			" OR "+webbody.PendingGitLabWikiPredicate("acl_k")+")", 1)
+	}
+	return relation
 }
 
 func portalReadCanonicalPredicate(
@@ -156,18 +163,7 @@ func portalTrimmedSQL(column string) string {
 }
 
 func portalCanonicalIndexText() string {
-	body := portalTrimmedSQL("acl_c.content")
-	embeddingBody := "(CASE WHEN coalesce(acl_c.context_header,'')='' THEN " + body +
-		" ELSE acl_c.context_header || E'\\n\\n' || " + body + " END)"
-	title := portalTrimmedSQL("coalesce(acl_k.title,'')")
-	// Normal indexing uses a trimmed title and one newline. The isolated
-	// Feishu writer uses its bound title and two newlines. Historical bare
-	// Chunk rows remain valid. Every variant is reconstructed from the SAME
-	// authorized current Knowledge/Chunk, not prefix/suffix pattern matching.
-	return "(embeddings.content=acl_c.content OR embeddings.content=" + embeddingBody +
-		" OR embeddings.content=(CASE WHEN " + title + "='' THEN " + embeddingBody +
-		" ELSE " + title + " || E'\\n' || " + embeddingBody + " END)" +
-		" OR embeddings.content=(coalesce(acl_k.title,'') || E'\\n\\n' || " + embeddingBody + "))"
+	return webbody.CanonicalIndexText("acl_k", "acl_c", "embeddings")
 }
 
 // Project only current Chunk text after the candidate WHERE has verified its
