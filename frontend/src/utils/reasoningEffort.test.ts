@@ -8,12 +8,23 @@ import {
   levelDescriptionKey,
   levelEnablesThinking,
   levelFromLegacy,
+  reasoningPreference,
   levelLabelKey,
   modelCanThink,
   modelCannotDisableThinking,
   optionsFor,
   supportedLevels,
 } from './reasoningEffort.ts'
+
+test('agent serialization preserves unset and explicit thinking preferences', () => {
+  for (const unset of [undefined, null]) {
+    assert.equal(JSON.stringify(reasoningPreference(unset, '')), '{"reasoning_effort":""}')
+  }
+  assert.deepEqual(reasoningPreference(false), { thinking: false, reasoning_effort: 'off' })
+  assert.deepEqual(reasoningPreference(true), { thinking: true, reasoning_effort: 'auto' })
+  assert.deepEqual(reasoningPreference(false, 'high'), { thinking: true, reasoning_effort: 'high' })
+  assert.deepEqual(reasoningPreference(undefined, 'unknown'), { thinking: undefined, reasoning_effort: '' })
+})
 
 test('levelFromLegacy maps the boolean when no effort is stored', () => {
   assert.equal(levelFromLegacy(true), 'auto')

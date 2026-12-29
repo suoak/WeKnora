@@ -63,8 +63,8 @@ func TestEnsureDefaultsKeepsLegacyThinkingWhenNoLevel(t *testing.T) {
 
 	unset := &CustomAgent{}
 	unset.EnsureDefaults()
-	if unset.Config.Thinking == nil || *unset.Config.Thinking {
-		t.Fatal("an unset thinking must still be pinned to false")
+	if unset.Config.Thinking != nil {
+		t.Fatal("an unset thinking must retain the provider default")
 	}
 }
 
@@ -85,12 +85,8 @@ func TestEnsureDefaults_UnknownReasoningEffortDoesNotEnableThinking(t *testing.T
 	for _, level := range []string{"hgih", "ultra", "HIGH", " high ", "Off"} {
 		agent := &CustomAgent{Config: CustomAgentConfig{ReasoningEffort: level}}
 		agent.EnsureDefaults()
-		if agent.Config.Thinking == nil {
-			t.Errorf("reasoning_effort=%q left Thinking nil; it must still be pinned", level)
-			continue
-		}
-		if *agent.Config.Thinking {
-			t.Errorf("reasoning_effort=%q enabled thinking; an unparseable level is not a preference", level)
+		if agent.Config.Thinking != nil {
+			t.Errorf("reasoning_effort=%q invented a boolean preference", level)
 		}
 	}
 
