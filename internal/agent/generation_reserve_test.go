@@ -192,7 +192,8 @@ func TestGenerationReserveCancellationAndRevocation(t *testing.T) {
 }
 
 func (m *reserveRegressionChat) ChatStream(ctx context.Context, messages []chat.Message,
-	opts *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+	opts *chat.ChatOptions,
+) (<-chan types.StreamResponse, error) {
 	if opts.ToolChoice == "none" {
 		m.final++
 		m.finalDeadline, _ = ctx.Deadline()

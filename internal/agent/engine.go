@@ -1540,8 +1540,10 @@ func (e *AgentEngine) runReActIteration(
 					return iterOutcomeBreak, errIncompleteAgentTurn
 				}
 			}
-			for _, key := range []string{"incomplete", "truncated", "has_more", "partial_failures",
-				"omitted_for_budget", "next_offset"} {
+			for _, key := range []string{
+				"incomplete", "truncated", "has_more", "partial_failures",
+				"omitted_for_budget", "next_offset",
+			} {
 				if value, exists := call.Result.Data[key]; exists && value != nil && value != false {
 					return iterOutcomeBreak, errIncompleteAgentTurn
 				}

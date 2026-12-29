@@ -24,8 +24,10 @@ func TestGenerationReserveRejectsDegradedSearch(t *testing.T) {
 		for key, value := range data {
 			full[key] = value
 		}
-		require.False(t, completeSearchBatch([]types.ToolCall{{Name: "search_knowledge",
-			Result: &types.ToolResult{Success: true, Data: full}}}), "%v", data)
+		require.False(t, completeSearchBatch([]types.ToolCall{{
+			Name:   "search_knowledge",
+			Result: &types.ToolResult{Success: true, Data: full},
+		}}), "%v", data)
 	}
 }
 
@@ -91,8 +93,10 @@ func TestGenerationReserveCannotMaskHardDeadline(t *testing.T) {
 func TestGenerationReserveTerminalRetainsCause(t *testing.T) {
 	clock := newVirtualClock()
 	e := newRetrievalTestEngine(t, &mockChat{}, clock)
-	guards := &loopGuards{retrieval: retrievalProgress{started: clock.Now(),
-		stopReason: retrievalStopGenerationReserve}}
+	guards := &loopGuards{retrieval: retrievalProgress{
+		started:    clock.Now(),
+		stopReason: retrievalStopGenerationReserve,
+	}}
 	parent, cancel := context.WithCancel(context.Background())
 	cancel()
 	failure := e.lifecycleFailure(parent, &types.AgentState{}, guards, context.Canceled, time.Now())

@@ -30,8 +30,10 @@ func TestGenerationReserveRequiresDistinctCallerWindow(t *testing.T) {
 		{"distinct_final_phase", budgets.retrieve + time.Nanosecond, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := &retrievalProgress{started: start, parentDeadline: start.Add(tc.parent),
-				budgets: budgets, completeSearchEvidence: true}
+			p := &retrievalProgress{
+				started: start, parentDeadline: start.Add(tc.parent),
+				budgets: budgets, completeSearchEvidence: true,
+			}
 			now := start.Add(tc.parent - min(tc.parent/2, budgets.synthesis/2))
 			require.Equal(t, tc.want, p.reserveGeneration(now))
 		})
@@ -70,7 +72,8 @@ type boundedReserveChat struct {
 }
 
 func (m *boundedReserveChat) ChatStream(ctx context.Context, messages []chat.Message,
-	opts *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+	opts *chat.ChatOptions,
+) (<-chan types.StreamResponse, error) {
 	for _, message := range messages {
 		if strings.Contains(message.Content, "GENERATION_READY") {
 			m.decisions++
@@ -239,8 +242,10 @@ func TestGenerationReserveRetrievalDeadlinePrecedesToolTimeout(t *testing.T) {
 		plainAnswerResponse("read completed"),
 	}}
 	e := newRetrievalTestEngine(t, model, clock)
-	e.retrievalBudgets = retrievalBudgets{retrieve: 10 * time.Second, synthesis: 5 * time.Second,
-		overall: 15 * time.Second}
+	e.retrievalBudgets = retrievalBudgets{
+		retrieve: 10 * time.Second, synthesis: 5 * time.Second,
+		overall: 15 * time.Second,
+	}
 	search := newResultSequenceTool("search_knowledge", generationWorkflowSearchData)
 	search.onCall = func(int) { clock.Advance(time.Second) }
 	registered := registerGenerationDefaultTools(e, search)
