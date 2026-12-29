@@ -36,7 +36,7 @@ func TestWebTextRankKeywordProofPrecedesDocumentLimit(t *testing.T) {
 	require.Equal(t, 1, strings.Count(sql, " LIMIT "), "no lexical or per-chunk limit may precede proof/aggregation")
 	require.NotContains(t, sql, query, "the search text remains a bound value")
 	require.Equal(t, []any{"kb", true, "excluded", "kb", query, int64(2), 65}, vars)
-	marks := regexp.MustCompile("\\$([0-9]+)").FindAllString(sql, -1)
+	marks := regexp.MustCompile(`\$([0-9]+)`).FindAllString(sql, -1)
 	for index := range vars {
 		require.Contains(t, marks, fmt.Sprintf("$%d", index+1))
 	}
