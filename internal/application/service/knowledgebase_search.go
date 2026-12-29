@@ -618,6 +618,24 @@ func (s *knowledgeBaseService) buildRetrievalParams(
 		logger.Info(ctx, "Keyword retrieval parameters setup completed")
 	}
 
+	// The live Web document guard authorizes one KB at a time. Store/model
+	// grouping is an execution optimization, not a document authorization
+	// scope: passing a multi-KB param to the driver is correctly rejected.
+	if _, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return nil, err
+		}
+		var scoped []types.RetrieveParams
+		for _, p := range retrieveParams {
+			for _, id := range p.KnowledgeBaseIDs {
+				branch := p
+				branch.KnowledgeBaseIDs = []string{id}
+				branch.ExcludeGeneratedQuestionKBIDs = generatedQuestionKBIDs(branch.KnowledgeBaseIDs, p.ExcludeGeneratedQuestionKBIDs)
+				scoped = append(scoped, branch)
+			}
+		}
+		return scoped, nil
+	}
 	return retrieveParams, nil
 }
 
