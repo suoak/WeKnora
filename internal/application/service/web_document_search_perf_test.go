@@ -90,4 +90,3 @@ func TestWebDocumentCurrentKBDoesNotHydrateSiblingCatalog(t *testing.T) {
 		require.Equal(t, "public-kb", target.grant.Descriptor().ID)
 	}
 }
-
