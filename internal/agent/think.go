@@ -122,8 +122,17 @@ func (e *AgentEngine) streamLLMToEventBus(
 	reportModelContextLeaks(ctx, "Agent", e.modelContext, messages)
 	prefixFingerprint := chat.PromptPrefixFingerprint(messages, opts)
 	llmCtx = types.WithLLMCallMetadata(llmCtx, "agent_round", prefixFingerprint)
+	stallTimeout := e.getLLMStallTimeout()
+	stalled, stopWatchdog := watchStreamStall(llmCtx, llmCancel, stallTimeout, &lastChunkAt)
+	defer stopWatchdog()
 	stream, err := e.chatModel.ChatStream(llmCtx, messages, opts)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if stalled.Load() {
+			return nil, fmt.Errorf("LLM stream stalled: no output for %s", stallTimeout)
+		}
 		logger.Errorf(ctx, "[Agent][Stream] Failed to start LLM stream: %v", err)
 		return nil, err
 	}
@@ -145,10 +154,6 @@ func (e *AgentEngine) streamLLMToEventBus(
 	firstChunkTime := time.Time{}
 	answerDecoder := e.modelContext.StreamDecoder()
 	thinkingDecoder := e.modelContext.StreamDecoder()
-
-	stallTimeout := e.getLLMStallTimeout()
-	stalled, stopWatchdog := watchStreamStall(ctx, llmCancel, stallTimeout, &lastChunkAt)
-	defer stopWatchdog()
 
 	for chunk := range stream {
 		lastChunkAt.Store(time.Now().UnixNano())
@@ -324,6 +329,8 @@ func watchStreamStall(
 		defer ticker.Stop()
 		for {
 			select {
+			case <-ctx.Done():
+				return
 			case <-done:
 				return
 			case <-ticker.C:
@@ -658,7 +665,13 @@ func (e *AgentEngine) callLLMWithRetry(
 		response, err = e.streamThinkingToEventBus(ctx, messages, tools, iteration, sessionID)
 	}
 
-	if err != nil && isTransientError(err) {
+	// Once authorized retrieval supplied evidence, spend the remaining window
+	// on the one synthesis instead of replaying a stalled tool-enabled request.
+	hasEvidence := false
+	if turn := executionFromContext(ctx); turn != nil && turn.retrieval != nil {
+		hasEvidence = turn.retrieval.seenCount > 0 && turn.retrieval.accessDenied == nil
+	}
+	if err != nil && isTransientError(err) && !hasEvidence {
 		// Retry transient errors (timeout, rate limit, server errors) up to maxLLMRetries times
 		for retry := 1; retry <= maxLLMRetries; retry++ {
 			retryDelay := llmRetryDelay(err, retry)
