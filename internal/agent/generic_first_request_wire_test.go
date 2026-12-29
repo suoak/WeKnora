@@ -25,7 +25,7 @@ func TestGenericFirstRequestWireShape(t *testing.T) {
 	t.Cleanup(utils.ResetSSRFWhitelistForTest)
 	runtime := modelruntime.New() // Independent builtins; no configured runtime mutation.
 	for _, model := range []string{"glm-5.3", "deepseek-v4.1-flash"} {
-		for _, mode := range []string{"unset", "off", "auto"} {
+		for _, mode := range []string{"unset", "off", "auto", "stored_off_auto", "stored_off_session_off"} {
 			t.Run(model+"/"+mode, func(t *testing.T) {
 				var calls atomic.Int32
 				bodies := make(chan map[string]any, 2)
@@ -70,19 +70,27 @@ func TestGenericFirstRequestWireShape(t *testing.T) {
 				})
 				e := newTestEngine(t, client)
 				agent := &types.CustomAgent{}
-				if mode != "unset" {
+				storedOff := mode == "stored_off_auto" || mode == "stored_off_session_off"
+				if storedOff {
+					require.NoError(t, json.Unmarshal([]byte(`{"thinking":false}`), &agent.Config))
+				} else if mode != "unset" {
 					enabled := mode == "auto"
 					agent.Config.Thinking = &enabled
 				}
 				agent.EnsureDefaults()
 				e.config.Thinking = agent.Config.Thinking
+				if mode == "stored_off_auto" {
+					e.config.ReasoningEffort = "auto"
+				} else if mode == "stored_off_session_off" {
+					e.config.ReasoningEffort = "off"
+				}
 				messages := emptyMessages()
 				tools := []chat.Tool{{Type: "function", Function: chat.FunctionDef{
 					Name: "search_knowledge", Parameters: json.RawMessage(`{"type":"object"}`),
 				}}}
 				state := &types.AgentState{}
 				response, err := e.callLLMWithRetry(context.Background(), &messages, tools, state, "q", 0, "s")
-				if model == "glm-5.3" && mode == "off" {
+				if model == "glm-5.3" && (mode == "off" || mode == "stored_off_session_off") {
 					require.Error(t, err)
 				} else {
 					require.NoError(t, err)
@@ -90,6 +98,11 @@ func TestGenericFirstRequestWireShape(t *testing.T) {
 				}
 				require.Equal(t, int32(1), calls.Load(), "a startup 400 must not retry")
 				require.False(t, state.IsComplete)
+				if storedOff {
+					require.NotNil(t, agent.Config.Thinking)
+					require.False(t, *agent.Config.Thinking, "request recovery must not rewrite the stored agent")
+					require.Empty(t, agent.Config.ReasoningEffort)
+				}
 				body := <-bodies
 				require.Equal(t, model, body["model"])
 				require.Equal(t, true, body["stream"])
@@ -105,12 +118,14 @@ func TestGenericFirstRequestWireShape(t *testing.T) {
 					require.NotContains(t, body, field)
 				} else if field == "thinking" {
 					want := "disabled"
-					if mode == "auto" {
+					if mode == "auto" || mode == "stored_off_auto" {
 						want = "enabled"
 					}
 					require.Equal(t, map[string]any{"type": want}, body[field])
 				} else {
-					require.Equal(t, map[string]any{"enable_thinking": mode == "auto"}, body[field])
+					require.Equal(t, map[string]any{
+						"enable_thinking": mode == "auto" || mode == "stored_off_auto",
+					}, body[field])
 				}
 				t.Logf("provider=generic cataloged=false model=%s mode=%s thinking_field=%s calls=1",
 					model, mode, field)

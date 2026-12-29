@@ -1,11 +1,32 @@
 package service
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
 )
+
+func TestStoredBuiltinThinkingFalseAllowsOnlyExplicitRequestRecovery(t *testing.T) {
+	for _, override := range []string{"", "auto", "off"} {
+		t.Run(override, func(t *testing.T) {
+			agent := &types.CustomAgent{ID: types.BuiltinSmartReasoningID, IsBuiltin: true}
+			require.NoError(t, json.Unmarshal([]byte(`{"thinking":false}`), &agent.Config))
+			agent.EnsureDefaults()
+			svc := newTagTargetSessionService()
+			cfg, err := svc.buildAgentConfig(tagTargetContext(), &types.QARequest{
+				Session: &types.Session{ID: "s", TenantID: 100}, CustomAgent: agent, ReasoningEffort: override,
+			}, &types.Tenant{ID: 100}, 100)
+			require.NoError(t, err)
+			require.NotNil(t, cfg.Thinking)
+			require.Equal(t, override == "auto", *cfg.Thinking)
+			require.Equal(t, override, cfg.ReasoningEffort)
+			require.False(t, *agent.Config.Thinking)
+			require.Empty(t, agent.Config.ReasoningEffort)
+		})
+	}
+}
 
 func TestRequestReasoningEffortPrecedence(t *testing.T) {
 	for _, tc := range []struct {
