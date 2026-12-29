@@ -24,6 +24,17 @@ func applyRequestReasoningEffort(override string, thinking **bool, effort *strin
 	*effort = string(level)
 }
 
+// Only mark the legacy built-in default. The actual selected model must also
+// accept this intent; explicit request/agent preferences never enter this path.
+func legacyBuiltinThinkingDefault(req *types.QARequest) bool {
+	if req == nil || req.ReasoningEffort != "" || req.CustomAgent == nil {
+		return false
+	}
+	a := req.CustomAgent
+	return a.IsBuiltin && a.ID == types.BuiltinSmartReasoningID &&
+		a.Config.Thinking != nil && !*a.Config.Thinking && a.Config.ReasoningEffort == ""
+}
+
 // ---------------------------------------------------------------------------
 // Shared QA helpers: KB resolution, model resolution, retrieval tenant
 // ---------------------------------------------------------------------------
@@ -262,15 +273,14 @@ func (s *sessionService) applyAgentOverridesToChatManage(
 		logger.Infof(ctx, "Using custom agent's max_completion_tokens: %d", customAgent.Config.MaxCompletionTokens)
 	}
 	// Agent-level thinking setting takes full control (no global fallback).
-	// EnsureDefaults pins nil to explicit false so thinking_control wire formats
-	// always receive a value.
+	// An unset preference leaves the provider's thinking default intact.
 	cm.SummaryConfig.Thinking = customAgent.Config.Thinking
 	cm.SummaryConfig.ReasoningEffort = customAgent.Config.ReasoningEffort
 	cm.CitationEnabled = customAgent.Config.CitationEnabled
 	if customAgent.Config.Thinking != nil {
 		logger.Infof(ctx, "Using custom agent's thinking: %v", *customAgent.Config.Thinking)
 	} else {
-		logger.Warnf(ctx, "Custom agent thinking is unset after EnsureDefaults; model thinking param will be omitted")
+		logger.Debugf(ctx, "Custom agent thinking is unset; model thinking param will be omitted")
 	}
 
 	// Override retrieval strategy settings

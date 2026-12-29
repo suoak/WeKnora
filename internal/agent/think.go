@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -17,6 +18,8 @@ import (
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
 )
+
+var errLLMStreamStalled = errors.New("LLM stream stalled")
 
 // streamLLMResult holds accumulated output from a streaming LLM call.
 type streamLLMResult struct {
@@ -122,8 +125,17 @@ func (e *AgentEngine) streamLLMToEventBus(
 	reportModelContextLeaks(ctx, "Agent", e.modelContext, messages)
 	prefixFingerprint := chat.PromptPrefixFingerprint(messages, opts)
 	llmCtx = types.WithLLMCallMetadata(llmCtx, "agent_round", prefixFingerprint)
+	stallTimeout := e.getLLMStallTimeout()
+	stalled, stopWatchdog := watchStreamStall(llmCtx, llmCancel, stallTimeout, &lastChunkAt)
+	defer stopWatchdog()
 	stream, err := e.chatModel.ChatStream(llmCtx, messages, opts)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if stalled.Load() {
+			return nil, fmt.Errorf("%w: no output for %s", errLLMStreamStalled, stallTimeout)
+		}
 		logger.Errorf(ctx, "[Agent][Stream] Failed to start LLM stream: %v", err)
 		return nil, err
 	}
@@ -145,10 +157,6 @@ func (e *AgentEngine) streamLLMToEventBus(
 	firstChunkTime := time.Time{}
 	answerDecoder := e.modelContext.StreamDecoder()
 	thinkingDecoder := e.modelContext.StreamDecoder()
-
-	stallTimeout := e.getLLMStallTimeout()
-	stalled, stopWatchdog := watchStreamStall(ctx, llmCancel, stallTimeout, &lastChunkAt)
-	defer stopWatchdog()
 
 	for chunk := range stream {
 		lastChunkAt.Store(time.Now().UnixNano())
@@ -281,8 +289,8 @@ func (e *AgentEngine) streamLLMToEventBus(
 	//  4. a legitimately completed response is returned as success even if the
 	//     context deadline fires right after the terminal arrived.
 	if stalled.Load() {
-		terminal = streamStateError
 		result.StreamError = fmt.Sprintf("LLM stream stalled: no output for %s", stallTimeout)
+		return result, fmt.Errorf("%w: no output for %s", errLLMStreamStalled, stallTimeout)
 	}
 	switch terminal {
 	case streamStateError:
@@ -324,6 +332,8 @@ func watchStreamStall(
 		defer ticker.Stop()
 		for {
 			select {
+			case <-ctx.Done():
+				return
 			case <-done:
 				return
 			case <-ticker.C:
@@ -367,6 +377,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 		ParallelToolCalls:   &parallelToolCalls,
 		PromptCacheKey:      sessionID,
 	}
+	opts.LegacyBuiltinThinkingDefault = e.config.LegacyBuiltinThinkingDefault
 
 	pendingToolCalls := make(map[string]bool)
 	thinkingToolIDs := make(map[string]string) // tool_call_id -> event ID for thinking tool streams
@@ -658,10 +669,15 @@ func (e *AgentEngine) callLLMWithRetry(
 		response, err = e.streamThinkingToEventBus(ctx, messages, tools, iteration, sessionID)
 	}
 
+	// Evidence alone does not disable recovery from a transient 429/503.
+	// Only a measured stall or insufficient remaining budget favors synthesis.
 	if err != nil && isTransientError(err) {
 		// Retry transient errors (timeout, rate limit, server errors) up to maxLLMRetries times
 		for retry := 1; retry <= maxLLMRetries; retry++ {
 			retryDelay := llmRetryDelay(err, retry)
+			if e.evidenceNeedsSynthesis(ctx, err, retryDelay) {
+				break
+			}
 			logger.Warnf(ctx, "[Agent][Round-%d] LLM transient error (attempt %d/%d), retrying in %v: %v",
 				round, retry, maxLLMRetries, retryDelay, err)
 			// A stop pressed during the backoff ends the turn now rather than
@@ -755,4 +771,21 @@ func reportModelContextLeaks(
 	}
 	logger.Warnf(ctx, "[%s][ModelContext] %d message field(s) carry raw identifiers after encoding: %s",
 		scope, len(leaks), modelcontext.SummarizeLeaks(leaks))
+}
+
+// Keep the original transient retry policy unless an authorized evidence turn
+// has actually stalled, or backoff would consume its retrieval/synthesis budget.
+func (e *AgentEngine) evidenceNeedsSynthesis(ctx context.Context, err error, delay time.Duration) bool {
+	turn := executionFromContext(ctx)
+	if turn == nil || turn.retrieval == nil || !turn.retrieval.active() ||
+		turn.retrieval.seenCount == 0 || turn.retrieval.accessDenied != nil {
+		return false
+	}
+	if errors.Is(err, errLLMStreamStalled) {
+		return true
+	}
+	p := turn.retrieval
+	afterBackoff := e.currentTime().Add(delay)
+	return !p.retrievalDeadline().After(afterBackoff) ||
+		!p.overallDeadline().After(afterBackoff.Add(p.budgets.resolved().synthesis))
 }

@@ -605,6 +605,7 @@
             <div class="setting-control">
               <t-select v-model="reasoningEffortLevel" class="reasoning-effort-select"
                 :popup-props="{ overlayClassName: 'reasoning-level-select-popup' }">
+                <t-option value="" :label="$t('common.default')" />
                 <t-option v-for="level in reasoningEffortOptions" :key="level" :value="level"
                   :label="$t(levelLabelKey(level))" :show-overflow-tooltip="false">
                   <div class="reasoning-level-option">
@@ -1882,7 +1883,7 @@ import {
   clampLevel,
   levelDescriptionKey,
   levelEnablesThinking,
-  levelFromLegacy,
+  reasoningPreference,
   levelLabelKey,
   modelCanThink,
   modelCannotDisableThinking,
@@ -2832,8 +2833,8 @@ const defaultFormData = {
     rerank_model_id: '',
     temperature: 0.7,
     max_completion_tokens: 0,
-    thinking: false, // 默认禁用思考模式
-    reasoning_effort: 'off', // 思考强度；与 thinking 布尔保持同步
+    thinking: undefined as boolean | undefined,
+    reasoning_effort: '',
     citation_enabled: true, // 默认输出知识库/网页来源引用
     // Agent模式设置
     max_iterations: 10,
@@ -3472,11 +3473,13 @@ const selectedChatModelAlwaysThinks = computed(
 // 目录上报 capabilities 时严格按 thinking_levels 出选项（含「没有 off」这一事实）；
 // 没有 capabilities 的模型（本地 / Ollama / 模型列表未加载）才退回通用梯度。
 const reasoningEffortOptions = computed<ReasoningLevel[]>(() => optionsFor(selectedChatModel.value?.capabilities));
-const reasoningEffortLevel = computed<ReasoningLevel>({
-  get: () => levelFromLegacy(formData.value.config.thinking, formData.value.config.reasoning_effort),
-  set: (level: ReasoningLevel) => {
+const reasoningEffortLevel = computed<ReasoningLevel | ''>({
+  get: () => reasoningPreference(
+    formData.value.config.thinking, formData.value.config.reasoning_effort, formData.value,
+  ).reasoning_effort,
+  set: (level: ReasoningLevel | '') => {
     formData.value.config.reasoning_effort = level;
-    formData.value.config.thinking = levelEnablesThinking(level);
+    formData.value.config.thinking = level ? levelEnablesThinking(level) : undefined;
   },
 });
 // 已存等级可能不在所选模型的可用集合里（换模型，或加载了一个旧智能体）：
@@ -3487,6 +3490,7 @@ const reasoningEffortLevel = computed<ReasoningLevel>({
 // 此时的通用梯度会把已保存的 max/xhigh 误降级成 auto。
 const clampReasoningEffortToModel = () => {
   if (editorInitializing.value || !selectedChatModel.value) return;
+  if (!reasoningEffortLevel.value) return;
   const clamped = clampLevel(reasoningEffortLevel.value, reasoningEffortOptions.value);
   if (clamped !== reasoningEffortLevel.value) reasoningEffortLevel.value = clamped;
 };
@@ -3549,13 +3553,11 @@ watch(() => props.visible, async (val) => {
 
       // 补全可能缺失的字段
       agentData.config = { ...defaultFormData.config, ...agentData.config };
-      if (agentData.config.thinking == null) {
-        agentData.config.thinking = false;
-      }
       // Legacy rows carry only the boolean: derive the graded level once so
       // the selector and the persisted config agree (true → auto, false → off).
-      agentData.config.reasoning_effort = levelFromLegacy(agentData.config.thinking, agentData.config.reasoning_effort);
-      agentData.config.thinking = levelEnablesThinking(agentData.config.reasoning_effort);
+      Object.assign(agentData.config, reasoningPreference(
+        agentData.config.thinking, agentData.config.reasoning_effort, agentData,
+      ));
 
       agentData.config.question_suggestions = {
         starters: {

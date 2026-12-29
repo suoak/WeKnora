@@ -100,9 +100,8 @@ func TestLegacyCustomAgentConfigThinking(t *testing.T) {
 	}{
 		{"thinking true", `{"thinking": true}`, boolPtr(true)},
 		{"thinking false", `{"thinking": false}`, boolPtr(false)},
-		// Absent has always been pinned to false by EnsureDefaults.
-		{"thinking absent", `{"max_completion_tokens": 4096}`, boolPtr(false)},
-		{"thinking null", `{"thinking": null}`, boolPtr(false)},
+		{"thinking absent", `{"max_completion_tokens": 4096}`, nil},
+		{"thinking null", `{"thinking": null}`, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -115,12 +114,8 @@ func TestLegacyCustomAgentConfigThinking(t *testing.T) {
 					agent.Config.ReasoningEffort)
 			}
 			agent.EnsureDefaults()
-			if agent.Config.Thinking == nil {
-				t.Fatal("EnsureDefaults left Thinking nil")
-			}
-			if *agent.Config.Thinking != *tc.want {
-				t.Fatalf("Thinking = %v, old code produced %v",
-					*agent.Config.Thinking, *tc.want)
+			if !reflect.DeepEqual(agent.Config.Thinking, tc.want) {
+				t.Fatalf("Thinking = %v, want %v", agent.Config.Thinking, tc.want)
 			}
 		})
 	}

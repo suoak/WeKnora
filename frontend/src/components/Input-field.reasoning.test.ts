@@ -27,6 +27,25 @@ function fixture() {
   return { availableModels, selectedModelId, settingsStore, currentAgentConfig, ...output, close: () => scope.stop() }
 }
 
+test('stored false without effort offers an explicit Auto recovery for a generic model', () => {
+  const f = fixture()
+  try {
+    f.currentAgentConfig.value = JSON.parse('{"thinking":false}')
+    f.availableModels.value = [{ id: 'model-a', capabilities: {
+      provider: 'generic', cataloged: false, thinking_levels: ['off', 'auto'],
+    } }]
+    assert.deepEqual(Array.from(f.reasoningLevels.value), ['off', 'auto'])
+    assert.equal(f.displayedReasoningLevel.value, 'off')
+    f.selectReasoningLevel('auto')
+    assert.equal(f.settingsStore.reasoningEffortOverride, 'auto')
+    assert.equal(f.displayedReasoningLevel.value, 'auto')
+    assert.equal(f.currentAgentConfig.value.thinking, false, 'the persisted agent is not changed')
+    f.selectReasoningLevel('off')
+    assert.equal(f.settingsStore.reasoningEffortOverride, '', 'explicitly returning to the stored Off is honored')
+    assert.equal(f.displayedReasoningLevel.value, 'off')
+  } finally { f.close() }
+})
+
 test('composer reasoning follows model capabilities and discards incompatible overrides', () => {
   const f = fixture()
   try {

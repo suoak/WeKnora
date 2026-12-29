@@ -608,12 +608,9 @@ func (a *CustomAgent) EnsureDefaults() {
 			a.Config.Thinking = &enabled
 		}
 	}
-	// Pin thinking to an explicit false when unset so provider-specific wire
-	// formats (e.g. thinking_control=thinking_type) always receive a value.
-	if a.Config.Thinking == nil {
-		disabled := false
-		a.Config.Thinking = &disabled
-	}
+	// Preserve nil as no preference. Materializing false here sends an explicit
+	// disable switch to always-thinking models and can make the first call fail.
+	// Explicit booleans and valid graded preferences above keep their meaning.
 	// Keep citations enabled for existing agents whose persisted config predates
 	// this field. An explicit false is always preserved.
 	if a.Config.CitationEnabled == nil {

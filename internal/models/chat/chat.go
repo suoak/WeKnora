@@ -192,10 +192,11 @@ func NewRemoteChat(config *ChatConfig) (Chat, error) {
 	switch resolved.API {
 	case api.APIOpenAICompletions:
 		return openaicompletions.New(openaicompletions.Config{
-			Endpoint:       endpoint,
-			Settings:       resolved.OpenAICompletions,
-			ThinkingLevels: resolved.ThinkingLevels,
-			Reasoning:      resolved.Spec.Reasoning,
+			Endpoint:                          endpoint,
+			Settings:                          resolved.OpenAICompletions,
+			ThinkingLevels:                    resolved.ThinkingLevels,
+			Reasoning:                         resolved.Spec.Reasoning,
+			AllowLegacyBuiltinThinkingDefault: allowLegacyBuiltinThinkingDefault(config, resolved),
 		}), nil
 	case api.APIOpenAIResponses:
 		return openairesponses.New(openairesponses.Config{

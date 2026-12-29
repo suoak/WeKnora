@@ -176,11 +176,13 @@ type webScopeRetrieveRecord struct {
 
 type webScopeRecordingEngine struct {
 	fakeRetrieveEngineService
-	mu               sync.Mutex
-	records          []webScopeRetrieveRecord
-	mutateEmbedding  bool
-	afterMutation    func()
-	waitBeforeRecord <-chan struct{}
+	mu                   sync.Mutex
+	records              []webScopeRetrieveRecord
+	mutateEmbedding      bool
+	enforceDocumentGuard bool
+	afterMutation        func()
+	waitBeforeRecord     <-chan struct{}
+	resultFor            func(types.RetrieveParams) []*types.IndexWithScore
 }
 
 func newWebScopeRecordingEngine() *webScopeRecordingEngine {
@@ -196,6 +198,13 @@ func newWebScopeRecordingEngine() *webScopeRecordingEngine {
 func (e *webScopeRecordingEngine) Retrieve(ctx context.Context,
 	p types.RetrieveParams,
 ) ([]*types.RetrieveResult, error) {
+	if e.enforceDocumentGuard {
+		var err error
+		p, err = access.GuardDocumentRetrieval(ctx, e.EngineType(), p)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if e.waitBeforeRecord != nil {
 		<-e.waitBeforeRecord
 	}
@@ -212,9 +221,14 @@ func (e *webScopeRecordingEngine) Retrieve(ctx context.Context,
 	if e.afterMutation != nil {
 		e.afterMutation()
 	}
+	var hits []*types.IndexWithScore
+	if e.resultFor != nil {
+		hits = e.resultFor(p)
+	}
 	return []*types.RetrieveResult{{
 		RetrieverEngineType: types.PostgresRetrieverEngineType,
 		RetrieverType:       p.RetrieverType,
+		Results:             hits,
 	}}, nil
 }
 
@@ -902,11 +916,16 @@ func TestWebStrictSearchGroupsSameTenantSameModelAndFilter(t *testing.T) {
 				}
 			}
 		}
-		require.Len(t, sharedRecords, 1,
-			"same tenant/model/full-KB/store KBs must merge into one retrieval call")
-		require.ElementsMatch(t, []string{"t1a", "t1b"}, sharedRecords[0].params.KnowledgeBaseIDs)
-		require.Empty(t, sharedRecords[0].params.KnowledgeIDs)
-		require.Equal(t, uint64(1), types.MustTenantIDFromContext(sharedRecords[0].ctx))
+		require.Len(t, sharedRecords, 2,
+			"shared store/model keeps one document authorization branch per KB")
+		var searched []string
+		for _, rec := range sharedRecords {
+			require.Len(t, rec.params.KnowledgeBaseIDs, 1)
+			searched = append(searched, rec.params.KnowledgeBaseIDs...)
+			require.Empty(t, rec.params.KnowledgeIDs)
+			require.Equal(t, uint64(1), types.MustTenantIDFromContext(rec.ctx))
+		}
+		require.ElementsMatch(t, []string{"t1a", "t1b"}, searched)
 
 		// t1c has an explicit selected-document filter: never merged into the
 		// full-KB group (no widening) and stays in tenant 1.

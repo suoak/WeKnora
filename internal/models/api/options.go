@@ -73,6 +73,9 @@ type Options struct {
 	// markers; empty/short is the default 5-minute cache; long requests 1h/24h
 	// where the provider accepts it.
 	CacheRetention CacheRetention `json:"-"`
+
+	// This internal intent is fingerprinted, but is never an outbound protocol field.
+	LegacyBuiltinThinkingDefault bool `json:"legacy_builtin_thinking_default,omitempty"`
 }
 
 // CompletionBudget is the single per-call generation cap. MaxTokens and

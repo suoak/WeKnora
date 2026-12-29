@@ -22,6 +22,9 @@ type Config struct {
 	Reasoning bool
 	// SessionID feeds prompt_cache_key when the caller sets none.
 	SessionID string
+
+	// Set only by the native factory after checking the actual resolved model.
+	AllowLegacyBuiltinThinkingDefault bool
 }
 
 type wireToolCall struct {
@@ -323,6 +326,11 @@ func (c *Client) applyTools(body map[string]any, opts *api.Options) {
 // applyThinking encodes the requested reasoning level in the vendor's
 // dialect. See api.ThinkingFormat for the dialects.
 func (c *Client) applyThinking(body map[string]any, opts *api.Options, stream bool) {
+	if c.cfg.AllowLegacyBuiltinThinkingDefault && opts != nil &&
+		opts.LegacyBuiltinThinkingDefault && opts.Thinking != nil && !*opts.Thinking &&
+		opts.ReasoningEffort == "" && opts.ThinkingBudgetTokens == 0 {
+		return
+	}
 	s := c.cfg.Settings
 	if s.ThinkingFormat == api.ThinkingFormatNone || s.ThinkingFormat == "" {
 		return

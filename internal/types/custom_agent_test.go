@@ -27,14 +27,20 @@ func TestCustomAgentConfigResolveChatParserEngine(t *testing.T) {
 	}
 }
 
-func TestEnsureDefaults_ThinkingExplicitFalse(t *testing.T) {
+func TestEnsureDefaults_ThinkingPreservesUnset(t *testing.T) {
 	agent := &CustomAgent{Config: CustomAgentConfig{}}
 	agent.EnsureDefaults()
-	if agent.Config.Thinking == nil {
-		t.Fatal("EnsureDefaults should set Thinking to explicit false when unset")
+	if agent.Config.Thinking != nil {
+		t.Fatal("EnsureDefaults must preserve the provider default when thinking is unset")
 	}
-	if *agent.Config.Thinking {
-		t.Fatal("default Thinking should be false")
+}
+
+func TestEnsureDefaults_ThinkingPreservesExplicitFalse(t *testing.T) {
+	disabled := false
+	agent := &CustomAgent{Config: CustomAgentConfig{Thinking: &disabled}}
+	agent.EnsureDefaults()
+	if agent.Config.Thinking == nil || *agent.Config.Thinking {
+		t.Fatal("EnsureDefaults must preserve an explicit Thinking=false")
 	}
 }
 

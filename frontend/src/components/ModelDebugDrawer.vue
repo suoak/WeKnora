@@ -482,7 +482,7 @@ const runDebug = async () => {
         top_p: topP.value,
         max_tokens: maxTokens.value,
         // reasoning_effort is authoritative; the boolean keeps older backends working.
-        ...(level ? { reasoning_effort: level, thinking: levelEnablesThinking(level) } : { thinking: false }),
+        ...(level ? { reasoning_effort: level, thinking: levelEnablesThinking(level) } : {}),
       } : {},
     })
     result.value = nextResult

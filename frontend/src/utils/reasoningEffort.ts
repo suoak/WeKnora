@@ -53,6 +53,29 @@ export function levelFromLegacy(thinking?: boolean | null, effort?: string | nul
   return thinking === true ? 'auto' : 'off'
 }
 
+/** Preserve an untouched model default when loading or saving an agent draft. */
+export function reasoningPreference(
+  thinking?: boolean | null,
+  effort?: string | null,
+  agent?: { id?: string; is_builtin?: boolean },
+): {
+  thinking: boolean | undefined
+  reasoning_effort: ReasoningLevel | ''
+} {
+  const normalized = typeof effort === 'string' ? effort.trim().toLowerCase() : ''
+  // Preserve this stored legacy default through an untouched editor save.
+  // Explicit off and every other agent retain their existing boolean mapping.
+  if (agent?.is_builtin === true && agent.id === 'builtin-smart-reasoning'
+    && thinking === false && (effort == null || effort === '')) {
+    return { thinking: false, reasoning_effort: '' }
+  }
+  if (thinking == null && !isReasoningLevel(normalized)) {
+    return { thinking: undefined, reasoning_effort: '' }
+  }
+  const level = levelFromLegacy(thinking, effort)
+  return { thinking: levelEnablesThinking(level), reasoning_effort: level }
+}
+
 /** Whether a level asks the model to think at all. */
 export function levelEnablesThinking(level: string | null | undefined): boolean {
   return !!level && level !== 'off'
