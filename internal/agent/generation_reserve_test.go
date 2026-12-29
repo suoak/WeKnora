@@ -10,6 +10,7 @@ import (
 	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/event"
+	"github.com/Tencent/WeKnora/internal/models/api"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
@@ -245,7 +246,7 @@ func TestGenerationReserveFourReranksPreserveFinalBody(t *testing.T) {
 	require.Equal(t, 1, model.final)
 	require.Equal(t, start.Add(200*time.Second), model.finalDeadline)
 	require.Equal(t, e.config.Thinking, model.finalOptions.Thinking)
-	require.Equal(t, e.config.ReasoningEffort, model.finalOptions.ReasoningEffort)
+	require.Equal(t, api.ReasoningEffort(e.config.ReasoningEffort), model.finalOptions.ReasoningEffort)
 	require.True(t, s.IsComplete)
 	require.Equal(t, "Verified evidence summary", s.FinalAnswer)
 	body, done := terminalAnswerSnapshot(answers)
