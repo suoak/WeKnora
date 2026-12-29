@@ -181,6 +181,9 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	}
 	// Commit the authorized result before notifying subscribers. A subscriber
 	// may cancel on Done to stop transport; that is after this success point.
+	if err := e.commitAnswerReferences(ctx, state, fullAnswer, sessionID); err != nil {
+		return err
+	}
 	state.FinalAnswer = fullAnswer
 	state.IsComplete = true
 	// Only a validated, nonempty result may emit the single successful terminal.
