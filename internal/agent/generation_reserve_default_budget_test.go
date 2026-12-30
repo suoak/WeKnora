@@ -58,6 +58,21 @@ func TestGenerationReserveDefaultBudgetPreservesFinalBody(t *testing.T) {
 	require.True(t, s.IsComplete)
 }
 
+func TestGenerationReserveDefaultBudgetKeepsAmpleFinalWindow(t *testing.T) {
+	start := time.Now()
+	for _, budgets := range []retrievalBudgets{
+		{retrieve: 200 * time.Millisecond, synthesis: 2 * time.Second, overall: 10 * time.Second},
+		{retrieve: 100 * time.Millisecond, synthesis: 500 * time.Millisecond, overall: time.Second},
+		{retrieve: 100 * time.Millisecond, synthesis: 500 * time.Millisecond, overall: 600 * time.Millisecond},
+	} {
+		p := &retrievalProgress{started: start, budgets: budgets, completeSearchEvidence: true}
+		require.False(t, p.reserveGeneration(start), "a search cannot consume the next ordinary round at startup")
+		require.False(t, p.reserveGeneration(start.Add(budgets.retrieve-time.Nanosecond)))
+		require.Equal(t, start.Add(budgets.retrieve), p.retrievalDeadline())
+		require.Equal(t, start.Add(budgets.overall), p.overallDeadline())
+	}
+}
+
 func TestGenerationReserveDefaultBudgetKeepsRequiredRead(t *testing.T) {
 	for _, outcome := range []string{"body", "failed", "metadata", "partial", "revoked", "late"} {
 		t.Run(outcome, func(t *testing.T) {

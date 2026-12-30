@@ -144,13 +144,17 @@ type retrievalProgress struct {
 func (p *retrievalProgress) reserveGeneration(now time.Time) bool {
 	budgets := p.budgets.resolved()
 	reserveAt := p.overallDeadline().Add(-budgets.synthesis)
-	if !reserveAt.Before(p.retrievalDeadline()) {
+	decisionAt := p.retrievalDeadline().Add(-budgets.synthesis / 2)
+	if reserveAt.Equal(p.retrievalDeadline()) && decisionAt.After(p.started) {
 		// With the default 180/60/240 windows, waiting for the final 60s
 		// also exhausts retrieval: no tool-capable decision can run. Reserve
 		// half a synthesis window before that hard boundary for the existing
 		// bounded decision and any required read. This changes admission only;
 		// retrieval, synthesis and overall deadlines are never extended.
-		reserveAt = p.retrievalDeadline().Add(-budgets.synthesis / 2)
+		// A longer post-retrieval window already covers synthesis in full;
+		// it must not preempt ordinary rounds or error recovery. A synthesis
+		// window larger than retrieval cannot justify reserving before start.
+		reserveAt = decisionAt
 	}
 	return p.active() && p.completeSearchEvidence && p.accessDenied == nil &&
 		!p.exhausted(now) &&
