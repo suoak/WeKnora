@@ -41,7 +41,7 @@ func publicationCommittedCapability(ctx context.Context) bool {
 }
 
 func (l *protectedFinalLog) attach(
-	engine *AgentEngine, parent context.Context, rejectAt int, rejectErr error,
+	parent context.Context, engine *AgentEngine, rejectAt int, rejectErr error,
 	afterCall func(protectedFinalPart, int),
 ) {
 	engine.eventBus.On(event.EventAgentFinalAnswer, func(ctx context.Context, evt event.Event) error {
@@ -158,7 +158,7 @@ func TestFinalSynthesisProtectedTailPartsBeforeReferences(t *testing.T) {
 	engine := newProtectedEvidenceEngine(t, chunks)
 	parent := context.Background()
 	log := &protectedFinalLog{}
-	log.attach(engine, parent, 0, nil, nil)
+	log.attach(parent, engine, 0, nil, nil)
 	state := protectedEvidenceState()
 	err := engine.streamFinalAnswerToEventBus(parent, "topic", state, "sess", emptyMessages())
 	require.NoError(t, err)
@@ -196,7 +196,7 @@ func TestFinalSynthesisPendingDoneLargeTailSegments(t *testing.T) {
 		}
 		engine := newProtectedEvidenceEngine(t, chunks)
 		log := &protectedFinalLog{}
-		log.attach(engine, context.Background(), 0, nil, nil)
+		log.attach(context.Background(), engine, 0, nil, nil)
 		state := protectedEvidenceState()
 		state.TurnUsage = types.TokenUsage{TotalTokens: 7}
 		err := engine.streamFinalAnswerToEventBus(
@@ -224,7 +224,7 @@ func TestFinalSynthesisPendingDoneLargeTailSegments(t *testing.T) {
 		}
 		engine := newProtectedEvidenceEngine(t, chunks)
 		log := &protectedFinalLog{}
-		log.attach(engine, context.Background(), 0, nil, nil)
+		log.attach(context.Background(), engine, 0, nil, nil)
 		state := protectedEvidenceState()
 		state.TurnUsage = types.TokenUsage{TotalTokens: 7}
 		err := engine.streamFinalAnswerToEventBus(
@@ -254,7 +254,7 @@ func TestFinalSynthesisTailMiddleRejectionStopsWithoutCommit(t *testing.T) {
 	engine.config.MaxIterations = 0
 	log := &protectedFinalLog{}
 	rejectAt := 3
-	log.attach(engine, context.Background(), rejectAt, subscriberErr, nil)
+	log.attach(context.Background(), engine, rejectAt, subscriberErr, nil)
 	state := protectedEvidenceState()
 	state.TurnUsage = types.TokenUsage{TotalTokens: 7}
 	_, err := engine.executeLoop(context.Background(), state, "topic", emptyMessages(), nil, "sess", "msg")
@@ -286,7 +286,7 @@ func TestFinalSynthesisTailCancellationInNonFinalPartStopsCommit(t *testing.T) {
 	defer cancel()
 	engine := newProtectedEvidenceEngine(t, chunks)
 	log := &protectedFinalLog{}
-	log.attach(engine, parent, 0, nil, func(part protectedFinalPart, call int) {
+	log.attach(parent, engine, 0, nil, func(part protectedFinalPart, call int) {
 		if !part.Done && call == 2 {
 			cancel()
 		}
@@ -318,7 +318,7 @@ func TestFinalSynthesisDoneCancellationKeepsCommittedSuccess(t *testing.T) {
 	defer cancel()
 	engine := newProtectedEvidenceEngine(t, chunks)
 	log := &protectedFinalLog{}
-	log.attach(engine, parent, 0, nil, func(part protectedFinalPart, call int) {
+	log.attach(parent, engine, 0, nil, func(part protectedFinalPart, call int) {
 		if part.Done && call > 2 {
 			cancel()
 		}

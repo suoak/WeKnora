@@ -193,7 +193,7 @@ func TestFinalSynthesisCoalescesSlowSubscriberWithSameInput(t *testing.T) {
 
 func runSynthesisWithRecorder(
 	t *testing.T, model chat.Chat, delay time.Duration, setup func(*AgentEngine),
-) (string, int, time.Duration, []event.AgentFinalAnswerData, error, *types.AgentState) {
+) (string, int, time.Duration, []event.AgentFinalAnswerData, *types.AgentState, error) {
 	t.Helper()
 	engine := newTestEngine(t, model)
 	if setup != nil {
@@ -205,7 +205,7 @@ func runSynthesisWithRecorder(
 	err := engine.streamFinalAnswerToEventBus(
 		context.Background(), "synthetic query", state, "session", emptyMessages())
 	body, calls, wait, events := recorder.snapshot()
-	return body, calls, wait, events, err, state
+	return body, calls, wait, events, state, err
 }
 
 // TestFinalSynthesisFlushBounds covers deterministic wall-time and size bounds
@@ -220,7 +220,7 @@ func TestFinalSynthesisFlushBounds(t *testing.T) {
 			pause:      180 * time.Millisecond,
 		}
 		start := time.Now()
-		body, calls, _, events, err, state := runSynthesisWithRecorder(t, model, 0, nil)
+		body, calls, _, events, state, err := runSynthesisWithRecorder(t, model, 0, nil)
 		elapsed := time.Since(start)
 		require.NoError(t, err)
 		require.True(t, state.IsComplete)
@@ -245,7 +245,7 @@ func TestFinalSynthesisFlushBounds(t *testing.T) {
 		}
 		want := strings.Repeat(painter, len(parts))
 		model := &mockChat{responses: []mockResponse{{chunks: synthesisVisibleChunks(parts, "")}}}
-		body, calls, _, events, err, state := runSynthesisWithRecorder(t, model, 0, nil)
+		body, calls, _, events, state, err := runSynthesisWithRecorder(t, model, 0, nil)
 		require.NoError(t, err)
 		require.True(t, state.IsComplete)
 		require.Equal(t, want, state.FinalAnswer)
@@ -267,7 +267,7 @@ func TestFinalSynthesisFlushBounds(t *testing.T) {
 			{ResponseType: types.ResponseTypeAnswer, Done: true, FinishReason: "stop"},
 		}
 		model := &mockChat{responses: []mockResponse{{chunks: chunks}}}
-		body, _, _, events, err, state := runSynthesisWithRecorder(t, model, 0, nil)
+		body, _, _, events, state, err := runSynthesisWithRecorder(t, model, 0, nil)
 		require.NoError(t, err)
 		require.True(t, state.IsComplete)
 		require.Equal(t, "firstprepost", state.FinalAnswer)
@@ -289,7 +289,7 @@ func TestFinalSynthesisFlushBounds(t *testing.T) {
 			{ResponseType: types.ResponseTypeAnswer, Done: true, FinishReason: "stop"},
 		}
 		model := &mockChat{responses: []mockResponse{{chunks: chunks}}}
-		body, _, _, events, err, state := runSynthesisWithRecorder(t, model, 0, nil)
+		body, _, _, events, state, err := runSynthesisWithRecorder(t, model, 0, nil)
 		require.NoError(t, err)
 		require.True(t, state.IsComplete)
 		require.Equal(t, "firstprefixsuffix", state.FinalAnswer)
@@ -310,7 +310,7 @@ func TestFinalSynthesisFlushBounds(t *testing.T) {
 		joined := strings.Join(parts, "")
 		chunks := synthesisVisibleChunks(parts, "<th")
 		model := &mockChat{responses: []mockResponse{{chunks: chunks}}}
-		body, calls, _, events, err, state := runSynthesisWithRecorder(t, model, 0, nil)
+		body, calls, _, events, state, err := runSynthesisWithRecorder(t, model, 0, nil)
 		require.NoError(t, err)
 		require.True(t, state.IsComplete)
 		require.Equal(t, joined+"<th", state.FinalAnswer)
