@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -11,11 +12,32 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// The controlled request clock expires only after the callback enters its gate.
+// No wall-clock race is needed to reach the deadline checkpoint under test.
+type publicationDeadlineGate struct {
+	context.Context
+	done     chan struct{}
+	once     sync.Once
+	deadline time.Time
+}
+
+func (c *publicationDeadlineGate) Deadline() (time.Time, bool) { return c.deadline, true }
+func (c *publicationDeadlineGate) Done() <-chan struct{}       { return c.done }
+func (c *publicationDeadlineGate) Err() error {
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return c.Context.Err()
+	}
+}
+func (c *publicationDeadlineGate) expire() { c.once.Do(func() { close(c.done) }) }
+
 func TestScopedStreamServerParentCheckpointKeepsDeadlineCause(t *testing.T) {
 	h, root, stream, messages, base, _, _ := scopedStreamFixture(t)
-	parent, cancel := context.WithTimeout(root, 100*time.Millisecond)
-	defer cancel()
-	stream.cancel = cancel
+	parent := &publicationDeadlineGate{Context: root, done: make(chan struct{}), deadline: time.Now().Add(time.Hour)}
+	defer parent.expire()
+	stream.cancel = parent.expire
 	entered := make(chan struct{})
 	stream.setKnowledgeEvidenceProvider(func(ctx context.Context) (types.References, error) {
 		close(entered)
@@ -40,6 +62,7 @@ func TestScopedStreamServerParentCheckpointKeepsDeadlineCause(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("real synchronous callback did not reach the controlled gate")
 	}
+	parent.expire()
 	var err error
 	select {
 	case err = <-finished:

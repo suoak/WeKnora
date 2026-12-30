@@ -52,7 +52,8 @@ func TestParentPublicationDeadlineRequiresPendingSameFrameAndPureCause(t *testin
 	require.True(t, IsParentPublicationDeadline(work, err))
 	require.True(t, IsParentPublicationDeadline(work, fmt.Errorf("synthetic wrapper: %w", err)))
 	require.False(t, IsUncommittedPhaseDeadline(err), "a parent deadline never admits recovery")
-	require.False(t, IsParentPublicationDeadline(context.Background(), err), "a context without a frame has no capability")
+	require.False(t, IsParentPublicationDeadline(context.Background(), err),
+		"a context without a frame has no capability")
 	require.False(t, IsParentPublicationDeadline(work, context.DeadlineExceeded))
 	require.False(t, IsParentPublicationDeadline(work, errors.Join(err, context.DeadlineExceeded)))
 	require.False(t, IsParentPublicationDeadline(work, errors.Join(err, errors.New("synthetic denial"))))

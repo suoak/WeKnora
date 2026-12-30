@@ -24,7 +24,9 @@ func TestSynthesisBudgetLogsDropExternalRequestFields(t *testing.T) {
 	logSynthesisBudget("synthesis_budget_end", fields)
 	text := output.String()
 	require.Contains(t, text, "synthesis_budget_end")
-	for _, marker := range []string{"external-synthesis-request", "external-synthesis-identity", "external-synthesis-body"} {
+	for _, marker := range []string{
+		"external-synthesis-request", "external-synthesis-identity", "external-synthesis-body",
+	} {
 		require.NotContains(t, text, marker)
 	}
 }

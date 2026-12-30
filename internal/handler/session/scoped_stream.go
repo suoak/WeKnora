@@ -191,9 +191,6 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 		err := service.ClearMessageEvidence(clearCtx, session, message)
 		logScopedProofClear(ctx, clearStarted, err)
 		cancel()
-		if err != nil {
-			return err
-		}
 		if event.Type == types.ResponseTypeError {
 			event.Content = scopedStreamErrorMessage(s.getFailureTerminal())
 			event.Data = map[string]interface{}{"failure": s.getFailureTerminal()}
@@ -204,7 +201,8 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 				"message_id": event.Data["message_id"],
 			})
 		}
-		return m.StreamManager.AppendEvent(context.WithoutCancel(store), session, message, event)
+		appendErr := m.StreamManager.AppendEvent(context.WithoutCancel(store), session, message, event)
+		return errors.Join(err, appendErr)
 	}
 	if s.proofSealed {
 		failed("proof_sealed", time.Now(), access.ErrForbidden)
@@ -388,17 +386,18 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 	clearStarted := time.Now()
 	err := service.ClearMessageEvidence(clearCtx, session, message)
 	logScopedProofClear(ctx, clearStarted, err)
-	if err != nil {
-		return err
-	}
-	_ = m.StreamManager.AppendEvent(clearCtx, session, message, interfaces.StreamEvent{
+	appendErr := m.StreamManager.AppendEvent(clearCtx, session, message, interfaces.StreamEvent{
 		Type: types.ResponseTypeError, Content: scopedStreamErrorMessage(failure), Done: true, Timestamp: time.Now(),
 		Data: map[string]interface{}{"failure": m.stream.getFailureTerminal()},
 	})
+	failureErr := access.ErrForbidden
 	if parentOnly && parentDeadline != nil && !denied {
-		return parentDeadline
+		failureErr = parentDeadline
 	}
-	return access.ErrForbidden
+	if err != nil || appendErr != nil {
+		return errors.Join(failureErr, err, appendErr)
+	}
+	return failureErr
 }
 
 // safeFailureTerminalValue normalizes a whitelisted terminal carried in event
