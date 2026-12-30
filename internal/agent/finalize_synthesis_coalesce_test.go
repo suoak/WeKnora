@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
@@ -129,62 +130,65 @@ func (m *synthesisPacedChat) ChatStream(
 // identical text, fewer synchronous callbacks and proportionally less handler
 // wait. It also records the observed values for the verification report.
 func TestFinalSynthesisCoalescesSlowSubscriberWithSameInput(t *testing.T) {
-	parts := make([]string, 0, 24)
-	var original strings.Builder
-	for i := 0; i < 24; i++ {
-		part := fmt.Sprintf("%02dab", i)
-		parts = append(parts, part)
-		original.WriteString(part)
-	}
-	const tail = "Z"
-	original.WriteString(tail)
-	chunks := synthesisVisibleChunks(parts, tail)
-	const slowDelay = 2 * time.Millisecond
+	synctest.Test(t, func(t *testing.T) {
+		parts := make([]string, 0, 24)
+		var original strings.Builder
+		for i := 0; i < 24; i++ {
+			part := fmt.Sprintf("%02dab", i)
+			parts = append(parts, part)
+			original.WriteString(part)
+		}
+		const tail = "Z"
+		original.WriteString(tail)
+		chunks := synthesisVisibleChunks(parts, tail)
+		const slowDelay = 2 * time.Millisecond
 
-	run := func(t *testing.T, delay time.Duration) (*synthesisAnswerRecorder, string, int, time.Duration,
-		[]event.AgentFinalAnswerData,
-	) {
-		t.Helper()
-		model := &mockChat{responses: []mockResponse{{chunks: chunks}}}
-		engine := newTestEngine(t, model)
-		recorder := &synthesisAnswerRecorder{delay: delay}
-		recorder.attach(engine)
-		state := &types.AgentState{}
-		err := engine.streamFinalAnswerToEventBus(
-			context.Background(), "synthetic query", state, "session", emptyMessages())
-		require.NoError(t, err)
-		require.True(t, state.IsComplete)
-		require.Equal(t, original.String(), state.FinalAnswer)
-		body, calls, wait, events := recorder.snapshot()
-		return recorder, body, calls, wait, events
-	}
+		run := func(t *testing.T, delay time.Duration) (*synthesisAnswerRecorder, string, int, time.Duration,
+			[]event.AgentFinalAnswerData,
+		) {
+			t.Helper()
+			model := &mockChat{responses: []mockResponse{{chunks: chunks}}}
+			engine := newTestEngine(t, model)
+			recorder := &synthesisAnswerRecorder{delay: delay}
+			recorder.attach(engine)
+			state := &types.AgentState{}
+			err := engine.streamFinalAnswerToEventBus(
+				context.Background(), "synthetic query", state, "session", emptyMessages())
+			require.NoError(t, err)
+			require.True(t, state.IsComplete)
+			require.Equal(t, original.String(), state.FinalAnswer)
+			body, calls, wait, events := recorder.snapshot()
+			return recorder, body, calls, wait, events
+		}
 
-	_, fastBody, fastCalls, _, fastEvents := run(t, 0)
-	slowRecorder, slowBody, slowCalls, slowWait, slowEvents := run(t, slowDelay)
-	require.Equal(t, original.String(), fastBody, "fast body must equal the original input text")
-	require.Equal(t, original.String(), slowBody, "slow body must equal the original input text")
-	require.Equal(t, fastBody, slowBody, "changing subscriber speed must not change the text")
-	require.Equal(t, fastCalls, slowCalls, "callback count depends on chunks, not subscriber speed")
-	require.Less(t, slowCalls, len(chunks), "coalescing must remove redundant synchronous callbacks")
-	require.GreaterOrEqual(t, slowCalls, 2, "at least first content and terminal Done are published")
-	require.LessOrEqual(t, slowCalls, 5, "bounded coalescing keeps callbacks far below raw chunk count")
-	require.Equal(t, 1, synthesisAnswerDoneCount(slowEvents))
-	require.Equal(t, parts[0], slowEvents[0].Content, "the first visible character is immediate")
-	require.False(t, slowEvents[0].Done)
-	require.Equal(t, 1, synthesisAnswerDoneCount(fastEvents))
-	naiveWait := time.Duration(len(chunks)) * slowDelay
-	require.Less(t, slowWait, naiveWait/2,
-		"slow subscriber cumulative wait must shrink with the callback count")
-	t.Logf("slow subscriber comparison: text_equal=%v raw_chunks=%d fast_callbacks=%d slow_callbacks=%d "+
-		"slow_wait=%s naive_wait=%s", fastBody == slowBody, len(chunks), fastCalls, slowCalls,
-		slowWait, naiveWait)
+		_, fastBody, fastCalls, _, fastEvents := run(t, 0)
+		slowRecorder, slowBody, slowCalls, slowWait, slowEvents := run(t, slowDelay)
+		naiveWait := time.Duration(len(chunks)) * slowDelay
+		t.Logf("slow subscriber comparison: text_equal=%v raw_chunks=%d fast_callbacks=%d "+
+			"slow_callbacks=%d slow_wait=%s naive_wait=%s fast_done=%d slow_done=%d",
+			fastBody == slowBody && slowBody == original.String(), len(chunks), fastCalls, slowCalls,
+			slowWait, naiveWait, synthesisAnswerDoneCount(fastEvents), synthesisAnswerDoneCount(slowEvents))
+		require.Equal(t, original.String(), fastBody, "fast body must equal the original input text")
+		require.Equal(t, original.String(), slowBody, "slow body must equal the original input text")
+		require.Equal(t, fastBody, slowBody, "changing subscriber speed must not change the text")
+		require.Equal(t, fastCalls, slowCalls, "callback count depends on chunks, not subscriber speed")
+		require.Less(t, slowCalls, len(chunks), "coalescing must remove redundant synchronous callbacks")
+		require.GreaterOrEqual(t, slowCalls, 2, "at least first content and terminal Done are published")
+		require.LessOrEqual(t, slowCalls, 5, "bounded coalescing keeps callbacks far below raw chunk count")
+		require.Equal(t, 1, synthesisAnswerDoneCount(slowEvents))
+		require.Equal(t, parts[0], slowEvents[0].Content, "the first visible character is immediate")
+		require.False(t, slowEvents[0].Done)
+		require.Equal(t, 1, synthesisAnswerDoneCount(fastEvents))
+		require.Less(t, slowWait, naiveWait/2,
+			"slow subscriber cumulative wait must shrink with the callback count")
 
-	// No asynchronous publication: after the synchronous call returns, no
-	// further callback may arrive from a timer or goroutine.
-	time.Sleep(15 * time.Millisecond)
-	_, callsAfterWait, _, eventsAfterWait := slowRecorder.snapshot()
-	require.Equal(t, slowCalls, callsAfterWait, "all callbacks are synchronous and complete before return")
-	require.Len(t, eventsAfterWait, slowCalls)
+		// No asynchronous publication: after the synchronous call returns, no
+		// further callback may arrive from a timer or goroutine.
+		time.Sleep(15 * time.Millisecond)
+		_, callsAfterWait, _, eventsAfterWait := slowRecorder.snapshot()
+		require.Equal(t, slowCalls, callsAfterWait, "all callbacks are synchronous and complete before return")
+		require.Len(t, eventsAfterWait, slowCalls)
+	})
 }
 
 func runSynthesisWithRecorder(
@@ -222,9 +226,14 @@ func TestFinalSynthesisFlushBounds(t *testing.T) {
 		require.True(t, state.IsComplete)
 		require.Equal(t, "firstsecondthird", state.FinalAnswer)
 		require.Equal(t, state.FinalAnswer, body)
-		require.LessOrEqual(t, calls, 3, "elapsed sparse chunk flushes without one callback per chunk")
+		require.Equal(t, 4, calls, "first, timer-flushed second, third, then terminal Done")
 		require.GreaterOrEqual(t, elapsed, 180*time.Millisecond, "fixture actually crossed the hold window")
 		require.Equal(t, "first", events[0].Content, "first visible chunk is not held")
+		require.Equal(t, "second", events[1].Content, "paused second chunk flushes on the hold timer")
+		require.False(t, events[1].Done)
+		require.Equal(t, "third", events[2].Content, "third chunk remains its own buffered increment")
+		require.False(t, events[2].Done)
+		require.True(t, events[3].Done, "only the validated provider terminal emits Done")
 		require.Equal(t, 1, synthesisAnswerDoneCount(events))
 	})
 
@@ -264,19 +273,32 @@ func TestFinalSynthesisFlushBounds(t *testing.T) {
 		require.Equal(t, "firstprepost", state.FinalAnswer)
 		require.Equal(t, state.FinalAnswer, body)
 		require.Equal(t, 1, synthesisAnswerDoneCount(events))
-		preIndex, postIndex := -1, -1
-		for i, item := range events {
-			if item.Content == "pre" && preIndex < 0 {
-				preIndex = i
-			}
-			if item.Content == "post" && postIndex < 0 {
-				postIndex = i
-			}
-		}
-		require.GreaterOrEqual(t, preIndex, 0, "content before a thought segment flushes at the boundary")
-		require.GreaterOrEqual(t, postIndex, 0, "content after a thought segment starts a new segment")
+		require.Equal(t, []string{"first", "p", "repost"}, synthesisNonDoneContents(events),
+			"the decoder holds the res:// prefix suffix re across the thought boundary")
 		for _, item := range events {
 			require.NotContains(t, item.Content, "prepost", "never merge across a thought segment")
+		}
+	})
+
+	t.Run("thinking_segment_boundary_decoded_prefix", func(t *testing.T) {
+		chunks := []types.StreamResponse{
+			{ResponseType: types.ResponseTypeAnswer, Content: "first"},
+			{ResponseType: types.ResponseTypeAnswer, Content: "prefix"},
+			{ResponseType: types.ResponseTypeThinking, Content: "thought"},
+			{ResponseType: types.ResponseTypeAnswer, Content: "suffix"},
+			{ResponseType: types.ResponseTypeAnswer, Done: true, FinishReason: "stop"},
+		}
+		model := &mockChat{responses: []mockResponse{{chunks: chunks}}}
+		body, _, _, events, err, state := runSynthesisWithRecorder(t, model, 0, nil)
+		require.NoError(t, err)
+		require.True(t, state.IsComplete)
+		require.Equal(t, "firstprefixsuffix", state.FinalAnswer)
+		require.Equal(t, state.FinalAnswer, body)
+		require.Equal(t, 1, synthesisAnswerDoneCount(events))
+		require.Equal(t, []string{"first", "prefix", "suffix"}, synthesisNonDoneContents(events),
+			"text before the thought segment flushes independently of the next segment")
+		for _, item := range events {
+			require.NotContains(t, item.Content, "prefixsuffix", "never merge across a thought segment")
 		}
 	})
 
@@ -366,6 +388,16 @@ func TestFinalSynthesisCancellationDiscardsBufferedRemainder(t *testing.T) {
 	require.Equal(t, calls, callsAfterWait, "cancellation publishes no delayed remainder")
 }
 
+func synthesisNonDoneContents(events []event.AgentFinalAnswerData) []string {
+	out := make([]string, 0, len(events))
+	for _, item := range events {
+		if !item.Done {
+			out = append(out, item.Content)
+		}
+	}
+	return out
+}
+
 func TestFinalSynthesisSubscriberFailureDiscardsRemainder(t *testing.T) {
 	subscriberErr := errors.New("synthetic slow subscriber rejected publication")
 	model := &mockChat{responses: []mockResponse{{chunks: synthesisVisibleChunks(
@@ -391,11 +423,33 @@ func TestFinalSynthesisSubscriberFailureDiscardsRemainder(t *testing.T) {
 	require.False(t, state.IsComplete)
 	require.Empty(t, state.FinalAnswer)
 	require.Zero(t, done)
-	require.Equal(t, []string{"ok", "buffermore"}, attempts,
-		"the single coalesced remainder is attempted once then discarded on failure")
+	require.Equal(t, []string{"ok", "buffermo"}, attempts,
+		"the decoder holds the trailing res:// prefix re; the coalesced remainder is attempted once")
 	require.Len(t, attempts, 2)
 	time.Sleep(15 * time.Millisecond)
 	require.Len(t, attempts, 2, "no asynchronous retry after a synchronous subscriber failure")
+}
+
+func TestFinalSynthesisDecoderHoldoverTailOnSuccess(t *testing.T) {
+	model := &mockChat{responses: []mockResponse{{chunks: synthesisVisibleChunks(
+		[]string{"ok", "buffer", "more"}, "")}}}
+	engine := newTestEngine(t, model)
+	recorder := &synthesisAnswerRecorder{}
+	recorder.attach(engine)
+	state := &types.AgentState{}
+	err := engine.streamFinalAnswerToEventBus(
+		context.Background(), "synthetic query", state, "session", emptyMessages())
+	require.NoError(t, err)
+	require.True(t, state.IsComplete)
+	require.Equal(t, "okbuffermore", state.FinalAnswer)
+	body, calls, _, events := recorder.snapshot()
+	require.Equal(t, state.FinalAnswer, body, "held decoder suffix is restored exactly once")
+	require.Equal(t, 3, calls, "first, coalesced middle, and validated terminal Done")
+	require.Equal(t, []string{"ok", "buffermo"}, synthesisNonDoneContents(events))
+	last := events[len(events)-1]
+	require.True(t, last.Done)
+	require.Equal(t, "re", last.Content, "the decoder-held suffix rides only the validated terminal Done")
+	require.Equal(t, 1, synthesisAnswerDoneCount(events))
 }
 
 func TestFinalSynthesisCompletionFailureDiscardsBufferedRemainder(t *testing.T) {
