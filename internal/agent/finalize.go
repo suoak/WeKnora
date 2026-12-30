@@ -327,7 +327,12 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		return err
 	}
 	if err := event.CheckPublication(ctx); err != nil {
-		return err
+		// The stream already validated a whole answer. A child deadline can
+		// still stop uncommitted tail parts, but a single terminal frame
+		// remains eligible for the parent and live reference checks below.
+		if len(terminalParts) > 1 || err != context.DeadlineExceeded || ctx.Err() != context.DeadlineExceeded {
+			return err
+		}
 	}
 	if err := event.PublicationFailure(ctx); err != nil {
 		return err
