@@ -40,7 +40,9 @@ func TestScopedStreamEarlyParentDeadlinePreservesCommittedReplay(t *testing.T) {
 	require.Empty(t, handler.finalAnswer)
 	require.Zero(t, messages.gets, "an early checkpoint needs no storage access")
 	require.Equal(t, "committed answer", messages.row.Content)
-	require.True(t, messages.row.ExecutionContext.KnowledgeEvidenceVerified, "repository clear is a no-op on completed rows")
+	require.True(t, messages.row.ExecutionContext.KnowledgeEvidenceVerified,
+		"repository clear is a no-op on completed rows",
+	)
 
 	replay := continueScopedFixture(root, t, h, "")
 	require.Equal(t, http.StatusOK, replay.Code)
@@ -80,7 +82,9 @@ func TestScopedStreamParentDeadlineConfirmsClearOutcome(t *testing.T) {
 	for _, mode := range []string{"success_wins_row_lock", "read_failed", "nil_without_seal"} {
 		t.Run(mode, func(t *testing.T) {
 			h, root, stream, messages, base, _, refs := scopedStreamFixture(t)
-			parent := &publicationDeadlineGate{Context: root, done: make(chan struct{}), deadline: time.Now().Add(time.Hour)}
+			parent := &publicationDeadlineGate{
+				Context: root, done: make(chan struct{}), deadline: time.Now().Add(time.Hour),
+			}
 			defer parent.expire()
 			stream.setKnowledgeEvidenceProvider(func(ctx context.Context) (types.References, error) {
 				require.Equal(t, 1, messages.gets, "the initial pending state was read before the deadline")
