@@ -217,6 +217,9 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 		return nil
 	}
 	if err := eventbus.CheckPublication(ctx); err != nil {
+		if eventbus.IsParentPublicationDeadline(ctx, err) {
+			return m.failLocked(store, session, message, service, err)
+		}
 		return err
 	}
 	row, err := m.handler.streamAuthMessage(store, session, message)
@@ -296,12 +299,33 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 		return phaseErr
 	}
 	var failure *types.MessageExecutionTerminal
+	var parentDeadline error
+	parentOnly := true
+	denied := false
+	for _, err := range cause {
+		if err == nil {
+			continue
+		}
+		if eventbus.IsParentPublicationDeadline(ctx, err) {
+			parentDeadline = err
+		} else {
+			parentOnly = false
+		}
+		denied = denied || errors.Is(err, access.ErrForbidden) || errors.Is(err, access.ErrUnauthorized) ||
+			access.IsNonTimeoutWebKnowledgeCoverageFailure(err)
+	}
+	if parentOnly && parentDeadline != nil && !denied {
+		failure = &types.MessageExecutionTerminal{
+			State: types.MessageExecutionTerminalStateFailed, Code: "deadline_exceeded",
+			Stage: "agent_execution", StopReason: "overall_deadline", DeadlineOrigin: "parent",
+		}
+	}
 	for _, err := range cause {
 		// Only an explicit strict Web coverage timeout (or a typed web search
 		// timeout) is attributed to web_search_budget. A bare
 		// context.DeadlineExceeded from a frame check or a DB read is not a
 		// web search timeout and keeps the access_denied default below.
-		if err != nil && access.IsWebKnowledgeCoverageTimeout(err) {
+		if failure == nil && !denied && err != nil && access.IsWebKnowledgeCoverageTimeout(err) {
 			failure = &types.MessageExecutionTerminal{
 				State: types.MessageExecutionTerminalStateFailed, Code: "coverage_timeout",
 				Stage: "agent_execution", StopReason: "coverage_timeout",
@@ -330,6 +354,9 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 		Type: types.ResponseTypeError, Content: scopedStreamErrorMessage(failure), Done: true, Timestamp: time.Now(),
 		Data: map[string]interface{}{"failure": m.stream.getFailureTerminal()},
 	})
+	if parentOnly && parentDeadline != nil && !denied {
+		return parentDeadline
+	}
 	return access.ErrForbidden
 }
 

@@ -29,6 +29,54 @@ func (*phasePublicationDeadline) Error() string {
 }
 func (*phasePublicationDeadline) Unwrap() error { return context.DeadlineExceeded }
 
+// This result can be minted only by a pending frame's server checkpoint. It
+// retains that frame's identity so a query/write cannot borrow another frame's
+// timeout provenance. It carries no source, request or authorization identity.
+type parentPublicationDeadline struct{ frame *publicationFrame }
+
+func (*parentPublicationDeadline) Error() string { return "pending publication parent deadline" }
+func (*parentPublicationDeadline) Unwrap() error { return context.DeadlineExceeded }
+
+// IsParentPublicationDeadline accepts only a same-frame, still-pending server
+// parent checkpoint. Mixed, bare query and uncertain write errors are rejected.
+func IsParentPublicationDeadline(ctx context.Context, err error) bool {
+	if ctx == nil || errors.Is(err, context.Canceled) {
+		return false
+	}
+	f, _ := ctx.Value(publicationKey{}).(*publicationFrame)
+	if f == nil {
+		return false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.writing || f.published {
+		return false
+	}
+	return onlyParentPublicationDeadline(err, f)
+}
+
+func onlyParentPublicationDeadline(err error, frame *publicationFrame) bool {
+	if result, ok := err.(*parentPublicationDeadline); ok {
+		return result.frame == frame
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		causes := joined.Unwrap()
+		if len(causes) == 0 {
+			return false
+		}
+		for _, cause := range causes {
+			if !onlyParentPublicationDeadline(cause, frame) {
+				return false
+			}
+		}
+		return true
+	}
+	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
+		return onlyParentPublicationDeadline(wrapped.Unwrap(), frame)
+	}
+	return false
+}
+
 // IsUncommittedPhaseDeadline recognizes only our own pending-frame result.
 func IsUncommittedPhaseDeadline(err error) bool {
 	if _, ok := err.(*phasePublicationDeadline); ok {
@@ -178,9 +226,15 @@ func deadlineReached(ctx context.Context) bool {
 func (f *publicationFrame) check(ctx context.Context) error {
 	for _, root := range []context.Context{f.parent, f.authority} {
 		if err := root.Err(); err != nil {
+			if err == context.DeadlineExceeded && !f.writing && !f.published {
+				return &parentPublicationDeadline{frame: f}
+			}
 			return err
 		}
 		if deadlineReached(root) {
+			if !f.writing && !f.published {
+				return &parentPublicationDeadline{frame: f}
+			}
 			return context.DeadlineExceeded
 		}
 	}
