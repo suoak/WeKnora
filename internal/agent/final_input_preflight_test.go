@@ -82,6 +82,9 @@ func finalInputFitWindow(e *AgentEngine, messages []chat.Message) int {
 func finalInputLog(t *testing.T, e *AgentEngine, before []chat.Message, model *finalInputProbe) {
 	t.Helper()
 	encoded := finalInputExpected(e, before)
+	raw := append(append([]chat.Message(nil), before...),
+		chat.Message{Role: "user", Content: defaultFinalAnswerPrompt})
+	rawTokens := e.tokenEstimator.EstimateMessages(raw)
 	data, err := json.Marshal(encoded)
 	require.NoError(t, err)
 	beforeTokens := e.tokenEstimator.EstimateMessages(encoded)
@@ -94,10 +97,11 @@ func finalInputLog(t *testing.T, e *AgentEngine, before []chat.Message, model *f
 		afterBytes, afterMessages = len(dataAfter), len(sent)
 		completionSent = model.opts[len(model.opts)-1].MaxCompletionTokens
 	}
-	t.Logf("encoded before messages=%d message_json_bytes=%d estimated_tokens=%d; logical_calls=%d "+
+	t.Logf("raw estimated_tokens=%d; encoded before messages=%d message_json_bytes=%d estimated_tokens=%d; "+
+		"logical_calls=%d "+
 		"captured after messages=%d message_json_bytes=%d estimated_tokens=%d "+
 		"window=%d requested_completion=%d actual_completion=%d (HTTP not observed)",
-		len(encoded), len(data), beforeTokens, model.logicalCalls, afterMessages, afterBytes, afterTokens,
+		rawTokens, len(encoded), len(data), beforeTokens, model.logicalCalls, afterMessages, afterBytes, afterTokens,
 		e.config.MaxContextTokens, e.getCompletionTokenBudget(), completionSent)
 }
 
@@ -220,6 +224,11 @@ func TestFinalInputPreflightCountsEncodedInput(t *testing.T) {
 		chat.Message{Role: "user", Content: defaultFinalAnswerPrompt})
 	require.Greater(t, e.tokenEstimator.EstimateMessages(raw), e.tokenEstimator.EstimateMessages(encoded))
 	e.config.MaxContextTokens = finalInputFitWindow(e, messages)
+	available := e.config.MaxContextTokens - contextSafetyTokens - e.tokenEstimator.EstimateMessages(encoded)
+	require.Equal(t, 64, available, "the encoded request has room for the full configured completion")
+	legacyAvailable := e.config.MaxContextTokens - contextSafetyTokens - e.tokenEstimator.EstimateMessages(raw)
+	require.LessOrEqual(t, legacyAvailable, 0, "the old pre-encoding estimate incorrectly exhausted this space")
+	require.Equal(t, 1, e.clampCompletionBudgetToContext(e.tokenEstimator.EstimateMessages(raw)))
 	err := e.streamFinalAnswerToEventBus(t.Context(), "compare", &types.AgentState{}, "s", messages)
 	finalInputLog(t, e, messages, model)
 	require.NoError(t, err)
