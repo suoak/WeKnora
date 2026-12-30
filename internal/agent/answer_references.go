@@ -87,7 +87,7 @@ func (e *AgentEngine) emitAnswerReferences(
 	if e == nil || e.eventBus == nil || len(refs) == 0 {
 		return nil
 	}
-	return e.eventBus.Emit(ctx, event.Event{
+	return e.emitSynthesisPublication(ctx, event.Event{
 		ID:        generateEventID("references"),
 		Type:      event.EventAgentReferences,
 		SessionID: sessionID,

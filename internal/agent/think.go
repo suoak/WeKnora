@@ -16,6 +16,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/modelcontext"
 	"github.com/Tencent/WeKnora/internal/models/chat"
+	"github.com/Tencent/WeKnora/internal/synthesistiming"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -181,7 +182,9 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 	stallTimeout := e.getLLMStallTimeout()
 	stalled, stopWatchdog := watchStreamStall(llmCtx, llmCancel, stallTimeout, &lastChunkAt)
 	defer stopWatchdog()
+	call := synthesistiming.Start(ctx, synthesistiming.ChatStream)
 	stream, err := e.chatModel.ChatStream(llmCtx, messages, opts)
+	call.End(err)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
