@@ -100,6 +100,10 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	// into user instructions during error recovery or iteration-limit synthesis.
 	messages := append([]chat.Message(nil), conversation...)
 	messages = append(messages, chat.Message{Role: "user", Content: userPrompt})
+	messages, budget, err := e.prepareFinalInput(ctx, messages)
+	if err != nil {
+		return err
+	}
 
 	// Generate a single ID for this entire final answer stream
 	answerID := generateEventID("answer")
@@ -160,7 +164,6 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		},
 	}
 
-	budget := e.clampCompletionBudgetToContext(e.tokenEstimator.EstimateMessages(messages))
 	// Tool-free synthesis defaults to explicit thinking off without mutating
 	// the configured user preference. A protocol client with proven legacy
 	// built-in eligibility may adopt this server-only snapshot instead.
