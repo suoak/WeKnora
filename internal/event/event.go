@@ -181,6 +181,7 @@ func (eb *EventBus) Emit(ctx context.Context, event Event) error {
 	// Sync mode: execute handlers sequentially
 	for _, handler := range handlers {
 		if err := handler(ctx, event); err != nil {
+			recordPublicationFailure(ctx, err)
 			return fmt.Errorf("event handler failed for %s: %w", event.Type, err)
 		}
 	}

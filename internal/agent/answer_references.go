@@ -83,11 +83,11 @@ func (e *AgentEngine) answerReferences(
 
 func (e *AgentEngine) emitAnswerReferences(
 	ctx context.Context, sessionID string, refs []*types.SearchResult,
-) {
+) error {
 	if e == nil || e.eventBus == nil || len(refs) == 0 {
-		return
+		return nil
 	}
-	_ = e.eventBus.Emit(ctx, event.Event{
+	return e.eventBus.Emit(ctx, event.Event{
 		ID:        generateEventID("references"),
 		Type:      event.EventAgentReferences,
 		SessionID: sessionID,
@@ -481,11 +481,22 @@ func retrievalSourceLocators(values map[string]any) types.SourceLocators {
 func (e *AgentEngine) commitAnswerReferences(
 	ctx context.Context, state *types.AgentState, answer, sessionID string,
 ) error {
+	// References remain candidates until every synchronous subscriber accepts
+	// the source frame. A failed callback must not leave committed turn refs.
+	state.KnowledgeRefs = nil
+	if err := event.PublicationFailure(ctx); err != nil {
+		return err
+	}
 	refs, err := e.answerReferences(ctx, state, answer)
 	if err != nil {
 		return err
 	}
+	if err := e.emitAnswerReferences(ctx, sessionID, refs); err != nil {
+		if failure := event.PublicationFailure(ctx); failure != nil {
+			return failure
+		}
+		return err
+	}
 	state.KnowledgeRefs = refs
-	e.emitAnswerReferences(ctx, sessionID, refs)
 	return nil
 }

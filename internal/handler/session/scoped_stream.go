@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	eventbus "github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/storageurl"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -215,6 +216,9 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 		s.proofFinished = true
 		return nil
 	}
+	if err := eventbus.CheckPublication(ctx); err != nil {
+		return err
+	}
 	row, err := m.handler.streamAuthMessage(store, session, message)
 	if err != nil {
 		return err
@@ -259,7 +263,13 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 	if err := m.handler.checkScopedStreamFrame(store, session, message); err != nil {
 		return m.failLocked(store, session, message, service, err)
 	}
-	return m.StreamManager.AppendEvent(ctx, session, message, event)
+	err = eventbus.CommitPublication(ctx, func() error {
+		return m.StreamManager.AppendEvent(ctx, session, message, event)
+	})
+	if err != nil {
+		return m.failLocked(store, session, message, service, err)
+	}
+	return nil
 }
 
 // failLocked seals a scoped stream whose source proof cannot be verified. The
@@ -268,6 +278,23 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, message string,
 	service interfaces.MessageStreamEvidenceService, cause ...error,
 ) error {
+	// Only a pending frame cancelled by its own verified phase timer can
+	// leave the authorization parent alive for the existing bounded finalizer.
+	var phaseErr error
+	for _, cause := range cause {
+		if cause == nil {
+			continue
+		}
+		err := cause
+		if !eventbus.IsUncommittedPhaseDeadline(err) {
+			phaseErr = nil
+			break
+		}
+		phaseErr = err
+	}
+	if phaseErr != nil {
+		return phaseErr
+	}
 	var failure *types.MessageExecutionTerminal
 	for _, err := range cause {
 		// Only an explicit strict Web coverage timeout (or a typed web search
