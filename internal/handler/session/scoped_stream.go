@@ -11,6 +11,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	eventbus "github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/storageurl"
+	"github.com/Tencent/WeKnora/internal/synthesistiming"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
@@ -190,6 +191,24 @@ type scopedProofStreamManager struct {
 	tenant  uint64
 }
 
+// Observe the actual underlying append, including failure delivery, without
+// changing its context, admission or uncertain-write handling.
+func (m *scopedProofStreamManager) appendMeasured(ctx context.Context, session, message string,
+	frame interfaces.StreamEvent,
+) error {
+	span := synthesistiming.Start(ctx, synthesistiming.Append)
+	err := m.StreamManager.AppendEvent(ctx, session, message, frame)
+	span.End(err)
+	return err
+}
+
+func (m *scopedProofStreamManager) liveProofMeasured(ctx context.Context, session, message string) error {
+	span := synthesistiming.Start(ctx, synthesistiming.LiveProof)
+	err := m.handler.checkScopedStreamFrame(ctx, session, message)
+	span.End(err)
+	return err
+}
+
 func sameStreamEvidence(a, b types.References) bool {
 	return types.KnowledgeEvidenceExtends(a, b) && types.KnowledgeEvidenceExtends(b, a)
 }
@@ -217,7 +236,7 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 	}
 	if s.proofFinished {
 		if event.Type == types.ResponseTypeSessionTitle {
-			return m.StreamManager.AppendEvent(ctx, session, message, event)
+			return m.appendMeasured(ctx, session, message, event)
 		}
 		failed("proof_finished", time.Now(), access.ErrForbidden)
 		return access.ErrForbidden
@@ -265,7 +284,7 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 				"message_id": event.Data["message_id"],
 			})
 		}
-		appendErr := m.StreamManager.AppendEvent(appendCtx, session, message, event)
+		appendErr := m.appendMeasured(appendCtx, session, message, event)
 		return errors.Join(err, stateErr, appendErr)
 	}
 	if s.proofSealed {
@@ -273,7 +292,7 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 		return access.ErrForbidden
 	}
 	if streamSourceFree(event.Type) {
-		return m.StreamManager.AppendEvent(ctx, session, message, event)
+		return m.appendMeasured(ctx, session, message, event)
 	}
 	if event.Type == types.ResponseTypeComplete {
 		started := time.Now()
@@ -283,12 +302,12 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 			return access.ErrForbidden
 		}
 		started = time.Now()
-		if err := m.handler.checkScopedStreamFrame(store, session, message); err != nil {
+		if err := m.liveProofMeasured(store, session, message); err != nil {
 			failed("complete_live_proof", started, err)
 			return err
 		}
 		started = time.Now()
-		if err := m.StreamManager.AppendEvent(ctx, session, message, event); err != nil {
+		if err := m.appendMeasured(ctx, session, message, event); err != nil {
 			failed("complete_append", started, err)
 			return err
 		}
@@ -364,13 +383,13 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 	// Includes cross-process terminal clearing and live grant revocation even
 	// when this producer's closure has not changed since the last append.
 	started = time.Now()
-	if err := m.handler.checkScopedStreamFrame(store, session, message); err != nil {
+	if err := m.liveProofMeasured(store, session, message); err != nil {
 		failed("live_proof", started, err)
 		return m.failLocked(store, session, message, service, err)
 	}
 	started = time.Now()
 	err = eventbus.CommitPublication(ctx, func() error {
-		return m.StreamManager.AppendEvent(ctx, session, message, event)
+		return m.appendMeasured(ctx, session, message, event)
 	})
 	if err != nil {
 		failed("source_append", started, err)
@@ -473,7 +492,7 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 	if trustedDeadline && err != nil {
 		frame.Data[scopedClearUnconfirmed] = true
 	}
-	appendErr := m.StreamManager.AppendEvent(clearCtx, session, message, frame)
+	appendErr := m.appendMeasured(clearCtx, session, message, frame)
 	if err != nil || stateErr != nil || appendErr != nil {
 		return errors.Join(failureErr, err, stateErr, appendErr)
 	}

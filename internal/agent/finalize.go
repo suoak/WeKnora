@@ -14,6 +14,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/api"
 	"github.com/Tencent/WeKnora/internal/models/chat"
+	"github.com/Tencent/WeKnora/internal/synthesistiming"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -52,6 +53,11 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	conversation []chat.Message,
 	userPrompt string,
 ) (retErr error) {
+	ctx, timing := synthesistiming.Begin(ctx)
+	defer func() {
+		fields := timing.Close(retErr != nil, retErr == nil && state != nil && state.IsComplete)
+		common.PipelineInfo(context.Background(), "Agent", "synthesis_timing", fields)
+	}()
 	turn := executionFromContext(ctx)
 	if turn == nil {
 		// Without an explicit turn, the supplied context is the authorization
@@ -73,6 +79,9 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		}
 		turn.finishSynthesis(retErr)
 	}()
+	// Retrieval admission can rebuild work from the original authorization
+	// parent. Carry only the observation onto that unchanged admitted context.
+	work = timing.Attach(work)
 	ctx = event.CapturePublications(event.PublicationParent(work, turn.parent))
 	if turn.retrieval != nil && turn.retrieval.active() {
 		deadline, _ := ctx.Deadline()
@@ -110,7 +119,7 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		if content == "" {
 			return nil
 		}
-		return e.eventBus.Emit(ctx, event.Event{
+		return e.emitSynthesisPublication(ctx, event.Event{
 			ID: answerID, Type: event.EventAgentFinalAnswer, SessionID: sessionID,
 			Data: event.AgentFinalAnswerData{Content: content},
 		})
@@ -160,7 +169,6 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		},
 	}
 
-	budget := e.clampCompletionBudgetToContext(e.tokenEstimator.EstimateMessages(messages))
 	// Tool-free synthesis defaults to explicit thinking off without mutating
 	// the configured user preference. A protocol client with proven legacy
 	// built-in eligibility may adopt this server-only snapshot instead.
@@ -169,16 +177,15 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		thinking := *e.config.Thinking
 		configuredThinking = &thinking
 	}
-	llmResult, err := e.streamLLMToEventBusWithWait(
+	llmResult, err := e.streamLLMToEventBusWithInputCheck(
 		ctx,
 		messages,
 		&chat.ChatOptions{
-			Temperature:         e.config.Temperature,
-			MaxCompletionTokens: budget,
-			PromptCacheKey:      sessionID,
-			ToolChoice:          "none",
-			Thinking:            new(false),
-			ReasoningEffort:     api.ReasoningOff,
+			Temperature:     e.config.Temperature,
+			PromptCacheKey:  sessionID,
+			ToolChoice:      "none",
+			Thinking:        new(false),
+			ReasoningEffort: api.ReasoningOff,
 			FinalSynthesisPreferences: &api.FinalSynthesisPreferences{
 				Thinking: configuredThinking,
 				ReasoningEffort: chat.SanitizeReasoningEffort(
@@ -230,6 +237,7 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 			}
 		},
 		timerWait,
+		true,
 	)
 	// Parent authorization wins over both a provider result and a provider
 	// error. Only expiration of the bounded child phase can preserve a valid
@@ -346,7 +354,7 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	state.FinalAnswer = fullAnswer
 	state.IsComplete = true
 	// Only a validated, nonempty result may emit the single successful terminal.
-	_ = e.eventBus.Emit(event.AnswerCommitted(ctx), event.Event{
+	_ = e.emitSynthesisPublication(event.AnswerCommitted(ctx), event.Event{
 		ID: answerID, Type: event.EventAgentFinalAnswer, SessionID: sessionID,
 		Data: event.AgentFinalAnswerData{Content: terminalDoneContent, Done: true, Truncated: truncated},
 	})
@@ -356,6 +364,20 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		"answer_len": len(fullAnswer),
 	})
 	return nil
+}
+
+// This measures synchronous answer/reference subscribers, including Done.
+// Reference authorization is separate; scoped append/proof observations also
+// include failure events carrying this context. Outside synthesis it is a no-op
+// observation around the same synchronous emit.
+func (e *AgentEngine) emitSynthesisPublication(ctx context.Context, evt event.Event) error {
+	span := synthesistiming.Start(ctx, synthesistiming.Publication)
+	err := e.eventBus.Emit(ctx, evt)
+	span.End(err)
+	if err == nil {
+		synthesistiming.Observe(ctx, synthesistiming.FirstPublicationReturned)
+	}
+	return err
 }
 
 // handleMaxIterations generates a final answer when the agent loop exhausted all iterations

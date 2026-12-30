@@ -7,6 +7,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/models/rerank"
+	"github.com/Tencent/WeKnora/internal/synthesistiming"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -40,12 +41,21 @@ func (c *webKnowledgeGuardedChat) GetModelName() string { return c.inner.GetMode
 func (c *webKnowledgeGuardedChat) GetModelID() string   { return c.inner.GetModelID() }
 
 func validateWebModelEvidence(ctx context.Context) error {
+	return validateWebModelEvidenceAt(ctx, synthesistiming.GuardValidateEntry)
+}
+
+func validateWebModelEvidenceAt(ctx context.Context, stage synthesistiming.Stage) error {
+	lookup := synthesistiming.Start(ctx, synthesistiming.GuardScope)
 	scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx)
+	lookup.End(err)
 	if err != nil {
 		return err
 	}
 	if strict {
-		return scope.ValidateOutput(ctx)
+		span := synthesistiming.Start(ctx, stage)
+		err := scope.ValidateOutput(ctx)
+		span.End(err)
+		return err
 	}
 	return nil
 }
@@ -69,45 +79,67 @@ func (c *webKnowledgeGuardedChat) Chat(ctx context.Context, messages []chat.Mess
 func (c *webKnowledgeGuardedChat) ChatStream(ctx context.Context, messages []chat.Message,
 	opts *chat.ChatOptions,
 ) (<-chan types.StreamResponse, error) {
+	lifetime := synthesistiming.Start(ctx, synthesistiming.GuardStream)
 	if err := validateWebModelEvidence(ctx); err != nil {
+		lifetime.End(err)
 		return nil, err
 	}
 	providerCtx, cancel := context.WithCancel(ctx)
 	stream, err := c.inner.ChatStream(providerCtx, messages, opts)
 	if err != nil {
 		cancel()
+		lifetime.End(err)
 		return nil, err
 	}
 	out := make(chan types.StreamResponse, 1)
 	go func() {
+		var streamErr error
 		defer close(out)
+		defer func() { lifetime.End(streamErr) }()
 		defer cancel()
 		for {
+			receive := synthesistiming.Start(ctx, synthesistiming.GuardReceive)
 			select {
 			case <-ctx.Done():
+				streamErr = ctx.Err()
+				receive.End(streamErr)
 				return
 			case chunk, ok := <-stream:
+				receive.End(nil)
 				if !ok {
+					streamErr = ctx.Err()
 					return
 				}
-				if err := validateWebModelEvidence(providerCtx); err != nil {
+				synthesistiming.Observe(ctx, synthesistiming.FirstGuardFrame)
+				if chunk.ResponseType == types.ResponseTypeAnswer && chunk.Content != "" {
+					synthesistiming.Observe(ctx, synthesistiming.FirstGuardContent)
+				}
+				if err := validateWebModelEvidenceAt(providerCtx, synthesistiming.GuardValidateFrame); err != nil {
+					streamErr = err
 					cancel()
 					message := "Knowledge access changed; this answer was stopped. Please retry."
 					if errors.Is(err, access.ErrWebKnowledgeCoverageIncomplete) {
 						message = "Authorized knowledge coverage is incomplete; this answer was stopped. Please retry."
 					}
+					send := synthesistiming.Start(ctx, synthesistiming.GuardSend)
 					select {
 					case out <- types.StreamResponse{
 						ResponseType: types.ResponseTypeError, Done: true,
 						Content: message, FinishReason: types.FinishReasonIncomplete,
 					}:
+						send.End(nil)
 					case <-ctx.Done():
+						send.End(ctx.Err())
 					}
 					return
 				}
+				send := synthesistiming.Start(ctx, synthesistiming.GuardSend)
 				select {
 				case out <- chunk:
+					send.End(nil)
 				case <-ctx.Done():
+					streamErr = ctx.Err()
+					send.End(streamErr)
 					return
 				}
 			}

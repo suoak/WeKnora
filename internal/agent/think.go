@@ -16,6 +16,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/modelcontext"
 	"github.com/Tencent/WeKnora/internal/models/chat"
+	"github.com/Tencent/WeKnora/internal/synthesistiming"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -129,6 +130,17 @@ func (e *AgentEngine) streamLLMToEventBusWithWait(
 	emitFunc func(chunk *types.StreamResponse, fullContent string),
 	wait *synthesisStreamWait,
 ) (*streamLLMResult, error) {
+	return e.streamLLMToEventBusWithInputCheck(ctx, messages, opts, emitFunc, wait, false)
+}
+
+func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
+	ctx context.Context,
+	messages []chat.Message,
+	opts *chat.ChatOptions,
+	emitFunc func(chunk *types.StreamResponse, fullContent string),
+	wait *synthesisStreamWait,
+	checkFinalInput bool,
+) (*streamLLMResult, error) {
 	logger.Debugf(ctx, "[Agent][Stream] Starting LLM stream with %d messages", len(messages))
 
 	// No wall-clock deadline here: a round that streams a large tool-call
@@ -145,15 +157,34 @@ func (e *AgentEngine) streamLLMToEventBusWithWait(
 	var lastChunkAt atomic.Int64
 	lastChunkAt.Store(time.Now().UnixNano())
 
-	// Model-context encoding owns codec ordering and temporary-handle lifecycle.
+	if checkFinalInput {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	// Encode once because replay can register handles used by subsequent encodes.
+	// Final synthesis estimates and sends this same model-context view.
 	messages = e.modelContext.EncodeMessages(messages)
+	if checkFinalInput {
+		budget, err := e.finalInputCompletionBudget(ctx, messages)
+		if err != nil {
+			return nil, err
+		}
+		finalOptions := *opts
+		finalOptions.MaxCompletionTokens = budget
+		opts = &finalOptions
+		// Preflight spends the synthesis deadline, outside the stream stall window.
+		lastChunkAt.Store(time.Now().UnixNano())
+	}
 	reportModelContextLeaks(ctx, "Agent", e.modelContext, messages)
 	prefixFingerprint := chat.PromptPrefixFingerprint(messages, opts)
 	llmCtx = types.WithLLMCallMetadata(llmCtx, "agent_round", prefixFingerprint)
 	stallTimeout := e.getLLMStallTimeout()
 	stalled, stopWatchdog := watchStreamStall(llmCtx, llmCancel, stallTimeout, &lastChunkAt)
 	defer stopWatchdog()
+	call := synthesistiming.Start(ctx, synthesistiming.ChatStream)
 	stream, err := e.chatModel.ChatStream(llmCtx, messages, opts)
+	call.End(err)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
