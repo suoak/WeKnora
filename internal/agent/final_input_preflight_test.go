@@ -237,6 +237,46 @@ func TestFinalInputPreflightCountsEncodedInput(t *testing.T) {
 	require.Equal(t, e.getCompletionTokenBudget(), model.opts[0].MaxCompletionTokens)
 }
 
+func TestFinalInputPreflightSendsTheEstimatedEncoding(t *testing.T) {
+	e, model := finalInputFixture(t)
+	const serverID = "07a20bb1-a662-47cf-9929-06fb5d5b5e01"
+	const routing = `Use server_id="` + serverID + `" when looking up the evidence.`
+	const directory = `{"server_id":"` + serverID + `","tools":[` +
+		`{"server_id":"` + serverID + `","tool_ref":"fixture-ref"}]}`
+	messages := []chat.Message{
+		{Role: "user", Content: routing},
+		{Role: "assistant", ToolCalls: []chat.ToolCall{{
+			ID: "discover", Type: "function", Function: chat.FunctionCall{
+				Name: "discover_mcp_tools", Arguments: `{"server_id":"` + serverID + `"}`,
+			},
+		}}},
+		{Role: "tool", Name: "discover_mcp_tools", ToolCallID: "discover", Content: directory},
+	}
+	input := append(append([]chat.Message(nil), messages...),
+		chat.Message{Role: "user", Content: defaultFinalAnswerPrompt})
+
+	// On a fresh replay the earlier user message is encoded before the
+	// historical directory result registers the server alias.
+	replay := modelcontext.NewRegistry(e.config.CitationsEnabled())
+	first := replay.EncodeMessages(input)
+	second := replay.EncodeMessages(input)
+	require.Equal(t, routing, first[0].Content)
+	require.Equal(t, `Use server_id="ms1" when looking up the evidence.`, second[0].Content)
+	firstTokens := e.tokenEstimator.EstimateMessages(first)
+	require.Greater(t, firstTokens, e.tokenEstimator.EstimateMessages(second))
+	require.Greater(t, e.tokenEstimator.EstimateMessages(input), firstTokens)
+	const completion = 7
+	e.config.MaxContextTokens = firstTokens + contextSafetyTokens + completion
+
+	err := e.streamFinalAnswerToEventBus(t.Context(), "compare", &types.AgentState{}, "s", messages)
+	require.NoError(t, err)
+	require.Equal(t, 1, model.logicalCalls)
+	require.Equal(t, first, model.calls[0])
+	require.Equal(t, completion, model.opts[0].MaxCompletionTokens)
+	require.Equal(t, e.config.MaxContextTokens-contextSafetyTokens-e.tokenEstimator.EstimateMessages(model.calls[0]),
+		model.opts[0].MaxCompletionTokens)
+}
+
 func TestFinalInputPreflightDoesNotRemoveOpaqueOrMarkedMessages(t *testing.T) {
 	for _, message := range []chat.Message{
 		{Role: "assistant", ReasoningContent: "provider-required reasoning"},
