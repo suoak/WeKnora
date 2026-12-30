@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -9,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/models/chat"
@@ -27,6 +29,10 @@ type ordinaryWindowChat struct {
 	firstPublished chan struct{}
 	finished       chan struct{}
 	afterFirst     func()
+	requests       []string
+	requestTimes   []time.Time
+	lateAttempted  bool
+	lateDelivered  bool
 }
 
 func (*ordinaryWindowChat) GetModelName() string { return "ordinary-window-fixture" }
@@ -48,12 +54,18 @@ func (m *ordinaryWindowChat) wait(ctx context.Context, at time.Duration) bool {
 	}
 }
 
-func (m *ordinaryWindowChat) ChatStream(ctx context.Context, _ []chat.Message,
+func (m *ordinaryWindowChat) ChatStream(ctx context.Context, messages []chat.Message,
 	opts *chat.ChatOptions,
 ) (<-chan types.StreamResponse, error) {
+	encoded, err := json.Marshal(messages)
+	if err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	call := m.calls
 	m.calls++
+	m.requests = append(m.requests, string(encoded))
+	m.requestTimes = append(m.requestTimes, time.Now())
 	if opts != nil && opts.ToolChoice == "none" {
 		m.forced++
 	}
@@ -64,21 +76,22 @@ func (m *ordinaryWindowChat) ChatStream(ctx context.Context, _ []chat.Message,
 		close(out)
 		return out, nil
 	}
-	if call == 2 && (m.mode == "before_tool" || m.mode == "before_steer") {
+	if call >= 2 {
 		if !m.wait(ctx, 176*time.Second) {
 			return nil, ctx.Err()
 		}
 		out := make(chan types.StreamResponse, 1)
+		answer := `Fallback explicitly limited to retrieved evidence <ref id="c1"/>.`
+		if m.mode == "before_tool" || m.mode == "before_steer" {
+			answer = `Revised verified answer <ref id="c1"/>.`
+		}
 		out <- types.StreamResponse{
 			ResponseType: types.ResponseTypeAnswer,
-			Content:      `Revised verified answer <ref id="c1"/>.`, Done: true, FinishReason: "stop",
+			Content:      answer, Done: true, FinishReason: "stop",
 			Usage: &types.TokenUsage{TotalTokens: 11},
 		}
 		close(out)
 		return out, nil
-	}
-	if call != 1 {
-		return nil, fmt.Errorf("unexpected extra logical model call %d", call+1)
 	}
 	out := make(chan types.StreamResponse)
 	go func() {
@@ -149,10 +162,15 @@ func (m *ordinaryWindowChat) ChatStream(ctx context.Context, _ []chat.Message,
 			m.afterFirst()
 		}
 		if m.mode == "late_tool" {
-			send(retrievalToolResponse("too-late", "read_document", `{"id":"doc-a"}`).chunks[0])
+			m.lateAttempted = true
+			m.lateDelivered = send(retrievalToolResponse("too-late", "read_document", `{"id":"doc-a"}`).chunks[0])
 			return
 		}
-		if !send(types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "Continued verified body. "}) {
+		m.lateAttempted = true
+		m.lateDelivered = send(types.StreamResponse{
+			ResponseType: types.ResponseTypeAnswer, Content: "Continued verified body.",
+		})
+		if !m.lateDelivered {
 			return
 		}
 		if m.mode == "window_limit" || m.mode == "overall_limit" {
@@ -178,6 +196,14 @@ type ordinaryWindowSteer struct {
 	at        time.Duration
 	consumed  bool
 	persisted int
+}
+
+// HasPendingSteer is a non-consuming snapshot. No event timestamp is used to
+// decide whether a queued instruction belongs before or after a deadline.
+func (s *ordinaryWindowSteer) HasPendingSteer(context.Context, string, string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.consumed && time.Since(s.started) >= s.at, nil
 }
 
 func (s *ordinaryWindowSteer) PollSteer(context.Context, string, string, int) ([]map[string]interface{}, int, error) {
@@ -228,6 +254,7 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 		firstPublished: make(chan struct{}), finished: make(chan struct{}),
 	}
 	e, _ := retrievalEngineWithModels(t, model)
+	e.toolRegistry = agenttools.NewToolRegistry() // The helper already registered a different search.
 	e.now = time.Now
 	e.config.LLMCallTimeout = 300 // Isolate the existing retrieval/synthesis clocks from the idle watchdog.
 	e.retrievalBudgets = retrievalBudgets{
@@ -237,18 +264,25 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 	if mode == "overall_limit" {
 		e.retrievalBudgets.overall = 200 * time.Second
 	}
+	var searchStarted, searchEnded time.Time
 	search := newResultSequenceTool("search_knowledge", func(int) map[string]any {
+		searchStarted = time.Now()
 		time.Sleep(149 * time.Second)
-		data := map[string]any{"results": []map[string]any{
-			{
-				"knowledge_id": "doc-a", "knowledge_base_id": "kb-a", "chunk_id": "chunk-a",
-				"chunk_type": "text", "content": "Verified A",
+		searchEnded = time.Now()
+		data := map[string]any{
+			"display_type": "search_results", "query": "compare", "mode": "semantic",
+			"knowledge_base_ids": []string{"kb-a", "kb-b"}, "count": 2,
+			"results": []map[string]any{
+				{
+					"knowledge_id": "doc-a", "knowledge_base_id": "kb-a", "chunk_id": "chunk-a",
+					"chunk_type": "text", "content": "Verified A",
+				},
+				{
+					"knowledge_id": "doc-b", "knowledge_base_id": "kb-b", "chunk_id": "chunk-b",
+					"chunk_type": "text", "content": "Verified B",
+				},
 			},
-			{
-				"knowledge_id": "doc-b", "knowledge_base_id": "kb-b", "chunk_id": "chunk-b",
-				"chunk_type": "text", "content": "Verified B",
-			},
-		}}
+		}
 		if mode == "unqualified" {
 			data["truncated"] = true
 		}
@@ -280,6 +314,10 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 		}
 	}
 	var body strings.Builder
+	bodies := map[string]string{}
+	var firstEventID, doneEventID string
+	var rejection error
+	var referenceRows []*types.SearchResult
 	done, refs := 0, 0
 	var published sync.Once
 	gate := func(ctx context.Context, appendFrame func() error) error {
@@ -287,8 +325,9 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 		defer stop()
 		if err := scope.ValidateOutput(work); err != nil {
 			if mode == "mixed_denial" {
-				return fmt.Errorf("%w: %w", err, context.DeadlineExceeded)
+				err = fmt.Errorf("%w: %w", err, context.DeadlineExceeded)
 			}
+			rejection = err
 			return err
 		}
 		return event.CommitPublication(work, appendFrame)
@@ -297,23 +336,52 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 		data := evt.Data.(event.AgentFinalAnswerData)
 		return gate(ctx, func() error {
 			body.WriteString(data.Content)
+			bodies[evt.ID] += data.Content
 			if data.Done {
 				done++
+				doneEventID = evt.ID
 			} else if data.Content != "" {
-				published.Do(func() { close(model.firstPublished) })
+				published.Do(func() { firstEventID = evt.ID; close(model.firstPublished) })
 			}
 			return nil
 		})
 	})
-	e.eventBus.On(event.EventAgentReferences, func(ctx context.Context, _ event.Event) error {
-		return gate(ctx, func() error { refs++; return nil })
+	e.eventBus.On(event.EventAgentReferences, func(ctx context.Context, evt event.Event) error {
+		return gate(ctx, func() error {
+			refs++
+			referenceRows = evt.Data.(event.AgentReferencesData).References.([]*types.SearchResult)
+			return nil
+		})
 	})
 	state, err := e.executeLoop(parent, &types.AgentState{}, "compare both", emptyMessages(), nil, "s", "m")
-	<-model.finished
+	if model.calls >= 2 {
+		<-model.finished
+	}
 	t.Logf("mode=%s elapsed=%s first=%s model_closed=%s logical=%d forced=%d read=%d body=%d refs=%d done=%d err=%v",
 		mode, time.Since(start), model.first.Sub(start), model.closed.Sub(start),
 		model.calls, model.forced, read.count(), body.Len(), refs, done, err)
-	positive := mode == "continuous" || mode == "before_tool" || mode == "before_steer"
+	t.Logf("synthetic_publication_gate=true storage_seal_exercised=false first_id=%q done_id=%q bodies=%q",
+		firstEventID, doneEventID, bodies)
+	t.Logf("search_count=%d start=%s end=%s requests_at=%v late_attempted=%t late_delivered=%t rejection=%v",
+		search.count(), searchStarted.Sub(start), searchEnded.Sub(start), model.requestTimes,
+		model.lateAttempted, model.lateDelivered, rejection)
+	pending, peekErr := steer.HasPendingSteer(parent, "s", "m")
+	t.Logf("steer_pending=%t persisted=%d consumed=%t snapshot_error=%v",
+		pending, steer.persisted, steer.consumed, peekErr)
+	require.Equal(t, 1, search.count(), "the custom search, rather than the helper search, executed")
+	require.Equal(t, start, searchStarted)
+	require.Equal(t, start.Add(149*time.Second), searchEnded)
+	require.GreaterOrEqual(t, len(model.requests), 2)
+	require.Equal(t, searchEnded, model.requestTimes[1])
+	require.Contains(t, model.requests[1], "Verified A")
+	require.Contains(t, model.requests[1], "Verified B")
+	require.Equal(t, "c1", e.modelContext.ChunkHandle("chunk-a"))
+	require.Equal(t, "c2", e.modelContext.ChunkHandle("chunk-b"))
+	require.NotEmpty(t, state.RoundSteps)
+	require.True(t, completeSearchBatch(state.RoundSteps[0].ToolCalls) == (mode != "unqualified"))
+	fallback := mode == "no_progress" || mode == "thinking_only" || mode == "empty_only" ||
+		mode == "at_cutoff" || mode == "unqualified"
+	positive := mode == "continuous" || mode == "before_tool" || mode == "before_steer" || fallback
 	if positive {
 		require.NoError(t, err)
 		require.True(t, state.IsComplete)
@@ -322,6 +390,11 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 		require.Equal(t, "doc-a", state.KnowledgeRefs[0].KnowledgeID)
 		require.Equal(t, 1, done)
 		require.Equal(t, 1, refs)
+		require.Len(t, referenceRows, 1)
+		require.Equal(t, "chunk-a", referenceRows[0].ID)
+		require.Equal(t, "kb-a", referenceRows[0].KnowledgeBaseID)
+		require.Equal(t, "doc-a", referenceRows[0].KnowledgeID)
+		require.Equal(t, state.FinalAnswer, bodies[doneEventID], "the final event contains the complete committed body")
 	} else {
 		require.Error(t, err)
 		require.False(t, state.IsComplete)
@@ -331,23 +404,36 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 		require.Zero(t, refs)
 	}
 	if mode == "continuous" {
+		require.NotEmpty(t, firstEventID)
+		require.Equal(t, firstEventID, doneEventID)
+		require.True(t, model.lateAttempted)
+		require.True(t, model.lateDelivered)
+		require.Contains(t, state.FinalAnswer, "Continued verified body.")
 		require.Equal(t, start.Add(160*time.Second), model.first)
 		require.Equal(t, start.Add(200*time.Second), model.closed)
 		require.Equal(t, 17, state.TurnUsage.TotalTokens)
 	}
 	if mode == "before_tool" || mode == "before_steer" {
 		require.Equal(t, 3, model.calls)
-	} else if mode != "no_progress" && mode != "thinking_only" && mode != "empty_only" &&
-		mode != "at_cutoff" && mode != "unqualified" && mode != "pending_before_cutoff" {
+	} else if !fallback {
 		require.Equal(t, 2, model.calls, "a continuing or rejected answer must not start a second synthesis")
 	}
-	noCandidate := mode == "no_progress" || mode == "thinking_only" || mode == "empty_only" ||
-		mode == "at_cutoff" || mode == "unqualified" || mode == "pending_before_cutoff"
-	if noCandidate {
+	if fallback {
 		require.Equal(t, 3, model.calls, "the original unreserved fallback is still admitted once")
 		require.Equal(t, 1, model.forced)
 	} else {
 		require.Zero(t, model.forced)
+	}
+	if mode == "before_steer" {
+		require.Equal(t, 1, steer.persisted)
+		require.True(t, steer.consumed)
+		require.False(t, pending)
+		require.Contains(t, model.requests[2], "Apply the additional instruction")
+	}
+	if mode == "pending_before_cutoff" || mode == "late_steer" {
+		require.Zero(t, steer.persisted)
+		require.False(t, steer.consumed)
+		require.True(t, pending, "a rejected old answer must leave the instruction queued")
 	}
 	if mode == "before_tool" {
 		require.Equal(t, 1, read.count())
