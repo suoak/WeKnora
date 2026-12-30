@@ -50,14 +50,20 @@ func TestScopedStreamSynthesisEvidenceDeadline(t *testing.T) {
 				root, err = readScope.Context(root)
 				require.NoError(t, err)
 				require.NoError(t, readScope.CheckDocument(root, docs.row))
-				stream.setKnowledgeEvidenceProvider(readScope.EvidenceSnapshot)
+				stream.setKnowledgeEvidenceProvider(func(ctx context.Context) (types.References, error) {
+					evidence, err := readScope.EvidenceSnapshot(ctx)
+					fields := scopedPublicationFailureFields(ctx, err, time.Now(), time.Now())
+					require.Equal(t, tc.mode != "bare_query", fields["synthesis_timer_fired"])
+					require.Equal(t, tc.code == "synthesis_failed", fields["synthesis_evidence_checkpoint"])
+					return evidence, err
+				})
 				messages.row.ExecutionContext.KnowledgeEvidence = refs
 				messages.row.ExecutionContext.KnowledgeEvidenceVerified = true
 
 				parent, cancelParent := context.WithCancel(root)
 				defer cancelParent()
 				stream.cancel = cancelParent
-				phase, cancelPhase := context.WithDeadline(parent, time.Now().Add(time.Minute))
+				phase, cancelPhase := event.WithSynthesisPublicationDeadline(parent, time.Now().Add(time.Minute))
 				defer cancelPhase()
 				reads := 0
 				docs.read = func(ctx context.Context) (*types.Knowledge, error) {
@@ -87,7 +93,10 @@ func TestScopedStreamSynthesisEvidenceDeadline(t *testing.T) {
 				bus := event.NewEventBus()
 				handler := NewAgentStreamHandler(parent, "s", "m", "r", 1, time.Time{}, stream.assistantMessage,
 					manager, bus, nil, nil, nil)
+				handler.streamContext = stream
+				stream.streamHandler = handler
 				bus.On(event.EventAgentFinalAnswer, handler.handleFinalAnswer)
+				bus.On(event.EventError, handler.handleError)
 				ctx := event.CapturePublications(event.PublicationParent(phase, parent))
 				err = bus.Emit(ctx, event.Event{
 					ID: "candidate", Type: event.EventAgentFinalAnswer, SessionID: "s",
@@ -103,7 +112,11 @@ func TestScopedStreamSynthesisEvidenceDeadline(t *testing.T) {
 				require.False(t, event.IsUncommittedPhaseDeadline(err))
 				require.True(t, stream.proofSealed)
 				require.ErrorIs(t, parent.Err(), context.Canceled)
-				require.Equal(t, 1, reads)
+				expectedReads := 1
+				if tc.code == "synthesis_failed" {
+					expectedReads = 2
+				}
+				require.Equal(t, expectedReads, reads)
 				require.Equal(t, 1, messages.clears)
 				require.Zero(t, messages.updates)
 				require.Empty(t, handler.finalAnswer)
@@ -120,6 +133,19 @@ func TestScopedStreamSynthesisEvidenceDeadline(t *testing.T) {
 				require.Equal(t, tc.code, frameTerminal.Code)
 				require.Equal(t, tc.origin, frameTerminal.DeadlineOrigin)
 
+				require.NoError(t, bus.Emit(parent, event.Event{ID: "follow-up", Type: event.EventError,
+					Data: event.ErrorData{
+						Stage: "agent_execution", ErrorCode: "cancelled", StopReason: "parent_cancelled",
+						DeadlineOrigin: "parent", TotalSteps: 7, ToolCalls: 12,
+					},
+				}))
+				require.NoError(t, bus.Emit(parent, event.Event{
+					ID: "late", Type: event.EventAgentFinalAnswer, SessionID: "s",
+					Data: event.AgentFinalAnswerData{Content: "synthetic late candidate", Done: true},
+				}))
+				for _, frame := range base.events {
+					require.Equal(t, types.ResponseTypeError, frame.Type)
+				}
 				h.completeStreamAssistantMessage(parent, stream, "", "")
 				require.Equal(t, 1, messages.finalizeCalls)
 				require.Zero(t, messages.messageUpdates)
@@ -127,7 +153,13 @@ func TestScopedStreamSynthesisEvidenceDeadline(t *testing.T) {
 				require.NotNil(t, terminal)
 				require.Equal(t, tc.code, terminal.Code)
 				require.Equal(t, tc.origin, terminal.DeadlineOrigin)
-				require.Equal(t, 1, reads, "failure finalization cannot retry evidence or reuse the candidate")
+				require.Equal(t, 7, terminal.TotalSteps)
+				require.Equal(t, 12, terminal.ToolCalls)
+				if tc.code == "synthesis_failed" {
+					require.Equal(t, "final_answer", terminal.Stage)
+					require.Equal(t, "synthesis_failed", terminal.StopReason)
+				}
+				require.Equal(t, expectedReads, reads, "failure finalization cannot retry evidence or reuse the candidate")
 			})
 		})
 	}

@@ -32,6 +32,7 @@ func PublicationContextDiagnostics(ctx context.Context, now time.Time) map[strin
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		phase = f.phase
+		fields["synthesis_timer_fired"] = context.Cause(phase) == synthesisTimerExpired
 		fields["request_context_error"] = publicationContextError(f.parent.Err())
 		fields["authority_context_error"] = publicationContextError(f.authority.Err())
 		fields["publication_state"] = "pending"

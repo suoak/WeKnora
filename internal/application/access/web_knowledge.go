@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -739,6 +740,9 @@ func (s *WebKnowledgeReadScope) evidenceSnapshotAdmitted(use *webScopeUse, ctx c
 			return nil, cause
 		}
 		return nil, ErrForbidden
+	}
+	if err := event.CheckSynthesisEvidencePublication(ctx); err != nil {
+		return nil, err
 	}
 	return evidence, nil
 }
