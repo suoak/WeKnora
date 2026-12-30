@@ -105,15 +105,23 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	logger.Debugf(ctx, "[Agent][FinalAnswer] AnswerID: %s", answerID)
 	splitter := agenttools.NewThinkStreamSplitter()
 	pendingTerminalContent := ""
-	emitVisible := func(content string) {
+	emitVisible := func(content string) error {
 		if content == "" {
-			return
+			return nil
 		}
-		_ = e.eventBus.Emit(ctx, event.Event{
+		return e.eventBus.Emit(ctx, event.Event{
 			ID: answerID, Type: event.EventAgentFinalAnswer, SessionID: sessionID,
 			Data: event.AgentFinalAnswerData{Content: content},
 		})
 	}
+	coalescer := &synthesisCoalescer{
+		maxBytes: synthesisCoalesceMaxBytes,
+		maxHold:  synthesisCoalesceMaxHold,
+		now:      e.currentTime,
+		emit:     emitVisible,
+	}
+	coalescer.resetSegment()
+	defer coalescer.discard()
 
 	budget := e.clampCompletionBudgetToContext(e.tokenEstimator.EstimateMessages(messages))
 	// Tool-free synthesis defaults to explicit thinking off without mutating
@@ -142,19 +150,40 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 			},
 		},
 		func(chunk *types.StreamResponse, _ string) {
-			// Defensive filter: only emit answer content, skip thinking chunks
+			// Defensive filter: only emit answer content, skip thinking chunks.
+			// A thought segment is a publication boundary: flush the prior body
+			// segment synchronously and start the next segment with an immediate
+			// first increment instead of merging across the boundary.
 			if chunk.ResponseType == types.ResponseTypeThinking {
+				if err := coalescer.segmentBoundary(); err != nil {
+					coalescer.fail(err)
+				}
 				return
+			}
+			if chunk.ResponseType != types.ResponseTypeAnswer {
+				if err := coalescer.segmentBoundary(); err != nil {
+					return
+				}
 			}
 			// A provider Done chunk is provisional until the whole stream validates.
 			// If more text follows it, preserve text order without declaring success.
-			emitVisible(pendingTerminalContent)
-			pendingTerminalContent = ""
+			if pendingTerminalContent != "" {
+				if err := coalescer.segmentBoundary(); err != nil {
+					return
+				}
+				if err := emitVisible(pendingTerminalContent); err != nil {
+					coalescer.fail(err)
+					return
+				}
+				pendingTerminalContent = ""
+			}
 			_, visible := splitter.Feed(chunk.Content)
 			if chunk.Done {
 				pendingTerminalContent = visible
-			} else {
-				emitVisible(visible)
+				return
+			}
+			if err := coalescer.feed(visible); err != nil {
+				coalescer.fail(err)
 			}
 		},
 	)
@@ -178,6 +207,9 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		})
 		return err
 	}
+	if publishErr := event.PublicationFailure(ctx); publishErr != nil {
+		return publishErr
+	}
 
 	// Safety net: strip any residual <think> blocks that may have leaked through
 	fullAnswer := agenttools.StripThinkBlocks(llmResult.Content)
@@ -194,6 +226,19 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		return errIncompleteAgentTurn
 	}
 	if err := turn.parentErr(); err != nil {
+		return err
+	}
+	// Drain any buffered visible increments in order only after the
+	// completion validations above succeed and before references or the
+	// terminal Done event. A failed drain discards the remainder and never
+	// becomes a successful answer.
+	if err := coalescer.flush(); err != nil {
+		if failure := event.PublicationFailure(ctx); failure != nil {
+			return failure
+		}
+		return err
+	}
+	if err := event.PublicationFailure(ctx); err != nil {
 		return err
 	}
 	if truncated {
@@ -296,4 +341,109 @@ func turnUsage(state *types.AgentState) *types.TokenUsage {
 	}
 	usage := state.TurnUsage
 	return &usage
+}
+
+// synthesisCoalescer merges consecutive visible body increments of the same
+// final-answer event and segment into bounded synchronous publications. It has
+// no background timer: byte and wall-time bounds are checked on the stream
+// path, and callers explicitly drain on success or discard on failure/cancel.
+type synthesisCoalescer struct {
+	maxBytes int
+	maxHold  time.Duration
+	now      func() time.Time
+	emit     func(string) error
+	buf      []byte
+	since    time.Time
+	first    bool
+	err      error
+}
+
+const (
+	synthesisCoalesceMaxBytes = 512
+	synthesisCoalesceMaxHold  = 80 * time.Millisecond
+)
+
+func (c *synthesisCoalescer) resetSegment() {
+	if c == nil {
+		return
+	}
+	c.first = true
+}
+
+func (c *synthesisCoalescer) feed(content string) error {
+	if c == nil || content == "" {
+		return nil
+	}
+	if c.err != nil {
+		return c.err
+	}
+	if c.first {
+		c.first = false
+		return c.publish(content)
+	}
+	if len(c.buf) == 0 {
+		c.since = c.now()
+	}
+	c.buf = append(c.buf, content...)
+	if len(c.buf) >= c.maxBytes || c.now().Sub(c.since) >= c.maxHold {
+		return c.flush()
+	}
+	return nil
+}
+
+func (c *synthesisCoalescer) segmentBoundary() error {
+	if c == nil {
+		return nil
+	}
+	if err := c.flush(); err != nil {
+		return err
+	}
+	c.resetSegment()
+	return nil
+}
+
+func (c *synthesisCoalescer) flush() error {
+	if c == nil || len(c.buf) == 0 {
+		if c != nil && c.err != nil {
+			return c.err
+		}
+		return nil
+	}
+	if c.err != nil {
+		return c.err
+	}
+	content := string(c.buf)
+	c.buf = nil
+	c.since = time.Time{}
+	return c.publish(content)
+}
+
+func (c *synthesisCoalescer) publish(content string) error {
+	if c.err != nil {
+		return c.err
+	}
+	if err := c.emit(content); err != nil {
+		c.fail(err)
+		return c.err
+	}
+	return nil
+}
+
+func (c *synthesisCoalescer) fail(err error) {
+	if c == nil || err == nil {
+		return
+	}
+	if c.err == nil {
+		c.err = err
+	}
+	c.discard()
+}
+
+func (c *synthesisCoalescer) discard() {
+	if c == nil {
+		return
+	}
+	c.buf = nil
+	c.since = time.Time{}
+	c.first = false
 }
