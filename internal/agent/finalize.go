@@ -11,6 +11,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/common"
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/Tencent/WeKnora/internal/models/api"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
 )
@@ -123,11 +124,13 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 			MaxCompletionTokens: budget,
 			PromptCacheKey:      sessionID,
 			ToolChoice:          "none",
-			Thinking:            e.config.Thinking,
-			ReasoningEffort:     chat.SanitizeReasoningEffort(ctx, e.config.ReasoningEffort, "agent config"),
-
-			LegacyBuiltinThinkingDefault: e.config.LegacyBuiltinThinkingDefault,
-		}, // Inherit this turn's effective thinking preference, as in normal rounds.
+			// Tool-free synthesis explicitly disables thinking without mutating
+			// the configured user preference. ReasoningEffort takes precedence
+			// over the legacy boolean, and the legacy default flag must not
+			// suppress the explicit off switch.
+			Thinking:        new(false),
+			ReasoningEffort: api.ReasoningOff,
+		},
 		func(chunk *types.StreamResponse, _ string) {
 			// Defensive filter: only emit answer content, skip thinking chunks
 			if chunk.ResponseType == types.ResponseTypeThinking {
