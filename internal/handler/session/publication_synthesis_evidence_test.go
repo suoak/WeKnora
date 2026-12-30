@@ -159,7 +159,9 @@ func TestScopedStreamSynthesisEvidenceDeadline(t *testing.T) {
 					require.Equal(t, "final_answer", terminal.Stage)
 					require.Equal(t, "synthesis_failed", terminal.StopReason)
 				}
-				require.Equal(t, expectedReads, reads, "failure finalization cannot retry evidence or reuse the candidate")
+				require.Equal(t, expectedReads, reads,
+					"failure finalization cannot retry evidence or reuse the candidate",
+				)
 			})
 		})
 	}
