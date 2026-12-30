@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/modelcontext"
 	"github.com/Tencent/WeKnora/internal/types"
 )
@@ -945,6 +946,6 @@ func (p *retrievalProgress) synthesisContext(
 	if !deadline.After(now) {
 		return nil, nil, false
 	}
-	ctx, cancel := context.WithDeadline(parent, deadline)
+	ctx, cancel := event.WithSynthesisPublicationDeadline(parent, deadline)
 	return ctx, cancel, true
 }

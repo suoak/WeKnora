@@ -22,6 +22,7 @@ func scopedPublicationFailureFields(
 	fields["cause_cancelled"] = errors.Is(err, context.Canceled)
 	fields["uncommitted_phase_deadline"] = event.IsUncommittedPhaseDeadline(err)
 	fields["parent_checkpoint"] = event.IsParentPublicationDeadline(ctx, err)
+	fields["synthesis_evidence_checkpoint"] = event.IsSynthesisEvidenceDeadline(ctx, err)
 	return fields
 }
 

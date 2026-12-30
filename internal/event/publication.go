@@ -3,6 +3,7 @@ package event
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -29,17 +30,49 @@ func (*phasePublicationDeadline) Error() string {
 }
 func (*phasePublicationDeadline) Unwrap() error { return context.DeadlineExceeded }
 
-// This result can be minted only by a pending frame's server checkpoint. It
-// retains that frame's identity so a query/write cannot borrow another frame's
-// timeout provenance. It carries no source, request or authorization identity.
-type parentPublicationDeadline struct{ frame *publicationFrame }
+type publicationDeadlineOrigin uint8
 
-func (*parentPublicationDeadline) Error() string { return "pending publication parent deadline" }
-func (*parentPublicationDeadline) Unwrap() error { return context.DeadlineExceeded }
+const (
+	publicationParentDeadline publicationDeadlineOrigin = iota
+	publicationSynthesisDeadline
+)
+
+var errSynthesisTimerExpired = fmt.Errorf("server synthesis publication timer: %w", context.DeadlineExceeded)
+
+// WithSynthesisPublicationDeadline attaches provenance to the admitted server
+// synthesis timer. Parent cancellation and the context's deadline are unchanged.
+func WithSynthesisPublicationDeadline(ctx context.Context, deadline time.Time) (context.Context, context.CancelFunc) {
+	return context.WithDeadlineCause(ctx, deadline, errSynthesisTimerExpired)
+}
+
+// This result is bound to the pending frame that passed through the checkpoint.
+// A query/write cannot borrow another frame's timeout provenance.
+type pendingPublicationDeadline struct {
+	frame  *publicationFrame
+	origin publicationDeadlineOrigin
+}
+
+func (e *pendingPublicationDeadline) Error() string {
+	if e.origin == publicationSynthesisDeadline {
+		return "pending evidence publication synthesis deadline"
+	}
+	return "pending publication parent deadline"
+}
+func (*pendingPublicationDeadline) Unwrap() error { return context.DeadlineExceeded }
 
 // IsParentPublicationDeadline accepts only a same-frame, still-pending server
 // parent checkpoint. Mixed, bare query and uncertain write errors are rejected.
 func IsParentPublicationDeadline(ctx context.Context, err error) bool {
+	return isPendingPublicationDeadline(ctx, err, publicationParentDeadline)
+}
+
+// IsSynthesisEvidenceDeadline accepts only the same pending frame's explicit
+// evidence checkpoint. Bare or mixed query errors and writes are excluded.
+func IsSynthesisEvidenceDeadline(ctx context.Context, err error) bool {
+	return isPendingPublicationDeadline(ctx, err, publicationSynthesisDeadline)
+}
+
+func isPendingPublicationDeadline(ctx context.Context, err error, origin publicationDeadlineOrigin) bool {
 	if ctx == nil || errors.Is(err, context.Canceled) {
 		return false
 	}
@@ -52,12 +85,12 @@ func IsParentPublicationDeadline(ctx context.Context, err error) bool {
 	if f.writing || f.published {
 		return false
 	}
-	return onlyParentPublicationDeadline(err, f)
+	return onlyPendingPublicationDeadline(err, f, origin)
 }
 
-func onlyParentPublicationDeadline(err error, frame *publicationFrame) bool {
-	if result, ok := err.(*parentPublicationDeadline); ok {
-		return result.frame == frame
+func onlyPendingPublicationDeadline(err error, frame *publicationFrame, origin publicationDeadlineOrigin) bool {
+	if result, ok := err.(*pendingPublicationDeadline); ok {
+		return result.frame == frame && result.origin == origin
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		causes := joined.Unwrap()
@@ -65,14 +98,14 @@ func onlyParentPublicationDeadline(err error, frame *publicationFrame) bool {
 			return false
 		}
 		for _, cause := range causes {
-			if !onlyParentPublicationDeadline(cause, frame) {
+			if !onlyPendingPublicationDeadline(cause, frame, origin) {
 				return false
 			}
 		}
 		return true
 	}
 	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
-		return onlyParentPublicationDeadline(wrapped.Unwrap(), frame)
+		return onlyPendingPublicationDeadline(wrapped.Unwrap(), frame, origin)
 	}
 	return false
 }
@@ -218,6 +251,27 @@ func CheckPublication(ctx context.Context) error {
 	return f.check(ctx)
 }
 
+// CheckSynthesisEvidencePublication runs after the evidence provider's live
+// checks have succeeded. A failed check returns its own error before reaching
+// this checkpoint, even when the synthesis timer has also expired.
+func CheckSynthesisEvidencePublication(ctx context.Context) error {
+	f, _ := ctx.Value(publicationKey{}).(*publicationFrame)
+	if f == nil || !f.phaseOnly || context.Cause(f.phase) != errSynthesisTimerExpired {
+		return nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.writing || f.published {
+		return nil
+	}
+	for _, root := range []context.Context{f.parent, f.authority} {
+		if root.Err() != nil || deadlineReached(root) {
+			return f.check(ctx)
+		}
+	}
+	return &pendingPublicationDeadline{frame: f, origin: publicationSynthesisDeadline}
+}
+
 func deadlineReached(ctx context.Context) bool {
 	deadline, ok := ctx.Deadline()
 	return ok && !time.Now().Before(deadline)
@@ -227,13 +281,13 @@ func (f *publicationFrame) check(ctx context.Context) error {
 	for _, root := range []context.Context{f.parent, f.authority} {
 		if err := root.Err(); err != nil {
 			if err == context.DeadlineExceeded && !f.writing && !f.published {
-				return &parentPublicationDeadline{frame: f}
+				return &pendingPublicationDeadline{frame: f, origin: publicationParentDeadline}
 			}
 			return err
 		}
 		if deadlineReached(root) {
 			if !f.writing && !f.published {
-				return &parentPublicationDeadline{frame: f}
+				return &pendingPublicationDeadline{frame: f, origin: publicationParentDeadline}
 			}
 			return context.DeadlineExceeded
 		}

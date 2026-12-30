@@ -80,3 +80,38 @@ func TestParentPublicationDeadlineDoesNotConvertParentCancellation(t *testing.T)
 	require.False(t, IsParentPublicationDeadline(work, err))
 	require.False(t, IsUncommittedPhaseDeadline(err))
 }
+
+func TestSynthesisEvidenceDeadlineRequiresPendingSameFrameAndPureCause(t *testing.T) {
+	parent, cancelParent := context.WithCancel(context.Background())
+	defer cancelParent()
+	deadline := time.Now().Add(-time.Second)
+	phase, cancelPhase := WithSynthesisPublicationDeadline(parent, deadline)
+	defer cancelPhase()
+	work, done := PublicationContext(phase, parent)
+	defer done()
+
+	marker := CheckSynthesisEvidencePublication(work)
+	require.ErrorIs(t, marker, context.DeadlineExceeded)
+	require.True(t, IsSynthesisEvidenceDeadline(work, marker))
+	require.False(t, IsParentPublicationDeadline(work, marker))
+	require.False(t, IsUncommittedPhaseDeadline(marker), "an evidence failure must stop synthesis")
+	require.False(t, IsSynthesisEvidenceDeadline(work, phase.Err()))
+	require.False(t, IsSynthesisEvidenceDeadline(work, errors.Join(marker, context.DeadlineExceeded)))
+	require.False(t, IsSynthesisEvidenceDeadline(work, errors.Join(marker, errors.New("synthetic denial"))))
+	require.Equal(t, true, PublicationContextDiagnostics(work, time.Now())["synthesis_timer_fired"])
+
+	other, otherDone := PublicationContext(phase, parent)
+	defer otherDone()
+	require.False(t, IsSynthesisEvidenceDeadline(other, marker))
+	ordinaryPhase, ordinaryCancel := context.WithDeadline(parent, deadline)
+	defer ordinaryCancel()
+	ordinary, ordinaryDone := PublicationContext(ordinaryPhase, parent)
+	defer ordinaryDone()
+	require.NoError(t, CheckSynthesisEvidencePublication(ordinary))
+
+	committed, committedDone := PublicationContext(AnswerCommitted(phase), parent)
+	defer committedDone()
+	require.NoError(t, CheckSynthesisEvidencePublication(committed))
+	cancelParent()
+	require.ErrorIs(t, CheckSynthesisEvidencePublication(work), context.Canceled)
+}

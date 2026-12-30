@@ -2460,8 +2460,15 @@ func mergeFailureCause(dst, src *types.MessageExecutionTerminal) {
 // cancelled, and an explicit authorization denial still outranks a deadline.
 func mergeSealedFailureCause(dst, sealed *types.MessageExecutionTerminal) {
 	mergeFailureCause(dst, sealed)
-	if dst != nil && sealed != nil && dst.Code == "cancelled" && sealed.Code == "deadline_exceeded" {
+	if dst == nil || sealed == nil {
+		return
+	}
+	synthesisDeadline := sealed.Code == "synthesis_failed" && sealed.DeadlineOrigin == "synthesis"
+	if dst.Code == "cancelled" && (sealed.Code == "deadline_exceeded" || synthesisDeadline) {
 		applyFailureCauseFields(dst, sealed)
+	}
+	if synthesisDeadline && dst.Code == sealed.Code && dst.DeadlineOrigin == sealed.DeadlineOrigin {
+		dst.Stage = sealed.Stage
 	}
 }
 

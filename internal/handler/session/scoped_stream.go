@@ -369,7 +369,8 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, message string,
 	service interfaces.MessageStreamEvidenceService, cause ...error,
 ) error {
-	logScopedPublicationFailure(ctx, "seal_input", time.Now(), errors.Join(cause...), -1)
+	causes := errors.Join(cause...)
+	logScopedPublicationFailure(ctx, "seal_input", time.Now(), causes, -1)
 	denied := false
 	for _, err := range cause {
 		denied = denied || errors.Is(err, access.ErrForbidden) || errors.Is(err, access.ErrUnauthorized) ||
@@ -394,24 +395,20 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 	}
 	var failure *types.MessageExecutionTerminal
 	failureErr := access.ErrForbidden
-	var parentDeadline error
-	parentOnly := true
-	for _, err := range cause {
-		if err == nil {
-			continue
-		}
-		if eventbus.IsParentPublicationDeadline(ctx, err) {
-			parentDeadline = err
-		} else {
-			parentOnly = false
-		}
-	}
-	trustedParentDeadline := parentOnly && parentDeadline != nil && !denied
+	trustedParentDeadline := !denied && eventbus.IsParentPublicationDeadline(ctx, causes)
+	trustedSynthesisDeadline := !denied && eventbus.IsSynthesisEvidenceDeadline(ctx, causes)
 	if trustedParentDeadline {
-		failureErr = parentDeadline
+		failureErr = causes
 		failure = &types.MessageExecutionTerminal{
 			State: types.MessageExecutionTerminalStateFailed, Code: "deadline_exceeded",
 			Stage: "agent_execution", StopReason: "overall_deadline", DeadlineOrigin: "parent",
+		}
+	}
+	if trustedSynthesisDeadline {
+		failureErr = causes
+		failure = &types.MessageExecutionTerminal{
+			State: types.MessageExecutionTerminalStateFailed, Code: "synthesis_failed",
+			Stage: "final_answer", StopReason: "synthesis_failed", DeadlineOrigin: "synthesis",
 		}
 	}
 	for _, err := range cause {
@@ -440,7 +437,8 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 	err := service.ClearMessageEvidence(clearCtx, session, message)
 	logScopedProofClear(ctx, clearStarted, err)
 	var stateErr error
-	if trustedParentDeadline {
+	trustedDeadline := trustedParentDeadline || trustedSynthesisDeadline
+	if trustedDeadline {
 		var ok bool
 		ok, stateErr = canPublishScopedFailure(clearCtx, service, session, message, err)
 		if !ok && (err == nil || stateErr == nil) {
@@ -456,7 +454,7 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 		Type: types.ResponseTypeError, Content: scopedStreamErrorMessage(failure), Done: true, Timestamp: time.Now(),
 		Data: map[string]interface{}{"failure": m.stream.getFailureTerminal()},
 	}
-	if trustedParentDeadline && err != nil {
+	if trustedDeadline && err != nil {
 		frame.Data[scopedClearUnconfirmed] = true
 	}
 	appendErr := m.StreamManager.AppendEvent(clearCtx, session, message, frame)
