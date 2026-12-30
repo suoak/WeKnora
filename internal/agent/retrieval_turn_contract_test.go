@@ -333,7 +333,7 @@ func TestTurnForcedEntrypointsAdjudicateOriginalParent(t *testing.T) {
 				(entry == "mixed_max_iterations" || entry == "mixed_error_recovery") {
 				continue
 			}
-			t.Run(entry+"/"+ending, func(t *testing.T) {
+			run := func(t *testing.T) {
 				parent, cancel := context.WithCancel(context.Background())
 				defer cancel()
 				var expire context.CancelFunc
@@ -383,6 +383,9 @@ func TestTurnForcedEntrypointsAdjudicateOriginalParent(t *testing.T) {
 					}
 				}
 				e, _ := retrievalEngineWithModels(t, m)
+				// Keep admission arithmetic and context timers on the same bubble clock.
+				// The final-call hook, not host scheduling, chooses which boundary fires.
+				e.now = time.Now
 				e.config.MaxIterations = iterationLimit
 				e.retrievalBudgets = retrievalBudgets{
 					retrieve:  time.Second,
@@ -437,6 +440,9 @@ func TestTurnForcedEntrypointsAdjudicateOriginalParent(t *testing.T) {
 					s.TurnUsage.TotalTokens,
 					"completed physical call usage remains billable even after parent "+
 						"cancellation")
+			}
+			t.Run(entry+"/"+ending, func(t *testing.T) {
+				synctest.Test(t, run)
 			})
 		}
 	}
