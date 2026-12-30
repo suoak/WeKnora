@@ -34,6 +34,9 @@ type WebScopedMessageDeps struct {
 	KnowledgeBases WebKnowledgeLookup
 	Documents      WebDocumentLookup
 	Policy         WebKnowledgePolicy
+	// StreamProofNotFound classifies server-owned lookup errors for stream
+	// diagnostics only. It never changes authorization or public errors.
+	StreamProofNotFound func(error) bool
 }
 
 // authorizeScopedMessage re-resolves live workspace access using the original
@@ -177,7 +180,7 @@ func authorizeScopedMessage(
 func AuthorizeScopedMessage(
 	ctx context.Context, message *types.Message, deps WebScopedMessageDeps,
 ) (context.Context, *WebKnowledgeReadScope, error) {
-	return authorizeScopedMessageContext(ctx, message, deps, false)
+	return authorizeScopedMessageContext(ctx, message, deps, proofDiagnostics{})
 }
 
 func authorizeScopedMessageContext(
@@ -239,7 +242,7 @@ func ResolveWebMessageFile(
 	auth, err := authorizeScopedMessage(ctx, message, WebScopedMessageDeps{
 		Resolver: deps.Resolver, KnowledgeBases: deps.KnowledgeBases,
 		Documents: deps.Documents, Policy: deps.Policy,
-	}, false)
+	}, proofDiagnostics{})
 	if err != nil {
 		return empty, err
 	}

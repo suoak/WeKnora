@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/application/repository"
 	eventbus "github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/storageurl"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -71,8 +72,15 @@ func (h *Handler) authorizeStreamMessage(ctx context.Context, message *types.Mes
 	}
 	_, _, err := access.AuthorizeScopedMessageStream(ctx, message, access.WebScopedMessageDeps{
 		Resolver: h.webWorkspaceAccess, KnowledgeBases: h.knowledgebaseService, Documents: h.knowledgeService,
+		StreamProofNotFound: streamProofNotFound,
 	})
 	return err
+}
+
+// Only the stream diagnostic consumes this adapter; authorization still
+// receives and returns the original errors, including mixed causes.
+func streamProofNotFound(err error) bool {
+	return errors.Is(err, repository.ErrKnowledgeNotFound) || errors.Is(err, repository.ErrKnowledgeBaseNotFound)
 }
 
 func (h *Handler) checkScopedStreamFrame(ctx context.Context, session, message string) error {
