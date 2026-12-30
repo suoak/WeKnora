@@ -340,8 +340,8 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     if (!disabledNow) return
     reset()
     const drawer = referencesDrawer
-    if (drawer?.visible?.value && (!options.getMessageId?.() ||
-        String(drawer.messageId?.value || '') === String(options.getMessageId?.() || ''))) {
+    const ownerMessageId = String(options.getMessageId?.() || '')
+    if (drawer?.visible?.value && String(drawer.messageId?.value || '') === ownerMessageId) {
       drawer.close?.()
     }
   }, { flush: 'sync' })

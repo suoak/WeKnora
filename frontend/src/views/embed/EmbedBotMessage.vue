@@ -84,6 +84,8 @@ const markdownRenderer = createChatMarkdownRenderer({
 })
 
 type EmbedSession = {
+  id?: string
+  assistant_message_id?: string
   content?: string
   isRagMode?: boolean
   isAgentMode?: boolean
@@ -146,6 +148,7 @@ const {
   embedTokenRef,
   {
     getKnowledgeReferences: () => hasFailureTerminal() ? [] : props.session?.knowledge_references,
+    messageId: () => props.session?.assistant_message_id || props.session?.id,
     isDisabled: hasFailureTerminal,
   },
 )
@@ -176,6 +179,18 @@ const hasActualContent = computed(() => {
 
 const handleRootClick = (event: Event) => {
   if (!hasFailureTerminal()) return
+  const target = event.target as HTMLElement | null
+  if (target?.closest?.('.citation-kb, .citation-web, .citation-wiki, a[href]')) {
+    event.preventDefault()
+    event.stopImmediatePropagation?.()
+    event.stopPropagation()
+  }
+}
+
+const handleRootKeydown = (event: Event) => {
+  if (!hasFailureTerminal()) return
+  const key = (event as KeyboardEvent).key
+  if (key !== 'Enter' && key !== ' ') return
   const target = event.target as HTMLElement | null
   if (target?.closest?.('.citation-kb, .citation-web, .citation-wiki, a[href]')) {
     event.preventDefault()
@@ -218,7 +233,7 @@ onUpdated(() => {
 
 onMounted(() => {
   parentMd.value?.addEventListener('click', handleRootClick, true)
-  parentMd.value?.addEventListener('keydown', handleRootClick, true)
+  parentMd.value?.addEventListener('keydown', handleRootKeydown, true)
   nextTick(async () => {
     await hydrateImages()
     await renderMermaidDiagrams()

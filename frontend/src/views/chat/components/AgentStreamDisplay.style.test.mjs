@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import vm from 'node:vm'
+import ts from 'typescript'
 import { computed, reactive } from 'vue'
 import { isAssistantTurnComplete } from '../../../utils/steerStreamFork.ts'
 
@@ -233,8 +234,8 @@ test('failure display retains the incomplete-output notice and hides verified re
   assert.match(template, /executionFailedUnverified/)
   assert.match(source, /if \(sessionHasFailureTerminal\(\)\) \{\s*return \[\];\s*\}/)
   assert.match(source, /isDisabled: sessionHasFailureTerminal/)
-  assert.match(source, /canOpenToolReferences = \(event: any\): boolean => \{\s*if \(props\.session\?\.execution_terminal/)
-  assert.match(source, /openToolReferences = \(event: any\): boolean => \{\s*if \(props\.session\?\.execution_terminal/)
+  assert.match(source, /canOpenToolReferences = \(event: any\): boolean => \{\s*if \(sessionHasFailureTerminal\(\)\) \{\s*return false;/)
+  assert.match(source, /openToolReferences = \(event: any\): boolean => \{\s*if \(sessionHasFailureTerminal\(\)\) \{\s*return false;/)
   assert.match(botmsg, /getKnowledgeReferences: \(\) => hasFailureTerminal\(\) \? \[\] : props\.session\?\.knowledge_references/)
   assert.match(botmsg, /isDisabled: hasFailureTerminal/)
   assert.match(embed, /getKnowledgeReferences: \(\) => hasFailureTerminal\(\) \? \[\] : props\.session\?\.knowledge_references/)
@@ -270,5 +271,92 @@ test('failed rows block citation navigation and reference drawers in every chat 
   assert.match(embed, /<DocInfo v-if="session\?\.knowledge_references\?\.length && !\(session\?\.execution_terminal && typeof session\.execution_terminal === 'object'\)"/)
   assert.match(rag, /const referencesSuppressed = computed\(\s*\(\) => Boolean\(props\.session\?\.execution_terminal/)
   assert.match(rag, /const visibleReferences = computed\(\s*\(\) => \(referencesSuppressed\.value \? \[\] : props\.session\?\.knowledge_references \?\? \[\]\)/)
-  assert.match(source, /if \(failureTerminal\.value && target\.closest\?\.\('\.citation-kb, \.citation-web, \.citation-wiki, a\[href\]'\)\)/)
+  assert.match(source, /const onRootKeydown = \(e: KeyboardEvent\) => \{[\s\S]*?if \(sessionHasFailureTerminal\(\) && \(e\.key === 'Enter' \|\| e\.key === ' '\) &&/)
+  assert.match(source, /if \(sessionHasFailureTerminal\(\) && target\.closest\?\.\('\.citation-kb, \.citation-web, \.citation-wiki, a\[href\]'\)\)/)
+  assert.match(embed, /const handleRootKeydown = \(event: Event\) => \{[\s\S]*?if \(key !== 'Enter' && key !== ' '\) return/)
+  assert.match(embed, /parentMd\.value\?\.addEventListener\('keydown', handleRootKeydown, true\)/)
+})
+
+
+test('failure keyboard guards only block Enter and Space activation, allowing Tab and arrow navigation', () => {
+  const normalize = (value) => value.replace(/\r\n/g, '\n')
+  const block = (text, start, end) => text.slice(text.indexOf(start), text.indexOf(end, text.indexOf(start)))
+  const agent = normalize(source)
+  const helper = block(agent, 'const sessionHasFailureTerminal = () => {', 'const {\n  float: citationFloat,')
+  const agentFn = block(agent, 'const onRootKeydown = (e: KeyboardEvent) => {', '  const artifactIndex = artifactIndexFromEventTarget(target);')
+  const rawKeydown = block(agent, 'const onRootKeydown = (e: KeyboardEvent) => {', '\nonMounted(')
+  const keydownEnd = rawKeydown.lastIndexOf('\n};')
+  const agentHandler = `${helper}\n${rawKeydown.slice(0, keydownEnd + 3)}\nglobalThis.rootKeydown = onRootKeydown;`
+  const transpile = (code) => ts.transpileModule(code, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
+  }).outputText
+
+  const runKeyboard = (handler, session, targetSelector, needsFailureHelper = false) => {
+    const activations = []
+    const context = {
+      props: { session },
+      artifactIndexFromEventTarget: () => null,
+      handleCitationActivate(el) { activations.push(el) },
+      getReferencesForDrawer: () => [],
+      openReferencesDrawer: () => false,
+      resolveCitationChunkId: () => '',
+      citationAnchorText: () => '',
+      openRouteInNewTab() {},
+      getKbIdForWiki: () => '',
+      openWikiDrawer() {},
+      MessagePlugin: { warning() {} },
+      openArtifactDrawer() {},
+      console,
+      t: (key) => key,
+      window: {},
+      hasFailureTerminal: () => {
+        const s = session
+        if (s.execution_terminal && typeof s.execution_terminal === 'object') return true
+        return Array.isArray(s.agentEventStream) && s.agentEventStream.some(e => e?.type === 'failure' && e?.terminal && typeof e.terminal === 'object')
+      },
+      rootKeydown: null,
+    }
+    vm.runInNewContext(transpile(handler), context)
+    const target = { closest: (selector) => selector.split(',').map(x => x.trim()).includes(targetSelector) ? target : null,
+      getAttribute: () => 'chunk-1', querySelector: () => null }
+    const fire = (key) => {
+      const event = { key, target, prevented: false, stopped: false, immediate: false,
+        preventDefault() { this.prevented = true }, stopPropagation() { this.stopped = true },
+        stopImmediatePropagation() { this.immediate = true } }
+      context.rootKeydown(event)
+      return event
+    }
+    fire.activations = activations
+    return fire
+  }
+
+  const agentFailure = runKeyboard(agentHandler, {
+    agent_steps: [{ type: 'failure', terminal: { code: 'access_denied' } }],
+  }, '.citation-kb')
+  for (const key of ['Enter', ' ']) {
+    const event = agentFailure(key)
+    assert.equal(event.prevented && event.immediate && event.stopped, true, `agent blocks ${key}`)
+  }
+  for (const key of ['Tab', 'ArrowDown', 'ArrowUp', 'Escape']) {
+    const event = agentFailure(key)
+    assert.equal(event.prevented || event.stopped || event.immediate, false, `agent allows ${key}`)
+  }
+  const agentSuccess = runKeyboard(agentHandler, {}, '.citation-web')
+  assert.equal(agentSuccess('Tab').prevented, false)
+  agentSuccess('Enter')
+  assert.equal(agentSuccess.activations.length, 1, 'non-failed citations retain their normal activation path')
+
+  const embedSource = normalize(readFileSync(join(here, '../../embed/EmbedBotMessage.vue'), 'utf8'))
+  const embedFn = block(embedSource, 'const handleRootKeydown = (event: Event) => {', 'const hydrateImages = async () => {') + '\nglobalThis.rootKeydown = handleRootKeydown'
+  const embedFailure = runKeyboard(embedFn, {
+    agentEventStream: [{ type: 'failure', terminal: { code: 'coverage_timeout' } }],
+  }, '.citation-web')
+  for (const key of ['Enter', ' ']) {
+    const event = embedFailure(key)
+    assert.equal(event.prevented && event.immediate && event.stopped, true, `embed blocks ${key}`)
+  }
+  for (const key of ['Tab', 'ArrowDown', 'ArrowUp', 'Escape']) {
+    const event = embedFailure(key)
+    assert.equal(event.prevented || event.stopped || event.immediate, false, `embed allows ${key}`)
+  }
 })

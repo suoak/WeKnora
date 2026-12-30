@@ -47,7 +47,7 @@ const kb = (id = 'chunk') => new Element('citation-kb', { 'data-chunk-id': id, '
 const web = () => new Element('citation-web', { 'data-url': 'https://example.com/source' })
 
 function fixture(mode: 'chat' | 'embed', options: {
-  drawer?: boolean; refs?: citationMarkdown.CitationKnowledgeRef[]; knowledgeScoped?: boolean;
+  drawer?: boolean; sharedDrawer?: any; refs?: citationMarkdown.CitationKnowledgeRef[]; knowledgeScoped?: boolean;
   isDisabled?: () => boolean
 } = {}) {
   const timers = new Map<number, { at: number; callback: () => void }>()
@@ -73,12 +73,12 @@ function fixture(mode: 'chat' | 'embed', options: {
   const drawerCalls: any[] = []
   const drawerVisible = vue.ref(false)
   const drawerMessageId = vue.ref('')
-  const drawer = options.drawer ? {
+  const drawer = options.sharedDrawer || (options.drawer ? {
     open: (args: any) => { drawerCalls.push(args); drawerMessageId.value = String(args.messageId || ''); drawerVisible.value = true },
     close: () => { drawerVisible.value = false },
     visible: drawerVisible,
     messageId: drawerMessageId,
-  } : null
+  } : null)
   const modules: Record<string, any> = {}
   const load = (name: string): any => {
     if (modules[name]) return modules[name]
@@ -113,7 +113,8 @@ function fixture(mode: 'chat' | 'embed', options: {
     createElement: () => ({}), createText: () => ({}), createComment: () => ({}), parentNode: () => null, nextSibling: () => null,
   })
   const app = renderer.createApp({ setup() {
-    const common = { getKnowledgeReferences: () => refs.value, isDisabled: () => options.isDisabled?.() === true }
+    const common = { getKnowledgeReferences: () => refs.value, messageId: () => message.value,
+      isDisabled: () => options.isDisabled?.() === true }
     state = mode === 'chat'
       ? (load('useChatCitationPopover').useChatCitationPopover as typeof useChatCitationPopover)(root, {
         ...common, sessionId: () => session.value, embedChannelId: () => channel.value, embedToken: () => token.value,
@@ -437,11 +438,72 @@ for (const mode of ['chat', 'embed'] as const) {
     f.message.value = 'assistant-a'
     f.fire('click', kb())
     assert.equal(f.drawerVisible.value, true)
-    if (mode === 'chat') assert.equal(f.drawerMessageId.value, 'assistant-a')
+    assert.equal(f.drawerMessageId.value, 'assistant-a')
     f.message.value = 'assistant-b'
     f.state.rebind()
     f.fire('click', kb())
     assert.equal(f.drawerVisible.value, true)
-    if (mode === 'chat') assert.equal(f.drawerMessageId.value, 'assistant-b')
+    assert.equal(f.drawerMessageId.value, 'assistant-b')
   })
 }
+
+
+test('embed B failure preserves A shared drawer and closes B own drawer with real async isDisabled changes', async t => {
+  const sharedDrawer = {
+    calls: [] as any[],
+    visible: vue.ref(false),
+    messageId: vue.ref(''),
+    open(args: any) {
+      this.calls.push(args)
+      this.messageId.value = String(args.messageId || '')
+      this.visible.value = true
+    },
+    close() { this.visible.value = false },
+  }
+  const aFailed = vue.ref(false)
+  const bFailed = vue.ref(false)
+  const refs = [{ id: 'chunk', knowledge_id: 'doc', knowledge_title: 'Document' }]
+  const a = fixture('embed', { sharedDrawer, refs, isDisabled: () => aFailed.value })
+  const b = fixture('embed', { sharedDrawer, refs, isDisabled: () => bFailed.value })
+  t.after(a.close); t.after(b.close)
+  // A opens a normal shared reference drawer.
+  a.message.value = 'assistant-a'
+  b.message.value = 'assistant-b'
+  a.fire('click', kb('chunk-a'))
+  assert.equal(sharedDrawer.visible.value, true)
+  assert.equal(sharedDrawer.messageId.value, 'assistant-a')
+  assert.deepEqual(sharedDrawer.calls.at(-1).references.length, 1)
+
+  // B enters failure; A's drawer must stay open and keep A's ownership.
+  bFailed.value = true
+  await vue.nextTick()
+  assert.equal(sharedDrawer.visible.value, true, 'B failure must not close A shared drawer')
+  assert.equal(sharedDrawer.messageId.value, 'assistant-a')
+
+  // B returns to normal and opens its own drawer with its own message identity.
+  bFailed.value = false
+  await vue.nextTick()
+  b.fire('click', kb('chunk-b'))
+  assert.equal(sharedDrawer.visible.value, true)
+  assert.equal(sharedDrawer.messageId.value, 'assistant-b')
+  assert.deepEqual(sharedDrawer.calls.at(-1).references.length, 1)
+
+  // B failure now closes B's own drawer, while A remains unaffected.
+  bFailed.value = true
+  await vue.nextTick()
+  assert.equal(sharedDrawer.visible.value, false, 'B failure closes its own drawer')
+
+  // A's in-flight source response after A failure must be discarded and not cached.
+  aFailed.value = false
+  await vue.nextTick()
+  a.fire('mouseover', kb('chunk-a')); a.tick(80)
+  assert.equal(a.requests.length, 1)
+  assert.equal(a.state.float.value.visible, true)
+  aFailed.value = true
+  await vue.nextTick()
+  assert.equal(a.state.float.value.visible, false)
+  a.requests[0]!.pending.resolve('late source for A'); await flush()
+  assert.equal(a.state.float.value.visible, false)
+  assert.equal(a.state.float.value.content, '')
+  assert.equal(a.cache.getCitationChunkCache('embed:channel:token', 'chunk-a'), undefined)
+})

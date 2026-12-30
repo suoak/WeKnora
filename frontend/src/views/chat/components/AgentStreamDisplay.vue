@@ -1482,14 +1482,14 @@ function getToolReferenceItems(event: any): KnowledgeReferenceLike[] {
 }
 
 const canOpenToolReferences = (event: any): boolean => {
-  if (props.session?.execution_terminal && typeof props.session.execution_terminal === 'object') {
+  if (sessionHasFailureTerminal()) {
     return false;
   }
   return getToolReferenceItems(event).length > 0;
 };
 
 const openToolReferences = (event: any): boolean => {
-  if (props.session?.execution_terminal && typeof props.session.execution_terminal === 'object') {
+  if (sessionHasFailureTerminal()) {
     return false;
   }
   const refs = getToolReferenceItems(event);
@@ -2402,7 +2402,7 @@ const getKbIdForWiki = (slug: string): string => {
 const onRootClick = (e: Event) => {
   const target = e.target as HTMLElement;
   if (!target) return;
-  if (failureTerminal.value && target.closest?.('.citation-kb, .citation-web, .citation-wiki, a[href]')) {
+  if (sessionHasFailureTerminal() && target.closest?.('.citation-kb, .citation-web, .citation-wiki, a[href]')) {
     e.preventDefault();
     e.stopImmediatePropagation?.();
     e.stopPropagation();
@@ -2507,7 +2507,8 @@ const onRootClick = (e: Event) => {
 const onRootKeydown = (e: KeyboardEvent) => {
   const target = e.target as HTMLElement;
   if (!target) return;
-  if (failureTerminal.value && target.closest?.('.citation-kb, .citation-web, .citation-wiki, a[href]')) {
+  if (sessionHasFailureTerminal() && (e.key === 'Enter' || e.key === ' ') &&
+      target.closest?.('.citation-kb, .citation-web, .citation-wiki, a[href]')) {
     e.preventDefault();
     e.stopImmediatePropagation?.();
     e.stopPropagation();
