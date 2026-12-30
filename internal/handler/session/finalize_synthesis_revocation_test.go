@@ -108,16 +108,24 @@ func (u *synthesisRevocationUsage) RecordAssistantTurn(_ context.Context, _ uint
 }
 
 func TestFinalSynthesisRevocationDuringBufferedPublication(t *testing.T) {
+	testFinalSynthesisRevocation(t, false)
+}
+
+func TestFinalSynthesisRevocationDuringOpenStreamTimerFlush(t *testing.T) {
+	testFinalSynthesisRevocation(t, true)
+}
+
+func testFinalSynthesisRevocation(t *testing.T, flushWhileOpen bool) {
 	for _, mode := range []string{"authorized", "membership_suspended", "uncited_document_changed"} {
 		t.Run(mode, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				runFinalSynthesisRevocation(t, mode)
+				runFinalSynthesisRevocation(t, mode, flushWhileOpen)
 			})
 		})
 	}
 }
 
-func runFinalSynthesisRevocation(t *testing.T, mode string) {
+func runFinalSynthesisRevocation(t *testing.T, mode string, flushWhileOpen bool) {
 	const (
 		first    = "First visible sentence. "
 		buffered = "Buffered synthetic sentence. "
@@ -148,7 +156,9 @@ func runFinalSynthesisRevocation(t *testing.T, mode string) {
 	stream.asyncCtx, stream.cancel = ctx, cancel
 
 	var snapshotErr error
+	snapshotCalls := 0
 	stream.setKnowledgeEvidenceProvider(func(ctx context.Context) (types.References, error) {
+		snapshotCalls++
 		refs, err := scope.EvidenceSnapshot(ctx)
 		snapshotErr = err
 		return refs, err
@@ -194,6 +204,10 @@ func runFinalSynthesisRevocation(t *testing.T, mode string) {
 		defer close(executed)
 		state, executeErr = engine.Execute(ctx, "s", "m", "topic", nil)
 	}()
+	defer func() {
+		cancel()
+		<-executed
+	}()
 
 	send := func(chunk types.StreamResponse) {
 		select {
@@ -203,10 +217,18 @@ func runFinalSynthesisRevocation(t *testing.T, mode string) {
 		}
 	}
 	send(types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: first})
-	send(types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: buffered})
+	second := types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: buffered}
+	barrier := types.StreamResponse{ResponseType: types.ResponseTypeAnswer}
+	wantUsage := 18
+	if flushWhileOpen {
+		second.Usage = &types.TokenUsage{PromptTokens: 3, CompletionTokens: 2, TotalTokens: 5}
+		barrier.Usage = &types.TokenUsage{PromptTokens: 9, CompletionTokens: 4, TotalTokens: 13}
+		wantUsage = 20 // Retrieval's 7 plus the latest synthesis snapshot.
+	}
+	send(second)
 	// Receiving this empty nonterminal chunk proves the second increment has
 	// already reached the coalescer. Waiting parks the engine at the next read.
-	send(types.StreamResponse{ResponseType: types.ResponseTypeAnswer})
+	send(barrier)
 	synctest.Wait()
 	require.Equal(t, 1, search.calls)
 	require.Len(t, model.opts, 2)
@@ -236,12 +258,54 @@ func runFinalSynthesisRevocation(t *testing.T, mode string) {
 	case "uncited_document_changed":
 		uncited.UpdatedAt = uncited.UpdatedAt.Add(time.Second)
 	}
-	send(types.StreamResponse{
-		ResponseType: types.ResponseTypeAnswer, Content: terminal,
-		Done: true, FinishReason: "stop",
-		Usage: &types.TokenUsage{PromptTokens: 8, CompletionTokens: 3, TotalTokens: 11},
-	})
-	close(model.stream)
+	if flushWhileOpen {
+		beforeFlush := snapshotCalls
+		// Keep the provider channel open and idle. Only the hold timer can
+		// trigger the next publication. This timer uses synctest's clock.
+		<-time.After(81 * time.Millisecond)
+		synctest.Wait()
+		require.Equal(t, beforeFlush+1, snapshotCalls, "the timer revalidates the live source closure")
+		if mode == "authorized" {
+			require.NoError(t, snapshotErr)
+			require.Equal(t, []event.AgentFinalAnswerData{{Content: first}, {Content: buffered}}, attempted)
+			var published strings.Builder
+			for _, frame := range base.events {
+				require.NotEqual(t, types.ResponseTypeReferences, frame.Type)
+				require.NotEqual(t, types.ResponseTypeComplete, frame.Type)
+				if frame.Type == types.ResponseTypeAnswer {
+					published.WriteString(frame.Content)
+					require.False(t, frame.Done)
+				}
+			}
+			require.Equal(t, first+buffered, published.String())
+			require.False(t, stream.proofSealed)
+			require.False(t, messages.row.IsCompleted)
+			require.Empty(t, completions)
+			require.Zero(t, referenceEvents)
+			// Stop the fixture only after observing the open-stream flush.
+			cancel()
+			<-executed
+			require.Len(t, completions, 1)
+			settled, ok := completions[0].Usage.(*types.TokenUsage)
+			require.True(t, ok)
+			require.NotNil(t, settled)
+			require.Equal(t, wantUsage, settled.TotalTokens)
+			return
+		}
+		require.ErrorIs(t, snapshotErr, access.ErrForbidden)
+		select {
+		case <-executed:
+		default:
+			t.Fatal("timer authorization failure did not stop the open synthesis")
+		}
+	} else {
+		send(types.StreamResponse{
+			ResponseType: types.ResponseTypeAnswer, Content: terminal,
+			Done: true, FinishReason: "stop",
+			Usage: &types.TokenUsage{PromptTokens: 8, CompletionTokens: 3, TotalTokens: 11},
+		})
+		close(model.stream)
+	}
 	<-executed
 	// Run the request's completion path against the in-memory message service.
 	h.completeStreamAssistantMessage(ctx, stream, "", "")
@@ -255,7 +319,7 @@ func runFinalSynthesisRevocation(t *testing.T, mode string) {
 	require.NotNil(t, steps[0].ToolCalls[0].Result)
 	require.True(t, steps[0].ToolCalls[0].Result.Success)
 	require.Equal(t, 1, usage.calls)
-	require.Equal(t, 18, usage.tokens)
+	require.Equal(t, wantUsage, usage.tokens)
 
 	if mode == "authorized" {
 		require.NoError(t, executeErr)
@@ -326,7 +390,7 @@ func runFinalSynthesisRevocation(t *testing.T, mode string) {
 	require.Equal(t, 1, failure.ToolCalls)
 	require.True(t, failure.UsageComplete)
 	require.NotNil(t, failure.Usage)
-	require.Equal(t, 18, failure.Usage.TotalTokens)
+	require.Equal(t, wantUsage, failure.Usage.TotalTokens)
 	errorFrames := 0
 	for _, frame := range base.events {
 		require.NotContains(t, frame.Content, buffered)
