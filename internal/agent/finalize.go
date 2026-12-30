@@ -100,10 +100,6 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	// into user instructions during error recovery or iteration-limit synthesis.
 	messages := append([]chat.Message(nil), conversation...)
 	messages = append(messages, chat.Message{Role: "user", Content: userPrompt})
-	messages, budget, err := e.prepareFinalInput(ctx, messages)
-	if err != nil {
-		return err
-	}
 
 	// Generate a single ID for this entire final answer stream
 	answerID := generateEventID("answer")
@@ -172,16 +168,15 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		thinking := *e.config.Thinking
 		configuredThinking = &thinking
 	}
-	llmResult, err := e.streamLLMToEventBusWithWait(
+	llmResult, err := e.streamLLMToEventBusWithInputCheck(
 		ctx,
 		messages,
 		&chat.ChatOptions{
-			Temperature:         e.config.Temperature,
-			MaxCompletionTokens: budget,
-			PromptCacheKey:      sessionID,
-			ToolChoice:          "none",
-			Thinking:            new(false),
-			ReasoningEffort:     api.ReasoningOff,
+			Temperature:     e.config.Temperature,
+			PromptCacheKey:  sessionID,
+			ToolChoice:      "none",
+			Thinking:        new(false),
+			ReasoningEffort: api.ReasoningOff,
 			FinalSynthesisPreferences: &api.FinalSynthesisPreferences{
 				Thinking: configuredThinking,
 				ReasoningEffort: chat.SanitizeReasoningEffort(
@@ -233,6 +228,7 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 			}
 		},
 		timerWait,
+		true,
 	)
 	// Parent authorization wins over both a provider result and a provider
 	// error. Only expiration of the bounded child phase can preserve a valid
