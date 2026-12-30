@@ -148,6 +148,7 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 			}
 			return coalescer.flush()
 		},
+		abort: coalescer.reject,
 	}
 
 	budget := e.clampCompletionBudgetToContext(e.tokenEstimator.EstimateMessages(messages))
@@ -386,6 +387,7 @@ type synthesisCoalescer struct {
 	err      error
 	timer    *time.Timer
 	timerC   <-chan time.Time
+	rejected bool
 }
 
 const (
@@ -406,6 +408,9 @@ func (c *synthesisCoalescer) feed(content string) error {
 	}
 	if c.err != nil {
 		return c.err
+	}
+	if c.rejected {
+		return nil
 	}
 	if c.first {
 		c.first = false
@@ -450,7 +455,7 @@ func (c *synthesisCoalescer) timerChannel() <-chan time.Time {
 }
 
 func (c *synthesisCoalescer) segmentBoundary() error {
-	if c == nil {
+	if c == nil || c.rejected {
 		return nil
 	}
 	if err := c.flush(); err != nil {
@@ -465,6 +470,9 @@ func (c *synthesisCoalescer) flush() error {
 		return nil
 	}
 	c.stopTimer()
+	if c.rejected {
+		return nil
+	}
 	if len(c.buf) == 0 {
 		if c.err != nil {
 			return c.err
@@ -499,6 +507,17 @@ func (c *synthesisCoalescer) fail(err error) {
 		c.err = err
 	}
 	c.discard()
+}
+
+func (c *synthesisCoalescer) reject() {
+	if c == nil {
+		return
+	}
+	c.rejected = true
+	c.stopTimer()
+	c.buf = nil
+	c.since = time.Time{}
+	c.first = false
 }
 
 func (c *synthesisCoalescer) discard() {
