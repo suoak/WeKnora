@@ -101,3 +101,32 @@ func TestPublicationPhaseFallbackRemainsSingleAndBounded(t *testing.T) {
 		})
 	}
 }
+
+func TestPublicationReferenceFailureCannotCommitNaturalAnswer(t *testing.T) {
+	model := &mockChat{responses: []mockResponse{
+		retrievalToolResponse("source", "search_knowledge", `{"query":"synthetic"}`),
+		plainAnswerResponse(`Verified <ref id="c1"/>.`),
+	}}
+	e := newRetrievalTestEngine(t, model, newVirtualClock())
+	e.toolRegistry.RegisterTool(newResultSequenceTool("search_knowledge", func(int) map[string]any {
+		return answerRefsSearchData(0, 1)
+	}))
+	e.eventBus.On(event.EventAgentReferences, func(context.Context, event.Event) error {
+		return access.ErrForbidden
+	})
+	done := 0
+	e.eventBus.On(event.EventAgentFinalAnswer, func(_ context.Context, evt event.Event) error {
+		if evt.Data.(event.AgentFinalAnswerData).Done {
+			done++
+		}
+		return nil
+	})
+	s, err := e.executeLoop(context.Background(), &types.AgentState{}, "synthetic summary",
+		emptyMessages(), nil, "s", "m")
+	require.ErrorIs(t, err, access.ErrForbidden)
+	require.False(t, s.IsComplete)
+	require.Empty(t, s.FinalAnswer)
+	require.Empty(t, s.KnowledgeRefs)
+	require.Zero(t, done)
+	require.Equal(t, 2, model.callCount, "a denied publication must not acquire another model call")
+}
