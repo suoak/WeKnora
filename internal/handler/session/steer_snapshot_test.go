@@ -14,7 +14,6 @@ import (
 func TestSteerSnapshotDoesNotConsumeOrTrustTimestamp(t *testing.T) {
 	ctx := context.Background()
 	mgr := stream.NewMemoryStreamManager()
-	t.Cleanup(func() { _ = mgr.Close() })
 	sink := newSteerSink(ctx, "s", "r", &types.Message{ID: "m"}, nil, mgr)
 	pending, err := sink.HasPendingSteer(ctx, "s", "m")
 	require.NoError(t, err)

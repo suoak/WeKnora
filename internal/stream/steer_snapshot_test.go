@@ -18,7 +18,6 @@ func TestStrictSteerSnapshotReadOnlyAndUnknown(t *testing.T) {
 	ctx := context.Background()
 	redis, mini := newTestRedisStreamManager(t, time.Hour)
 	memory := NewMemoryStreamManager()
-	t.Cleanup(func() { _ = memory.Close() })
 	for _, mgr := range []interfaces.StreamManager{memory, redis} {
 		reader, ok := mgr.(strictSteerReader)
 		require.True(t, ok)
