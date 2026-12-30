@@ -1,0 +1,102 @@
+package answerwindow
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestWindowAbsoluteCutoffAndStrictSnapshot(t *testing.T) {
+	for _, mode := range []string{
+		"continue", "equal", "early_tool", "late_tool", "early_pending", "late_pending",
+		"unknown", "crossing_snapshot", "parent_cancel", "mixed_denial",
+	} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				parent, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				pending := false
+				unknown := false
+				crossing := false
+				peek := func(context.Context) (bool, error) {
+					if crossing {
+						time.Sleep(2 * time.Second)
+					}
+					if unknown {
+						return false, errors.New("unavailable")
+					}
+					return pending, nil
+				}
+				ctx, w := New(parent, parent, start.Add(180*time.Second),
+					start.Add(240*time.Second), 60*time.Second, true, peek)
+				defer w.Close()
+				deadline, ok := ctx.Deadline()
+				require.True(t, ok)
+				require.Equal(t, start.Add(240*time.Second), deadline, "fixed honest hard deadline")
+				if mode == "equal" {
+					time.Sleep(180 * time.Second)
+					require.ErrorIs(t, w.AuthorizedBody(), context.DeadlineExceeded)
+					require.False(t, w.Locked(), "equality never creates a first-body candidate")
+					return
+				}
+				time.Sleep(160 * time.Second)
+				require.NoError(t, w.AuthorizedBody())
+				require.False(t, w.Locked(), "first body reserves but does not lock")
+				if mode == "early_tool" {
+					time.Sleep(10 * time.Second)
+					require.NoError(t, w.Tools())
+				}
+				if mode == "early_pending" || mode == "unknown" {
+					pending, unknown = mode == "early_pending", mode == "unknown"
+					require.NoError(t, w.Check(), "normal pre-cutoff semantics remain available")
+				}
+				if mode == "crossing_snapshot" {
+					time.Sleep(19 * time.Second)
+					crossing = true
+					require.ErrorIs(t, w.Check(), ErrPendingInput)
+					require.False(t, w.Locked())
+					return
+				}
+				if mode == "parent_cancel" {
+					cancel()
+					require.ErrorIs(t, w.Check(), context.Canceled)
+					return
+				}
+				if mode == "mixed_denial" {
+					denied := errors.New("synthetic real denial")
+					w.Reject(errors.Join(denied, context.DeadlineExceeded))
+					require.ErrorIs(t, w.Check(), denied)
+					require.ErrorIs(t, w.Check(), context.DeadlineExceeded)
+					return
+				}
+				time.Sleep(time.Until(start.Add(180 * time.Second)))
+				if mode == "early_pending" || mode == "unknown" {
+					require.ErrorIs(t, w.Check(), ErrPendingInput)
+					return
+				}
+				if mode == "early_tool" {
+					require.ErrorIs(t, w.Check(), context.DeadlineExceeded)
+					return
+				}
+				require.NoError(t, w.Check())
+				require.True(t, w.Locked())
+				if mode == "late_tool" {
+					require.ErrorIs(t, w.Tools(), ErrLateTool)
+					return
+				}
+				if mode == "late_pending" {
+					pending = true
+					require.ErrorIs(t, w.Check(), ErrPendingInput)
+					return
+				}
+				time.Sleep(40 * time.Second)
+				require.ErrorIs(t, w.Check(), context.DeadlineExceeded, "first body plus budget, without resetting")
+			})
+		})
+	}
+}
