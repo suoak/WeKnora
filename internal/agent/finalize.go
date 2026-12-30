@@ -122,12 +122,16 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	}
 	coalescer.resetSegment()
 	defer coalescer.discard()
+	terminalRejected := false
 	// A timer flush publishes synchronously through the original EventBus
 	// path, so every custom frame still runs its live authorization and
 	// CommitPublication checks. Re-check cancel/denial before flushing.
 	timerWait := &synthesisStreamWait{
 		timer: coalescer.timerChannel,
 		fire: func() error {
+			if terminalRejected || coalescer.rejected {
+				return nil
+			}
 			if turn.retrieval != nil && isNonTimeoutAccessDenied(turn.retrieval.accessDenied) {
 				return turn.retrieval.accessDenied
 			}
@@ -148,7 +152,11 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 			}
 			return coalescer.flush()
 		},
-		abort: coalescer.reject,
+		abort: func() {
+			terminalRejected = true
+			pendingTerminalContent = ""
+			coalescer.reject()
+		},
 	}
 
 	budget := e.clampCompletionBudgetToContext(e.tokenEstimator.EstimateMessages(messages))
@@ -178,6 +186,9 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 			},
 		},
 		func(chunk *types.StreamResponse, _ string) {
+			if terminalRejected || coalescer.rejected {
+				return
+			}
 			// Defensive filter: only emit answer content, skip thinking chunks.
 			// A thought segment is a publication boundary: flush the prior body
 			// segment synchronously and start the next segment with an immediate
