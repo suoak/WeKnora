@@ -531,6 +531,8 @@ func (h *AgentStreamHandler) handleFinalAnswer(ctx context.Context, evt event.Ev
 	if !ok {
 		return nil
 	}
+	work, cancel := event.PublicationContext(ctx, h.ctx)
+	defer cancel()
 
 	h.mu.Lock()
 	if h.failureTerminal != nil || h.errorEmitted {
@@ -552,21 +554,6 @@ func (h *AgentStreamHandler) handleFinalAnswer(ctx context.Context, evt event.Ev
 		ttfb := time.Since(h.receivedAt)
 		logger.GetLogger(h.ctx).Infof("TTFB:first_answer_chunk request_id=%s, session_id=%s, ttfb_ms=%d",
 			h.requestID, h.sessionID, ttfb.Milliseconds())
-	}
-
-	// Accumulate final answer locally for assistant message (database). Track
-	// per event ID so a later supersede can subtract this segment's content.
-	if data.Content != "" {
-		seg := h.findAnswerSegment(evt.ID)
-		if seg == nil {
-			seg = &answerSegment{id: evt.ID}
-			h.answerSegments = append(h.answerSegments, seg)
-		}
-		seg.content += data.Content
-		h.finalAnswer = h.composeFinalAnswer()
-	}
-	if data.IsFallback {
-		h.assistantMessage.IsFallback = true
 	}
 
 	// Calculate duration if done
@@ -598,15 +585,44 @@ func (h *AgentStreamHandler) handleFinalAnswer(ctx context.Context, evt event.Ev
 	h.mu.Unlock()
 
 	// Append this chunk to stream (frontend will accumulate by event ID)
-	if err := h.streamManager.AppendEvent(h.ctx, h.sessionID, h.assistantMessageID, interfaces.StreamEvent{
-		ID:        evt.ID,
-		Type:      types.ResponseTypeAnswer,
-		Content:   data.Content, // Just this chunk
-		Done:      data.Done,
-		Timestamp: time.Now(),
-		Data:      metadata,
-	}); err != nil {
+	appendFrame := func() error {
+		return h.streamManager.AppendEvent(work, h.sessionID, h.assistantMessageID, interfaces.StreamEvent{
+			ID:        evt.ID,
+			Type:      types.ResponseTypeAnswer,
+			Content:   data.Content, // Just this chunk
+			Done:      data.Done,
+			Timestamp: time.Now(),
+			Data:      metadata,
+		})
+	}
+	var err error
+	if _, scoped := h.streamManager.(*scopedProofStreamManager); scoped {
+		err = appendFrame()
+	} else {
+		err = event.CommitPublication(work, appendFrame)
+	}
+	if err != nil {
 		logger.GetLogger(h.ctx).Error("Append answer event to stream failed", "error", err)
+		return err
+	}
+	// A candidate becomes local published content only after the actual frame
+	// append succeeds. Failed or timed-out attempts never populate the draft.
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.failureTerminal != nil || h.errorEmitted {
+		return nil
+	}
+	if data.Content != "" {
+		seg := h.findAnswerSegment(evt.ID)
+		if seg == nil {
+			seg = &answerSegment{id: evt.ID}
+			h.answerSegments = append(h.answerSegments, seg)
+		}
+		seg.content += data.Content
+		h.finalAnswer = h.composeFinalAnswer()
+	}
+	if data.IsFallback {
+		h.assistantMessage.IsFallback = true
 	}
 
 	return nil

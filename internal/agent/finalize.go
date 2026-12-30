@@ -71,7 +71,7 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		}
 		turn.finishSynthesis(retErr)
 	}()
-	ctx = work
+	ctx = event.CapturePublications(event.PublicationParent(work, turn.parent))
 	if turn.retrieval != nil && turn.retrieval.active() {
 		deadline, _ := ctx.Deadline()
 		parentDeadline, _ := turn.parent.Deadline()
@@ -197,10 +197,13 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	if err := e.commitAnswerReferences(ctx, state, fullAnswer, sessionID); err != nil {
 		return err
 	}
+	if err := turn.parentErr(); err != nil {
+		return err
+	}
 	state.FinalAnswer = fullAnswer
 	state.IsComplete = true
 	// Only a validated, nonempty result may emit the single successful terminal.
-	_ = e.eventBus.Emit(ctx, event.Event{
+	_ = e.eventBus.Emit(event.AnswerCommitted(ctx), event.Event{
 		ID: answerID, Type: event.EventAgentFinalAnswer, SessionID: sessionID,
 		Data: event.AgentFinalAnswerData{Content: pendingTerminalContent + tail, Done: true, Truncated: truncated},
 	})

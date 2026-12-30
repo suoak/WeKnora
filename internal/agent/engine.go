@@ -625,7 +625,7 @@ func (e *AgentEngine) finishStalledTurn(
 	}
 	state.FinalAnswer = answer
 	state.IsComplete = true
-	e.closeAnswerStream(ctx, sessionID, answerID, truncated)
+	e.closeAnswerStream(event.AnswerCommitted(ctx), sessionID, answerID, truncated)
 	return nil
 }
 
@@ -827,6 +827,9 @@ loop:
 		cancelRound()
 		if state.IsComplete {
 			break loop
+		}
+		if event.IsPublicationFailure(iterErr) && !event.IsUncommittedPhaseDeadline(iterErr) {
+			return state, iterErr
 		}
 		if iterErr != nil && turn.synthesis != synthesisIdle {
 			// An error-recovery synthesis already spent this turn's sole attempt.
@@ -1106,6 +1109,7 @@ func (e *AgentEngine) runReActIteration(
 		},
 	})
 
+	ctx = event.CapturePublications(event.PublicationParent(ctx, parentCtx))
 	var (
 		response      *types.ChatResponse
 		toolCallCount int
@@ -1400,6 +1404,9 @@ func (e *AgentEngine) runReActIteration(
 
 	// 2. Analyze: Check for stop conditions (natural stop with no tool calls)
 	verdict := e.analyzeResponse(ctx, response, step, state.CurrentRound, sessionID, roundStart)
+	if err := event.PublicationFailure(ctx); err != nil {
+		return iterOutcomeBreak, err
+	}
 	if verdict.isDone {
 		// Guard against empty content: when the LLM stops naturally with no
 		// content and no tool calls (e.g., thinking-only loop without KB),
@@ -1459,10 +1466,13 @@ func (e *AgentEngine) runReActIteration(
 		if err := e.commitAnswerReferences(ctx, state, verdict.finalAnswer, sessionID); err != nil {
 			return iterOutcomeBreak, err
 		}
+		if err := parentCtx.Err(); err != nil {
+			return iterOutcomeBreak, err
+		}
 		state.FinalAnswer = verdict.finalAnswer
 		state.IsComplete = true
 		state.RoundSteps = append(state.RoundSteps, verdict.step)
-		e.closeAnswerStream(ctx, sessionID, verdict.answerID, verdict.truncated)
+		e.closeAnswerStream(event.AnswerCommitted(ctx), sessionID, verdict.answerID, verdict.truncated)
 		return iterOutcomeBreak, nil
 	}
 

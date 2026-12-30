@@ -158,7 +158,31 @@ func (e *AgentEngine) streamLLMToEventBus(
 	answerDecoder := e.modelContext.StreamDecoder()
 	thinkingDecoder := e.modelContext.StreamDecoder()
 
-	for chunk := range stream {
+	for {
+		var chunk types.StreamResponse
+		var open bool
+		// Prefer an already available terminal/usage frame. This preserves a
+		// completed response at the boundary, but never waits indefinitely on
+		// an idle provider after the admitted phase has expired.
+		if event.HasPublicationCapture(ctx) {
+			select {
+			case chunk, open = <-stream:
+			default:
+				select {
+				case chunk, open = <-stream:
+				case <-ctx.Done():
+					if terminal == streamStateCompleted {
+						return result, nil
+					}
+					return result, ctx.Err()
+				}
+			}
+		} else {
+			chunk, open = <-stream
+		}
+		if !open {
+			break
+		}
 		lastChunkAt.Store(time.Now().UnixNano())
 		chunkCount++
 		if chunkCount == 1 {
@@ -238,6 +262,9 @@ func (e *AgentEngine) streamLLMToEventBus(
 		if emitFunc != nil {
 			emitFunc(&chunk, result.Content)
 		}
+		if err := event.PublicationFailure(ctx); err != nil {
+			return result, err
+		}
 	}
 	answerTail := answerDecoder.Flush()
 	thinkingTail := thinkingDecoder.Flush()
@@ -255,6 +282,9 @@ func (e *AgentEngine) streamLLMToEventBus(
 	// accumulated call in the final chunk. Decode once more after assembly so
 	// handles split across provider chunks cannot leak into tool execution.
 	e.modelContext.DecodeToolCalls(result.ToolCalls)
+	if err := event.PublicationFailure(ctx); err != nil {
+		return result, err
+	}
 	for _, toolCall := range result.ToolCalls {
 		if len(toolCall.UnresolvedHandles) == 0 {
 			continue
@@ -700,6 +730,9 @@ func (e *AgentEngine) callLLMWithRetry(
 
 	// Evidence alone does not disable recovery from a transient 429/503.
 	// Only a measured stall or insufficient remaining budget favors synthesis.
+	if event.IsPublicationFailure(err) && !event.IsUncommittedPhaseDeadline(err) {
+		return nil, err
+	}
 	if err != nil && isTransientError(err) {
 		// Retry transient errors (timeout, rate limit, server errors) up to maxLLMRetries times
 		for retry := 1; retry <= maxLLMRetries; retry++ {
