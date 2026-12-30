@@ -8,6 +8,7 @@ import * as finalContent from '../utils/finalArtifactContent.ts'
 import * as history from '../utils/rag-pipeline-history.ts'
 import * as timestamps from '../utils/messageTimestamp.ts'
 import * as steering from '../utils/steerStreamFork.ts'
+import * as executionFailure from '../utils/executionFailureDisplay.ts'
 import { useProtectedImageRecovery } from './useProtectedImageRecovery.ts'
 import { clearProtectedFileFailureCache, hydrateProtectedFileImages } from '../utils/security.ts'
 import { setDefaultProtectedFileAccess } from '../utils/protectedFileAccess.ts'
@@ -25,6 +26,7 @@ const modules: Record<string, unknown> = {
   '@/utils/rag-pipeline-history': history,
   '@/utils/messageTimestamp': timestamps,
   '@/utils/steerStreamFork': steering,
+  '@/utils/executionFailureDisplay': executionFailure,
 }
 const exports: { useChatStreamHandler?: typeof StreamHandler } = {}
 vm.runInNewContext(compiled, {
@@ -442,4 +444,177 @@ test('reload of a persisted cancelled terminal keeps failure visible without the
   assert.ok(stopEvent, 'rebuilt history keeps the stop lifecycle marker')
   assert.equal((stopEvent!.terminal as Record<string, unknown>).code, 'cancelled')
   assert.equal(showsSuccessfulFinishRow(row), false)
+})
+
+const SAFE_FAILURE_KEYS: Record<string, string> = {
+  coverage_timeout: 'chat.executionCoverageTimeout',
+  access_denied: 'chat.executionAccessDenied',
+  synthesis_failed: 'chat.executionSynthesisFailed',
+  deadline_exceeded: 'chat.executionDeadlineExceeded',
+  cancelled: 'chat.executionCancelled',
+}
+
+for (const [code, key] of Object.entries(SAFE_FAILURE_KEYS)) {
+  test(`SSE error ${code} shows only its localized actionable hint, not raw error or other-code wording`, async t => {
+    const h = setup(t, 'agent')
+    const terminal = {
+      state: 'failed', code, stage: 'agent_execution',
+      stop_reason: 'raw-stop-reason from provider', total_steps: 2, tool_calls: 1, usage_complete: true,
+    }
+    h.send('error', 'raw provider failure: token=secret-detail', true, {
+      stage: 'agent_execution', failure: terminal,
+    })
+    await h.flush()
+    assert.equal(h.message.content, key)
+    assert.deepEqual(h.errors, [key])
+    assert.ok(!String(h.message.content).includes('secret-detail'))
+    assert.ok(!String(h.message.content).includes('raw provider'))
+    assert.equal((h.message.execution_terminal as Record<string, unknown>).code, code)
+    assert.equal((h.message.execution_terminal as Record<string, unknown>).stop_reason, 'raw-stop-reason from provider')
+    assert.equal(h.turns.length, 0)
+    assert.equal(h.replies.length, 0)
+  })
+}
+
+test('generic or unknown failure codes never infer permission or model failures from raw text', async t => {
+  for (const [terminal, raw] of [
+    [{ state: 'failed', code: 'execution_error', stage: 'final_answer' }, 'permission denied: model rejected'],
+    [{ state: 'failed', code: 'unknown', stage: 'agent_execution' }, 'timeout: access_denied'],
+    [{ state: 'failed', code: 'persistence_error', stage: 'message_persistence' }, 'forbidden'],
+    [{ state: 'failed', stage: 'agent_execution' }, 'permission denied'],
+  ] as const) {
+    const h = setup(t, 'agent')
+    h.send('error', raw, true, { stage: 'agent_execution', failure: terminal })
+    await h.flush()
+    assert.equal(h.message.content, 'chat.executionUnknownError', `code=${String(terminal.code)}`)
+    assert.deepEqual(h.errors, ['chat.executionUnknownError'])
+    assert.equal(h.message.failure, true)
+  }
+  const h = setup(t, 'agent')
+  h.send('error', 'raw provider error text', true, { stage: 'agent_execution' })
+  await h.flush()
+  assert.equal(h.message.content, 'chat.executionUnknownError')
+  assert.deepEqual(h.errors, ['chat.executionUnknownError'])
+})
+
+test('failure completion shows a safe localized error instead of raw content and ignores late success', async t => {
+  const h = setup(t, 'agent')
+  const terminal = {
+    state: 'failed', code: 'synthesis_failed', stage: 'final_answer',
+    stop_reason: 'synthesis_failed', total_steps: 1, tool_calls: 0, usage_complete: true,
+  }
+  h.send('complete', '', true, {
+    failure: terminal, final_content: 'model raw permission denied answer', content: 'raw server text',
+  })
+  await h.flush()
+  assert.deepEqual(h.errors, ['chat.executionSynthesisFailed'])
+  assert.equal(h.message.failure, true)
+  assert.equal(h.turns.length, 0)
+  assert.equal(h.replies.length, 0)
+  assert.ok(!String(h.message.content).includes('model raw permission denied'))
+  assert.equal(h.message.hideContent, true)
+})
+
+test('failure terminal clears unverified references live and rejects late reference frames', async t => {
+  const h = setup(t, 'agent')
+  const refs = [{ id: 'chunk-secret', knowledge_id: 'doc-secret', knowledge_title: 'secret doc' }]
+  h.send('references', '', false, { references: refs })
+  await h.flush()
+  assert.equal(h.message.knowledge_references.length, 1)
+  h.send('error', 'raw error', true, {
+    stage: 'agent_execution',
+    failure: { state: 'failed', code: 'deadline_exceeded', stage: 'agent_execution', usage_complete: true },
+  })
+  await h.flush()
+  assert.equal(h.message.knowledge_references.length, 0)
+  h.send('references', '', false, { references: refs })
+  await h.flush()
+  assert.equal(h.message.knowledge_references.length, 0, 'late references cannot resurrect unverified sources')
+  assert.equal(h.message.hideContent, true)
+})
+
+test('reload failure terminal hides references and never presents the persisted row as success', async () => {
+  const messagesList = vue.reactive<Record<string, unknown>[]>([])
+  const handler = useChatStreamHandler({
+    messagesList, loading: vue.ref(false), isReplying: vue.ref(false),
+    currentAssistantMessageId: vue.ref(''), fullContent: vue.ref(''),
+    isAgentStreamSession: () => true, scrollToBottom() {},
+  })
+  const terminal = {
+    state: 'failed', code: 'access_denied', stage: 'agent_execution',
+    stop_reason: 'access_denied', total_steps: 1, tool_calls: 0, usage_complete: true,
+  }
+  await handler.handleMsgList([{
+    id: 'failed-ref-row', role: 'assistant', request_id: 'request-ref', content: 'unverified answer',
+    is_completed: true, usage: null, execution_terminal: terminal,
+    knowledge_references: [{ id: 'chunk-C', knowledge_id: 'doc-C' }],
+    agent_steps: [{ iteration: 1, reasoning_content: 'partial thought', tool_calls: [] }],
+  }])
+  const row = messagesList[0]
+  assert.equal(row.isAgentMode, true)
+  assert.equal(row.hideContent, true)
+  assert.equal(row.failure, true)
+  assert.ok(Array.isArray(row.knowledge_references))
+  assert.equal(row.knowledge_references.length, 0)
+  assert.equal(handler.shouldRenderAssistantMessage(row), true)
+  assert.equal(showsSuccessfulFinishRow(row), false)
+})
+
+test('normal successful completion keeps references, answer content and success finish row', async t => {
+  const h = setup(t, 'agent')
+  const refs = [{ id: 'chunk-ok', knowledge_id: 'doc-ok' }]
+  h.send('references', '', false, { references: refs })
+  h.send('answer', 'verified final answer', false, { event_id: 'answer-ok' })
+  h.send('answer', '', true, { event_id: 'answer-ok', done: true })
+  h.persist()
+  h.send('complete', '', true, { final_content: 'verified final answer', knowledge_references: refs })
+  await h.flush()
+  assert.equal(h.message.content, 'verified final answer')
+  assert.equal(h.message.knowledge_references.length, 1)
+  assert.equal(h.message.hideContent, undefined)
+  assert.equal(h.message.execution_terminal, undefined)
+  assert.equal(h.turns.length, 1)
+  assert.equal(h.replies.length, 1)
+  assert.equal(showsSuccessfulFinishRow(h.message), true)
+})
+
+test('reload of every supported terminal code stays non-success and preserves the persisted code', async () => {
+  for (const code of ['coverage_timeout', 'access_denied', 'synthesis_failed', 'deadline_exceeded', 'cancelled']) {
+    const messagesList = vue.reactive<Record<string, unknown>[]>([])
+    const handler = useChatStreamHandler({
+      messagesList, loading: vue.ref(false), isReplying: vue.ref(false),
+      currentAssistantMessageId: vue.ref(''), fullContent: vue.ref(''),
+      isAgentStreamSession: () => true, scrollToBottom() {},
+    })
+    await handler.handleMsgList([{
+      id: `row-${code}`, role: 'assistant', request_id: `req-${code}`, content: '',
+      is_completed: true, usage: null,
+      execution_terminal: { state: 'failed', code, stage: 'agent_execution', usage_complete: true },
+    }])
+    const row = messagesList[0]
+    assert.equal(handler.shouldRenderAssistantMessage(row), true, code)
+    assert.equal(row.hideContent, true, code)
+    assert.equal(row.failure, true, code)
+    assert.equal(showsSuccessfulFinishRow(row), false, code)
+    assert.equal((row.execution_terminal as Record<string, unknown>).code, code, code)
+  }
+})
+
+test('cancelled history and live frames preserve partial-output notice semantics', async t => {
+  const terminal = {
+    state: 'failed', code: 'cancelled', stage: 'agent_execution',
+    stop_reason: 'parent_cancelled', usage_complete: true,
+  }
+  const h = setup(t, 'agent')
+  h.send('answer', 'partial visible output', false, { event_id: 'answer-partial' })
+  h.send('stop', '', true, { failure: terminal, reason: 'user_requested' })
+  await h.flush()
+  assert.equal(h.message.is_completed, true)
+  assert.equal(h.message.failure, true)
+  assert.equal(h.message.truncated, undefined, 'stopped turn is not marked as the model output cap')
+  const events = (h.message.agentEventStream || []) as Array<Record<string, unknown>>
+  assert.equal(events.some((e) => e.type === 'answer' && e.content === 'partial visible output'), true)
+  assert.equal(showsSuccessfulFinishRow(h.message), false)
+  assert.equal(h.replies.length, 0)
+  assert.equal(h.turns.length, 0)
 })

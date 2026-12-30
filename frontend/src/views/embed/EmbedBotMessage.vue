@@ -7,7 +7,7 @@
         :embed-session-sig="embedSessionSig" :embed-visitor-id="embedVisitorId" />
     </div>
     <template v-else>
-      <DocInfo v-if="session?.knowledge_references?.length" :session="session" embedded-mode />
+      <DocInfo v-if="session?.knowledge_references?.length && !(session?.execution_terminal && typeof session.execution_terminal === 'object')" :session="session" embedded-mode />
       <AgentStreamDisplay v-if="session?.isAgentMode" :session="session" :session-id="sessionId" :user-query="userQuery"
         :embedded-mode="embeddedMode" :embed-channel-id="embedChannelId" :embed-token="embedToken"
         :embed-session-sig="embedSessionSig" :embed-visitor-id="embedVisitorId" />
@@ -84,6 +84,8 @@ const markdownRenderer = createChatMarkdownRenderer({
 })
 
 type EmbedSession = {
+  id?: string
+  assistant_message_id?: string
   content?: string
   isRagMode?: boolean
   isAgentMode?: boolean
@@ -91,6 +93,7 @@ type EmbedSession = {
   hideContent?: boolean
   is_completed?: boolean
   agentEventStream?: Array<Record<string, unknown>>
+  execution_terminal?: Record<string, unknown> | null
   knowledge_references?: Array<{ chunk_type?: string; knowledge_id?: string; knowledge_title?: string }>
 }
 
@@ -124,6 +127,16 @@ const parentMd = ref<HTMLElement | null>(null)
 const embedChannelIdRef = computed(() => props.embedChannelId)
 const embedTokenRef = computed(() => props.embedToken)
 
+const hasFailureTerminal = () => {
+  const session = props.session
+  if (!session) return false
+  if (session.execution_terminal && typeof session.execution_terminal === 'object') return true
+  return (
+    Array.isArray(session.agentEventStream) &&
+    session.agentEventStream.some(event => event?.type === 'failure' && event?.terminal && typeof event.terminal === 'object')
+  )
+}
+
 const {
   float: citationFloat,
   rebind: rebindCitations,
@@ -134,7 +147,9 @@ const {
   embedChannelIdRef,
   embedTokenRef,
   {
-    getKnowledgeReferences: () => props.session?.knowledge_references,
+    getKnowledgeReferences: () => hasFailureTerminal() ? [] : props.session?.knowledge_references,
+    messageId: () => props.session?.assistant_message_id || props.session?.id,
+    isDisabled: hasFailureTerminal,
   },
 )
 
@@ -162,6 +177,28 @@ const hasActualContent = computed(() => {
   return text.trim().length > 0
 })
 
+const handleRootClick = (event: Event) => {
+  if (!hasFailureTerminal()) return
+  const target = event.target as HTMLElement | null
+  if (target?.closest?.('.citation-kb, .citation-web, .citation-wiki, a[href]')) {
+    event.preventDefault()
+    event.stopImmediatePropagation?.()
+    event.stopPropagation()
+  }
+}
+
+const handleRootKeydown = (event: Event) => {
+  if (!hasFailureTerminal()) return
+  const key = (event as KeyboardEvent).key
+  if (key !== 'Enter' && key !== ' ') return
+  const target = event.target as HTMLElement | null
+  if (target?.closest?.('.citation-kb, .citation-web, .citation-wiki, a[href]')) {
+    event.preventDefault()
+    event.stopImmediatePropagation?.()
+    event.stopPropagation()
+  }
+}
+
 const hydrateImages = async () => {
   const embedAccess: ProtectedFileAccessContext | undefined =
     props.embedChannelId && props.embedToken
@@ -177,6 +214,7 @@ const renderMermaidDiagrams = async () => {
 watch(renderedHTML, () => {
   nextTick(async () => {
     rebindCitations()
+    if (hasFailureTerminal()) citationFloat.value.visible = false
     await hydrateImages()
     if (props.session?.is_completed) {
       await renderMermaidDiagrams()
@@ -194,6 +232,8 @@ onUpdated(() => {
 })
 
 onMounted(() => {
+  parentMd.value?.addEventListener('click', handleRootClick, true)
+  parentMd.value?.addEventListener('keydown', handleRootKeydown, true)
   nextTick(async () => {
     await hydrateImages()
     await renderMermaidDiagrams()

@@ -34,9 +34,10 @@ class Element {
   getAttribute(name: string) { return this.attrs[name] ?? null }
   getBoundingClientRect() { return { bottom: 20, left: 900 } }
   querySelector(selector: string) { return selector === '.tip-title' ? { textContent: 'Web title' } : null }
-  fire(name: string, target: Element = this, relatedTarget: Element | null = null) {
-    const event = { target, relatedTarget, prevented: false, stopped: false,
-      preventDefault() { this.prevented = true }, stopPropagation() { this.stopped = true } }
+  fire(name: string, target: Element = this, relatedTarget: Element | null = null, extra: Record<string, unknown> = {}) {
+    const event = { target, relatedTarget, prevented: false, stopped: false, immediateStopped: false, ...extra,
+      preventDefault() { this.prevented = true }, stopPropagation() { this.stopped = true },
+      stopImmediatePropagation() { this.immediateStopped = true } }
     for (const listener of this.listeners.get(name) || []) listener(event)
     return event
   }
@@ -46,7 +47,8 @@ const kb = (id = 'chunk') => new Element('citation-kb', { 'data-chunk-id': id, '
 const web = () => new Element('citation-web', { 'data-url': 'https://example.com/source' })
 
 function fixture(mode: 'chat' | 'embed', options: {
-  drawer?: boolean; refs?: citationMarkdown.CitationKnowledgeRef[]; knowledgeScoped?: boolean
+  drawer?: boolean; sharedDrawer?: any; refs?: citationMarkdown.CitationKnowledgeRef[]; knowledgeScoped?: boolean;
+  isDisabled?: () => boolean
 } = {}) {
   const timers = new Map<number, { at: number; callback: () => void }>()
   let now = 0, nextId = 0, hovered = false
@@ -69,6 +71,14 @@ function fixture(mode: 'chat' | 'embed', options: {
     const pending = deferred(); requests.push({ route, args, pending }); return pending.promise
   }
   const drawerCalls: any[] = []
+  const drawerVisible = vue.ref(false)
+  const drawerMessageId = vue.ref('')
+  const drawer = options.sharedDrawer || (options.drawer ? {
+    open: (args: any) => { drawerCalls.push(args); drawerMessageId.value = String(args.messageId || ''); drawerVisible.value = true },
+    close: () => { drawerVisible.value = false },
+    visible: drawerVisible,
+    messageId: drawerMessageId,
+  } : null)
   const modules: Record<string, any> = {}
   const load = (name: string): any => {
     if (modules[name]) return modules[name]
@@ -81,7 +91,7 @@ function fixture(mode: 'chat' | 'embed', options: {
         if (path === '@/utils/citationMarkdown') return citationMarkdown
         if (path === '@/utils/citationChunkCache') return load('../utils/citationChunkCache')
         if (path === '@/utils/citationAnchor') return { citationAnchorText: () => '' }
-        if (path === '@/composables/useChatReferencesDrawer') return { useChatReferencesDrawer: () => options.drawer ? { open: (args: any) => drawerCalls.push(args) } : null }
+        if (path === '@/composables/useChatReferencesDrawer') return { useChatReferencesDrawer: () => drawer }
         if (path === './useCitationPopover') return load('useCitationPopover')
         if (path === '@/api/knowledge-base') return { getChunkByIdOnly: (...args: string[]) => request('chat', ...args) }
         if (path === '@/api/chat/knowledgeSources') return {
@@ -103,7 +113,8 @@ function fixture(mode: 'chat' | 'embed', options: {
     createElement: () => ({}), createText: () => ({}), createComment: () => ({}), parentNode: () => null, nextSibling: () => null,
   })
   const app = renderer.createApp({ setup() {
-    const common = { getKnowledgeReferences: () => refs.value }
+    const common = { getKnowledgeReferences: () => refs.value, messageId: () => message.value,
+      isDisabled: () => options.isDisabled?.() === true }
     state = mode === 'chat'
       ? (load('useChatCitationPopover').useChatCitationPopover as typeof useChatCitationPopover)(root, {
         ...common, sessionId: () => session.value, embedChannelId: () => channel.value, embedToken: () => token.value,
@@ -115,9 +126,9 @@ function fixture(mode: 'chat' | 'embed', options: {
   app.mount({})
   return {
     state, root, channel, token, session, message, refs, requests, drawerCalls, timers, win, tick,
-    cache: load('../utils/citationChunkCache'), close: () => app.unmount(),
+    drawerVisible, drawerMessageId, cache: load('../utils/citationChunkCache'), close: () => app.unmount(),
     setHovered: (value: boolean) => { hovered = value },
-    fire: (name: string, target?: Element, related?: Element | null) => (root.value as unknown as Element).fire(name, target, related),
+    fire: (name: string, target?: Element, related?: Element | null, extra?: Record<string, unknown>) => (root.value as unknown as Element).fire(name, target, related, extra),
   }
 }
 
@@ -239,7 +250,7 @@ for (const mode of ['chat', 'embed'] as const) {
     oldRoot.fire('click', kb('old'))
     assert.equal(f.requests.length, 1)
     f.state.rebind(); f.state.rebind(); f.fire('click', web())
-    assert.equal((f.root.value as unknown as Element).listenerCount, 3)
+    assert.equal((f.root.value as unknown as Element).listenerCount, 4)
     f.state.rebind()
     assert.equal(f.state.float.value.visible, true, 'streaming rebind preserves the popup')
     f.root.value = null; await vue.nextTick()
@@ -371,4 +382,128 @@ test('only chat observes viewport changes and keeps hovered popups open', t => {
     f.setHovered(false); f.win.fire('resize'); f.tick(120)
     assert.equal(f.state.float.value.visible, false)
   }
+})
+
+
+for (const mode of ['chat', 'embed'] as const) {
+  test(`${mode}: failed terminal disables hover, click, keyboard, web and source requests`, async t => {
+    const failed = vue.ref(true)
+    const f = fixture(mode, { drawer: true, refs: [{ id: 'chunk', knowledge_id: 'doc' }], isDisabled: () => failed.value })
+    t.after(f.close)
+    const kbEl = kb()
+    const webEl = web()
+    f.fire('mouseover', kbEl); f.tick(80)
+    f.fire('mouseover', webEl); f.tick(40)
+    const click = f.fire('click', kbEl)
+    const key = f.fire('keydown', kbEl, null, { key: 'Enter' }) as any
+    assert.equal(f.requests.length, 0, 'failed sources must not be fetched')
+    assert.equal(f.state.float.value.visible, false, 'failed citations must not show a popup')
+    assert.equal(f.drawerCalls.length, 0, 'failed citations must not open the drawer')
+    assert.equal(click.prevented && click.stopped, true)
+    assert.equal(key.prevented && key.stopped && key.immediateStopped, true)
+    failed.value = false
+    f.fire('mouseover', kbEl); f.tick(80)
+    assert.equal(f.requests.length, 1, 'normal citations keep their source behavior after failure clears')
+  })
+
+  test(`${mode}: mid-flight failure hides existing popup, cancels drawer and ignores the late source result`, async t => {
+    const failed = vue.ref(false)
+    const f = fixture(mode, { drawer: true, refs: [{ id: 'chunk', knowledge_id: 'doc' }], isDisabled: () => failed.value })
+    t.after(f.close)
+    f.fire('mouseover', kb()); f.tick(80)
+    assert.equal(f.requests.length, 1)
+    assert.equal(f.state.float.value.visible, true)
+    failed.value = true
+    await vue.nextTick()
+    assert.equal(f.state.float.value.visible, false, 'failure hides an existing popup')
+    f.requests[0]!.pending.resolve('late unverified source'); await flush()
+    assert.equal(f.state.float.value.visible, false)
+    assert.equal(f.state.float.value.content, '')
+    assert.equal(f.cache.getCitationChunkCache(mode === 'chat' ? 'default' : 'embed:channel:token', 'chunk'), undefined, 'late failed source must not be cached')
+    f.message.value = 'assistant-b'; await flush()
+    failed.value = false
+    f.fire('click', kb()); await flush()
+    assert.equal(f.drawerVisible.value, true, 'normal citation opens the drawer again after failure clears')
+    failed.value = true
+    await vue.nextTick()
+    assert.equal(f.drawerVisible.value, false, 'failure transition closes an open drawer for this message')
+    assert.equal(f.state.float.value.visible, false)
+    f.fire('click', web()); await flush()
+    assert.equal(f.state.float.value.visible, false)
+  })
+
+  test(`${mode}: failure closes an already-open drawer for this message but not another message`, async t => {
+    const f = fixture(mode, { drawer: true, refs: [{ id: 'chunk', knowledge_title: 'Document' }] })
+    t.after(f.close)
+    f.message.value = 'assistant-a'
+    f.fire('click', kb())
+    assert.equal(f.drawerVisible.value, true)
+    assert.equal(f.drawerMessageId.value, 'assistant-a')
+    f.message.value = 'assistant-b'
+    f.state.rebind()
+    f.fire('click', kb())
+    assert.equal(f.drawerVisible.value, true)
+    assert.equal(f.drawerMessageId.value, 'assistant-b')
+  })
+}
+
+
+test('embed B failure preserves A shared drawer and closes B own drawer with real async isDisabled changes', async t => {
+  const sharedDrawer = {
+    calls: [] as any[],
+    visible: vue.ref(false),
+    messageId: vue.ref(''),
+    open(args: any) {
+      this.calls.push(args)
+      this.messageId.value = String(args.messageId || '')
+      this.visible.value = true
+    },
+    close() { this.visible.value = false },
+  }
+  const aFailed = vue.ref(false)
+  const bFailed = vue.ref(false)
+  const refs = [{ id: 'chunk', knowledge_id: 'doc', knowledge_title: 'Document' }]
+  const a = fixture('embed', { sharedDrawer, refs, isDisabled: () => aFailed.value })
+  const b = fixture('embed', { sharedDrawer, refs, isDisabled: () => bFailed.value })
+  t.after(a.close); t.after(b.close)
+  // A opens a normal shared reference drawer.
+  a.message.value = 'assistant-a'
+  b.message.value = 'assistant-b'
+  a.fire('click', kb('chunk-a'))
+  assert.equal(sharedDrawer.visible.value, true)
+  assert.equal(sharedDrawer.messageId.value, 'assistant-a')
+  assert.deepEqual(sharedDrawer.calls.at(-1).references.length, 1)
+
+  // B enters failure; A's drawer must stay open and keep A's ownership.
+  bFailed.value = true
+  await vue.nextTick()
+  assert.equal(sharedDrawer.visible.value, true, 'B failure must not close A shared drawer')
+  assert.equal(sharedDrawer.messageId.value, 'assistant-a')
+
+  // B returns to normal and opens its own drawer with its own message identity.
+  bFailed.value = false
+  await vue.nextTick()
+  b.fire('click', kb('chunk-b'))
+  assert.equal(sharedDrawer.visible.value, true)
+  assert.equal(sharedDrawer.messageId.value, 'assistant-b')
+  assert.deepEqual(sharedDrawer.calls.at(-1).references.length, 1)
+
+  // B failure now closes B's own drawer, while A remains unaffected.
+  bFailed.value = true
+  await vue.nextTick()
+  assert.equal(sharedDrawer.visible.value, false, 'B failure closes its own drawer')
+
+  // A's in-flight source response after A failure must be discarded and not cached.
+  aFailed.value = false
+  await vue.nextTick()
+  a.fire('mouseover', kb('chunk-a')); a.tick(80)
+  assert.equal(a.requests.length, 1)
+  assert.equal(a.state.float.value.visible, true)
+  aFailed.value = true
+  await vue.nextTick()
+  assert.equal(a.state.float.value.visible, false)
+  a.requests[0]!.pending.resolve('late source for A'); await flush()
+  assert.equal(a.state.float.value.visible, false)
+  assert.equal(a.state.float.value.content, '')
+  assert.equal(a.cache.getCitationChunkCache('embed:channel:token', 'chunk-a'), undefined)
 })

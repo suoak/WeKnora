@@ -7,6 +7,11 @@
       <div class="execution-failure-copy">
         <span class="execution-failure-title">{{ t('chat.executionFailed') }}</span>
         <span v-if="failureCoverageTimeout" class="execution-failure-detail">{{ t('chat.executionCoverageTimeout') }}</span>
+        <span v-else-if="failureDetailKey === 'access_denied'" class="execution-failure-detail">{{ t('chat.executionAccessDenied') }}</span>
+        <span v-else-if="failureDetailKey === 'synthesis_failed'" class="execution-failure-detail">{{ t('chat.executionSynthesisFailed') }}</span>
+        <span v-else-if="failureDetailKey === 'deadline_exceeded'" class="execution-failure-detail">{{ t('chat.executionDeadlineExceeded') }}</span>
+        <span v-else-if="failureDetailKey === 'cancelled'" class="execution-failure-detail">{{ t('chat.executionCancelled') }}</span>
+        <span v-else class="execution-failure-detail">{{ t('chat.executionUnknownError') }}</span>
         <span v-if="failureTerminal" class="execution-failure-detail">{{ t('chat.executionFailedUnverified') }}</span>
         <span v-if="failureUsageUnknown" class="execution-failure-detail">{{ t('chat.executionFailedUsageUnknown') }}</span>
       </div>
@@ -1127,18 +1132,30 @@ const artifactRefLabels = computed(() => ({
   deletedHint: t('agent.artifactDrawer.inlineDeleted'),
 }));
 
+const sessionHasFailureTerminal = () => {
+  const session = props.session;
+  if (!session) return false;
+  if (session.execution_terminal && typeof session.execution_terminal === 'object') return true;
+  return (Array.isArray(session.agentEventStream) && session.agentEventStream.some(
+    (event: any) => event?.type === 'failure' && event?.terminal && typeof event.terminal === 'object',
+  )) || (Array.isArray(session.agent_steps) && session.agent_steps.some(
+    (step: any) => step?.type === 'failure' && step?.terminal && typeof step.terminal === 'object',
+  ));
+};
+
 const {
   float: citationFloat,
   rebind: rebindCitations,
   cancelClose: cancelCitationClose,
   scheduleClose: scheduleCitationClose,
 } = useChatCitationPopover(rootElement, {
-  getKnowledgeReferences: () => props.session?.knowledge_references,
+  getKnowledgeReferences: () => sessionHasFailureTerminal() ? [] : props.session?.knowledge_references,
   embedChannelId: () => (props.embeddedMode ? props.embedChannelId : undefined),
   embedToken: () => (props.embeddedMode ? props.embedToken : undefined),
   sessionId: () => props.sessionId,
   messageId: () => props.session?.assistant_message_id || props.session?.id,
   knowledgeScoped: () => props.session?.knowledge_scope_bound === true,
+  isDisabled: sessionHasFailureTerminal,
 });
 
 const referencesDrawer = useChatReferencesDrawer();
@@ -1146,6 +1163,9 @@ const referencesDrawer = useChatReferencesDrawer();
 const getReferencesForDrawer = (
   refsOverride?: KnowledgeReferenceLike[] | null,
 ): KnowledgeReferenceLike[] => {
+  if (sessionHasFailureTerminal()) {
+    return [];
+  }
   const messageReferences = refsOverride?.length
     ? refsOverride
     : props.session?.knowledge_references;
@@ -1461,9 +1481,17 @@ function getToolReferenceItems(event: any): KnowledgeReferenceLike[] {
   return [];
 }
 
-const canOpenToolReferences = (event: any): boolean => getToolReferenceItems(event).length > 0;
+const canOpenToolReferences = (event: any): boolean => {
+  if (sessionHasFailureTerminal()) {
+    return false;
+  }
+  return getToolReferenceItems(event).length > 0;
+};
 
 const openToolReferences = (event: any): boolean => {
+  if (sessionHasFailureTerminal()) {
+    return false;
+  }
   const refs = getToolReferenceItems(event);
   if (!referencesDrawer || !refs.length) return false;
   referencesDrawer.toggle({
@@ -1613,10 +1641,21 @@ const failureUsageUnknown = computed(() => {
   if (terminal.usage_complete === true || terminal.usage) return false
   return true
 })
-const failureCoverageTimeout = computed(() => {
+const failureDetailKey = computed(() => {
   const terminal = failureTerminal.value
-  return Boolean(terminal && typeof terminal === 'object' && terminal.code === 'coverage_timeout')
+  const code = terminal && typeof terminal === 'object' ? terminal.code : ''
+  switch (code) {
+    case 'coverage_timeout':
+    case 'access_denied':
+    case 'synthesis_failed':
+    case 'deadline_exceeded':
+    case 'cancelled':
+      return code
+    default:
+      return 'unknown'
+  }
 })
+const failureCoverageTimeout = computed(() => failureDetailKey.value === 'coverage_timeout')
 
 const streamingMermaidSvgCache = ref<string[]>([]);
 let streamingMermaidRenderTask: Promise<void> | null = null;
@@ -2363,6 +2402,12 @@ const getKbIdForWiki = (slug: string): string => {
 const onRootClick = (e: Event) => {
   const target = e.target as HTMLElement;
   if (!target) return;
+  if (sessionHasFailureTerminal() && target.closest?.('.citation-kb, .citation-web, .citation-wiki, a[href]')) {
+    e.preventDefault();
+    e.stopImmediatePropagation?.();
+    e.stopPropagation();
+    return;
+  }
 
   // Inline artifact card -> open the drawer straight on that file's preview.
   const artifactIndex = artifactIndexFromEventTarget(target);
@@ -2462,6 +2507,13 @@ const onRootClick = (e: Event) => {
 const onRootKeydown = (e: KeyboardEvent) => {
   const target = e.target as HTMLElement;
   if (!target) return;
+  if (sessionHasFailureTerminal() && (e.key === 'Enter' || e.key === ' ') &&
+      target.closest?.('.citation-kb, .citation-web, .citation-wiki, a[href]')) {
+    e.preventDefault();
+    e.stopImmediatePropagation?.();
+    e.stopPropagation();
+    return;
+  }
 
   const artifactIndex = artifactIndexFromEventTarget(target);
   if (artifactIndex !== null) {

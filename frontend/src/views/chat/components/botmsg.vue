@@ -32,7 +32,7 @@
                      with. -->
                 <RagPipelineProgress v-if="!session.isAgentMode && session.used_memories?.length"
                     :session="session" :session-id="sessionId" :embedded-mode="embeddedMode" memory-only />
-                <docInfo v-if="session.knowledge_references?.length" :session="session" :session-id="sessionId"></docInfo>
+                <docInfo v-if="session.knowledge_references?.length && !(session.execution_terminal && typeof session.execution_terminal === 'object')" :session="session" :session-id="sessionId"></docInfo>
                 <AgentStreamDisplay :session="session" :session-id="sessionId" :user-query="userQuery"
                     v-if="session.isAgentMode" :follow-up-loading="followUpLoading"
                     :embedded-mode="embeddedMode"
@@ -247,12 +247,22 @@ const props = defineProps({
         default: false
     }
 });
+const hasFailureTerminal = () => {
+    const session = props.session;
+    if (!session) return false;
+    if (session.execution_terminal && typeof session.execution_terminal === 'object') return true;
+    return (
+        Array.isArray(session.agentEventStream) &&
+        session.agentEventStream.some((event) => event?.type === 'failure' && event?.terminal && typeof event.terminal === 'object')
+    );
+};
 // The popover evaluates sessionId during setup, so it must follow defineProps.
 const { float: citationFloat, rebind: rebindCitations, cancelClose: cancelCitationClose, scheduleClose: scheduleCitationClose } = useChatCitationPopover(parentMd, {
-    getKnowledgeReferences: () => props.session?.knowledge_references,
+    getKnowledgeReferences: () => hasFailureTerminal() ? [] : props.session?.knowledge_references,
     sessionId: () => props.sessionId,
     messageId: () => props.session?.assistant_message_id || props.session?.id,
     knowledgeScoped: () => props.session?.knowledge_scope_bound === true,
+    isDisabled: hasFailureTerminal,
 });
 
 const canFork = computed(() => props.canFork === true && !props.embeddedMode)
@@ -475,6 +485,12 @@ const handleAddToKnowledge = () => {
 // 处理 markdown-content 中图片的点击事件
 const handleMarkdownImageClick = (e) => {
     const target = e.target;
+    if (hasFailureTerminal() && target?.closest?.('a[href], .citation-kb, .citation-web, .citation-wiki')) {
+        e.preventDefault();
+        e.stopImmediatePropagation?.();
+        e.stopPropagation();
+        return;
+    }
     const artifactIndex = artifactIndexFromEventTarget(target);
     if (artifactIndex !== null) {
         e.preventDefault();
