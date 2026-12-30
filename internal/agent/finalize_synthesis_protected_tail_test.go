@@ -12,6 +12,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	protectedModelPrefix   = "prefix <ref id=\"c1\"/> "
+	protectedDecodedPrefix = "prefix <kb doc=\"Doc 0\" chunk_id=\"chunk-0-0\" kb_id=\"kb-1\" /> "
+)
+
 type protectedFinalPart struct {
 	ID        string
 	Content   string
@@ -64,7 +69,7 @@ func (l *protectedFinalLog) attach(
 			l.order = append(l.order, "answer")
 		}
 		if afterCall != nil {
-			afterCall(call)
+			afterCall(part, call)
 		}
 		return nil
 	})
@@ -75,6 +80,7 @@ func (l *protectedFinalLog) attach(
 	})
 	engine.eventBus.On(event.EventAgentComplete, func(_ context.Context, _ event.Event) error {
 		l.completions++
+		l.order = append(l.order, "complete")
 		return nil
 	})
 }
@@ -106,18 +112,15 @@ func assertProtectedFinalParts(t *testing.T, log *protectedFinalLog, want string
 			"each final answer publication stays within the 2048-byte bound")
 		require.Equal(t, strings.ToValidUTF8(part.Content, "\ufffd"), part.Content,
 			"publication boundary preserves complete UTF-8 code points")
-		if !part.Done && !part.Rejected {
-			require.False(t, part.Committed,
-				"non-final body fragments must not use the AnswerCommitted capability")
+		if !part.Rejected {
+			require.Equal(t, part.Done, part.Committed, "only the final Done uses the AnswerCommitted capability")
 		}
 	}
 	require.Equal(t, want, log.acceptedText())
 	require.GreaterOrEqual(t, log.nonDoneParts(), 2)
 	for _, part := range log.parts {
 		require.NotEmpty(t, part.ID)
-		if !part.Done {
-			require.Equal(t, log.parts[0].ID, part.ID)
-		}
+		require.Equal(t, log.parts[0].ID, part.ID)
 	}
 }
 
@@ -144,10 +147,9 @@ func protectedEvidenceState() *types.AgentState {
 }
 
 func TestFinalSynthesisProtectedTailPartsBeforeReferences(t *testing.T) {
-	first := "prefix <ref id=\"c1\"/> "
 	large := strings.Repeat("界", 1500) // 4500 UTF-8 bytes
 	chunks := []types.StreamResponse{
-		{ResponseType: types.ResponseTypeAnswer, Content: first},
+		{ResponseType: types.ResponseTypeAnswer, Content: protectedModelPrefix},
 		{
 			ResponseType: types.ResponseTypeAnswer, Content: large, Done: true, FinishReason: "stop",
 			Usage: &types.TokenUsage{TotalTokens: 23},
@@ -164,15 +166,11 @@ func TestFinalSynthesisProtectedTailPartsBeforeReferences(t *testing.T) {
 	require.Equal(t, 1, log.refs)
 	require.Equal(t, 1, completionDoneCount(log.parts))
 	require.Equal(t, 1, engine.chatModel.(*mockChat).callCount)
-	assertProtectedFinalParts(t, log, state.FinalAnswer)
+	require.Equal(t, protectedDecodedPrefix+large, state.FinalAnswer)
+	assertProtectedFinalParts(t, log, protectedDecodedPrefix+large)
 	require.NotContains(t, log.acceptedText(), "<ref")
 	require.Contains(t, log.acceptedText(), "<kb")
-	require.Equal(t, "answer", log.order[0])
-	refsIndex := indexOfOrder(log.order, "references")
-	doneIndex := indexOfOrder(log.order, "done")
-	require.Greater(t, refsIndex, log.nonDoneParts(),
-		"all non-final body fragments publish before references commit")
-	require.Greater(t, doneIndex, refsIndex, "only the committed final Done follows references")
+	require.Equal(t, []string{"answer", "answer", "answer", "references", "done"}, log.order)
 }
 
 func completionDoneCount(parts []protectedFinalPart) int {
@@ -183,15 +181,6 @@ func completionDoneCount(parts []protectedFinalPart) int {
 		}
 	}
 	return done
-}
-
-func indexOfOrder(order []string, target string) int {
-	for i, item := range order {
-		if item == target {
-			return i
-		}
-	}
-	return -1
 }
 
 func TestFinalSynthesisPendingDoneLargeTailSegments(t *testing.T) {
@@ -216,9 +205,11 @@ func TestFinalSynthesisPendingDoneLargeTailSegments(t *testing.T) {
 		require.True(t, state.IsComplete)
 		require.Equal(t, 24, state.TurnUsage.TotalTokens, "latest cumulative usage accumulates once")
 		require.Equal(t, 1, engine.chatModel.(*mockChat).callCount)
-		assertProtectedFinalParts(t, log, state.FinalAnswer)
+		require.Equal(t, "first"+large, state.FinalAnswer)
+		assertProtectedFinalParts(t, log, "first"+large)
 		require.Equal(t, 1, completionDoneCount(log.parts))
 		require.Greater(t, log.nonDoneParts(), 2)
+		require.Equal(t, []string{"answer", "answer", "answer", "answer", "done"}, log.order)
 	})
 
 	t.Run("continuation_then_success", func(t *testing.T) {
@@ -242,16 +233,17 @@ func TestFinalSynthesisPendingDoneLargeTailSegments(t *testing.T) {
 		require.True(t, state.IsComplete)
 		require.Equal(t, 20, state.TurnUsage.TotalTokens)
 		require.Equal(t, 1, engine.chatModel.(*mockChat).callCount)
-		assertProtectedFinalParts(t, log, state.FinalAnswer)
+		require.Equal(t, "first"+large+"tail", state.FinalAnswer)
+		assertProtectedFinalParts(t, log, "first"+large+"tail")
 		require.Equal(t, 1, completionDoneCount(log.parts))
+		require.Equal(t, []string{"answer", "answer", "answer", "answer", "answer", "done"}, log.order)
 	})
 }
 
 func TestFinalSynthesisTailMiddleRejectionStopsWithoutCommit(t *testing.T) {
-	first := "prefix <ref id=\"c1\"/> "
 	large := strings.Repeat("界", 1500)
 	chunks := []types.StreamResponse{
-		{ResponseType: types.ResponseTypeAnswer, Content: first},
+		{ResponseType: types.ResponseTypeAnswer, Content: protectedModelPrefix},
 		{
 			ResponseType: types.ResponseTypeAnswer, Content: large, Done: true, FinishReason: "stop",
 			Usage: &types.TokenUsage{TotalTokens: 23},
@@ -275,18 +267,16 @@ func TestFinalSynthesisTailMiddleRejectionStopsWithoutCommit(t *testing.T) {
 	require.Equal(t, 1, engine.chatModel.(*mockChat).callCount, "first failure is sticky; no retry")
 	require.Equal(t, 7+23, state.TurnUsage.TotalTokens, "latest consumed usage is settled once")
 	require.Len(t, log.parts, rejectAt)
-	require.Equal(t, "rejected", log.order[len(log.order)-1])
+	require.Equal(t, []string{"answer", "answer", "rejected", "complete"}, log.order)
 	require.Zero(t, completionDoneCount(log.parts))
-	accepted := log.acceptedText()
-	require.NotEmpty(t, accepted)
-	require.Equal(t, first+splitSynthesisBody(large, synthesisCoalesceMaxPublicationBytes)[0], accepted)
+	// Each rune is three bytes, so 682 runes fit in a 2048-byte publication.
+	assertProtectedFinalParts(t, log, protectedDecodedPrefix+strings.Repeat("界", 682))
 }
 
 func TestFinalSynthesisTailCancellationInNonFinalPartStopsCommit(t *testing.T) {
-	first := "prefix <ref id=\"c1\"/> "
 	large := strings.Repeat("界", 1500)
 	chunks := []types.StreamResponse{
-		{ResponseType: types.ResponseTypeAnswer, Content: first},
+		{ResponseType: types.ResponseTypeAnswer, Content: protectedModelPrefix},
 		{
 			ResponseType: types.ResponseTypeAnswer, Content: large, Done: true, FinishReason: "stop",
 			Usage: &types.TokenUsage{TotalTokens: 23},
@@ -311,14 +301,14 @@ func TestFinalSynthesisTailCancellationInNonFinalPartStopsCommit(t *testing.T) {
 	require.Zero(t, log.refs)
 	require.Zero(t, completionDoneCount(log.parts))
 	require.Len(t, log.parts, 2, "cancel in the first tail part prevents later fragments")
+	require.Equal(t, []string{"answer", "answer"}, log.order)
 	require.Equal(t, 1, engine.chatModel.(*mockChat).callCount)
 }
 
 func TestFinalSynthesisDoneCancellationKeepsCommittedSuccess(t *testing.T) {
-	first := "prefix <ref id=\"c1\"/> "
 	large := strings.Repeat("界", 1500)
 	chunks := []types.StreamResponse{
-		{ResponseType: types.ResponseTypeAnswer, Content: first},
+		{ResponseType: types.ResponseTypeAnswer, Content: protectedModelPrefix},
 		{
 			ResponseType: types.ResponseTypeAnswer, Content: large, Done: true, FinishReason: "stop",
 			Usage: &types.TokenUsage{TotalTokens: 23},
@@ -339,5 +329,8 @@ func TestFinalSynthesisDoneCancellationKeepsCommittedSuccess(t *testing.T) {
 	require.True(t, state.IsComplete)
 	require.Equal(t, 1, log.refs)
 	require.Equal(t, 1, completionDoneCount(log.parts))
-	assertProtectedFinalParts(t, log, state.FinalAnswer)
+	require.ErrorIs(t, parent.Err(), context.Canceled)
+	require.Equal(t, protectedDecodedPrefix+large, state.FinalAnswer)
+	assertProtectedFinalParts(t, log, protectedDecodedPrefix+large)
+	require.Equal(t, []string{"answer", "answer", "answer", "references", "done"}, log.order)
 }
