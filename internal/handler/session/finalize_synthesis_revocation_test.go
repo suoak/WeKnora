@@ -167,8 +167,21 @@ func runFinalSynthesisRevocation(t *testing.T, mode string, flushWhileOpen bool)
 	h.usageAnalytics = usage
 	h.streamManager = &scopedProofStreamManager{StreamManager: base, handler: h, stream: stream, tenant: 1}
 	bus := event.NewEventBus()
+	flushStarted := make(chan struct{})
+	allowFlush := make(chan struct{})
+	flushPublished := make(chan struct{})
 	var attempted []event.AgentFinalAnswerData
 	bus.On(event.EventAgentFinalAnswer, func(_ context.Context, evt event.Event) error {
+		if flushWhileOpen && len(attempted) == 1 {
+			close(flushStarted)
+			// Synchronize the test's observations and mutations before the
+			// real handler revalidates evidence for the timer's publication.
+			select {
+			case <-allowFlush:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
 		attempted = append(attempted, evt.Data.(event.AgentFinalAnswerData))
 		return nil
 	})
@@ -184,6 +197,17 @@ func runFinalSynthesisRevocation(t *testing.T, mode string, flushWhileOpen bool)
 	})
 	stream.streamHandler = h.setupStreamHandler(ctx, "s", "m", "r", 1, time.Time{}, stream.assistantMessage, bus)
 	stream.streamHandler.streamContext = stream
+	if flushWhileOpen && mode == "authorized" {
+		bus.On(event.EventAgentFinalAnswer, func(context.Context, event.Event) error {
+			if len(attempted) == 2 {
+				// This subscriber runs after the scoped handler. Keep the
+				// state stable while the test inspects the open stream.
+				close(flushPublished)
+				<-ctx.Done()
+			}
+			return nil
+		})
+	}
 
 	registry := agenttools.NewToolRegistry()
 	search := &synthesisRevocationSearch{
@@ -212,6 +236,8 @@ func runFinalSynthesisRevocation(t *testing.T, mode string, flushWhileOpen bool)
 	send := func(chunk types.StreamResponse) {
 		select {
 		case model.stream <- chunk:
+		case <-flushStarted:
+			t.Fatal("timer publication started before all fixture chunks were consumed")
 		case <-executed:
 			t.Fatalf("agent stopped before consuming synthesis fixture: %v", executeErr)
 		}
@@ -226,10 +252,15 @@ func runFinalSynthesisRevocation(t *testing.T, mode string, flushWhileOpen bool)
 		wantUsage = 20 // Retrieval's 7 plus the latest synthesis snapshot.
 	}
 	send(second)
-	// Receiving this empty nonterminal chunk proves the second increment has
-	// already reached the coalescer. Waiting parks the engine at the next read.
+	// The unbuffered receive synchronizes the first publication and buffering
+	// with the test. Waiting parks the engine before advancing virtual time.
 	send(barrier)
 	synctest.Wait()
+	select {
+	case <-flushStarted:
+		t.Fatal("buffered publication started before the hold timer could fire")
+	default:
+	}
 	require.Equal(t, 1, search.calls)
 	require.Len(t, model.opts, 2)
 	require.Len(t, model.opts[0].Tools, 1)
@@ -260,10 +291,20 @@ func runFinalSynthesisRevocation(t *testing.T, mode string, flushWhileOpen bool)
 	}
 	if flushWhileOpen {
 		beforeFlush := snapshotCalls
+		close(allowFlush)
 		// Keep the provider channel open and idle. Only the hold timer can
 		// trigger the next publication. This timer uses synctest's clock.
 		<-time.After(81 * time.Millisecond)
 		synctest.Wait()
+		observed := executed
+		if mode == "authorized" {
+			observed = flushPublished
+		}
+		select {
+		case <-observed:
+		default:
+			t.Fatal("timer did not publish or stop the open synthesis")
+		}
 		require.Equal(t, beforeFlush+1, snapshotCalls, "the timer revalidates the live source closure")
 		if mode == "authorized" {
 			require.NoError(t, snapshotErr)
@@ -293,11 +334,6 @@ func runFinalSynthesisRevocation(t *testing.T, mode string, flushWhileOpen bool)
 			return
 		}
 		require.ErrorIs(t, snapshotErr, access.ErrForbidden)
-		select {
-		case <-executed:
-		default:
-			t.Fatal("timer authorization failure did not stop the open synthesis")
-		}
 	} else {
 		send(types.StreamResponse{
 			ResponseType: types.ResponseTypeAnswer, Content: terminal,
