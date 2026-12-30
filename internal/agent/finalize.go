@@ -116,6 +116,14 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	}
 
 	budget := e.clampCompletionBudgetToContext(e.tokenEstimator.EstimateMessages(messages))
+	// Tool-free synthesis defaults to explicit thinking off without mutating
+	// the configured user preference. A protocol client with proven legacy
+	// built-in eligibility may adopt this server-only snapshot instead.
+	var configuredThinking *bool
+	if e.config.Thinking != nil {
+		thinking := *e.config.Thinking
+		configuredThinking = &thinking
+	}
 	llmResult, err := e.streamLLMToEventBus(
 		ctx,
 		messages,
@@ -124,12 +132,14 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 			MaxCompletionTokens: budget,
 			PromptCacheKey:      sessionID,
 			ToolChoice:          "none",
-			// Tool-free synthesis explicitly disables thinking without mutating
-			// the configured user preference. ReasoningEffort takes precedence
-			// over the legacy boolean, and the legacy default flag must not
-			// suppress the explicit off switch.
-			Thinking:        new(false),
-			ReasoningEffort: api.ReasoningOff,
+			Thinking:            new(false),
+			ReasoningEffort:     api.ReasoningOff,
+			FinalSynthesisPreferences: &api.FinalSynthesisPreferences{
+				Thinking: configuredThinking,
+				ReasoningEffort: chat.SanitizeReasoningEffort(
+					ctx, e.config.ReasoningEffort, "agent config"),
+				LegacyBuiltinThinkingDefault: e.config.LegacyBuiltinThinkingDefault,
+			},
 		},
 		func(chunk *types.StreamResponse, _ string) {
 			// Defensive filter: only emit answer content, skip thinking chunks

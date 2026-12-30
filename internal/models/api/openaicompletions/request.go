@@ -326,6 +326,21 @@ func (c *Client) applyTools(body map[string]any, opts *api.Options) {
 // applyThinking encodes the requested reasoning level in the vendor's
 // dialect. See api.ThinkingFormat for the dialects.
 func (c *Client) applyThinking(body map[string]any, opts *api.Options, stream bool) {
+	if c.cfg.AllowLegacyBuiltinThinkingDefault && opts != nil && opts.FinalSynthesisPreferences != nil {
+		// Only a client whose legacy built-in eligibility was proven at
+		// construction adopts the server-only original preference snapshot,
+		// and only on a local copy. Other clients keep explicit off defaults.
+		preferences := opts.FinalSynthesisPreferences
+		effective := *opts
+		effective.Thinking = nil
+		if preferences.Thinking != nil {
+			thinking := *preferences.Thinking
+			effective.Thinking = &thinking
+		}
+		effective.ReasoningEffort = preferences.ReasoningEffort
+		effective.LegacyBuiltinThinkingDefault = preferences.LegacyBuiltinThinkingDefault
+		opts = &effective
+	}
 	if c.cfg.AllowLegacyBuiltinThinkingDefault && opts != nil &&
 		opts.LegacyBuiltinThinkingDefault && opts.Thinking != nil && !*opts.Thinking &&
 		opts.ReasoningEffort == "" && opts.ThinkingBudgetTokens == 0 {

@@ -114,6 +114,8 @@ func TestFinalSynthesisDeepSeekThinkingTypeWire(t *testing.T) {
 		{name: "v4_pro_true", model: "deepseek-v4-pro", thinking: &trueValue},
 		{name: "v4_pro_high", model: "deepseek-v4-pro", effort: "high"},
 		{name: "flash_high", model: "deepseek-flash", effort: "high"},
+		{name: "v41_flash_unset", model: "deepseek-v4.1-flash"},
+		{name: "v41_flash_high", model: "deepseek-v4.1-flash", effort: "high"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			requests := make(chan map[string]any, 2)

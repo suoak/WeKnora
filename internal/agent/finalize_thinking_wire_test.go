@@ -94,8 +94,10 @@ func TestFinalSynthesisThinkingWireContract(t *testing.T) {
 		name        string
 		thinking    *bool
 		effort      string
+		eligible    bool
 		legacy      bool
 		wantEnabled *bool
+		wantEffort  string
 		cancelAt    string
 	}{
 		{name: "unset", wantEnabled: boolPtr(false)},
@@ -117,9 +119,57 @@ func TestFinalSynthesisThinkingWireContract(t *testing.T) {
 			wantEnabled: boolPtr(false),
 		},
 		{
-			name:        "legacy_default_cannot_reenable",
+			name:        "ineligible_legacy_default_stays_off",
 			thinking:    boolPtr(false),
 			legacy:      true,
+			wantEnabled: boolPtr(false),
+		},
+		{name: "eligible_unset_keeps_unset", eligible: true},
+		{
+			name:        "eligible_explicit_false_sends_off",
+			thinking:    boolPtr(false),
+			eligible:    true,
+			wantEnabled: boolPtr(false),
+		},
+		{
+			name:        "eligible_explicit_true_enables",
+			thinking:    boolPtr(true),
+			eligible:    true,
+			wantEnabled: boolPtr(true),
+		},
+		{name: "eligible_auto_preserved", effort: "auto", eligible: true, wantEnabled: boolPtr(true)},
+		{
+			name:        "eligible_graded_preserved",
+			effort:      "high",
+			eligible:    true,
+			wantEnabled: boolPtr(true),
+			wantEffort:  "high",
+		},
+		{
+			name:     "eligible_legacy_default_omits",
+			thinking: boolPtr(false),
+			eligible: true,
+			legacy:   true,
+		},
+		{
+			name:        "eligible_explicit_off_stays_off",
+			effort:      "off",
+			eligible:    true,
+			wantEnabled: boolPtr(false),
+		},
+		{
+			name:        "eligible_graded_over_false_preserved",
+			thinking:    boolPtr(false),
+			effort:      "high",
+			eligible:    true,
+			wantEnabled: boolPtr(true),
+			wantEffort:  "high",
+		},
+		{
+			name:        "eligible_invalid_effort_uses_thinking_false",
+			thinking:    boolPtr(false),
+			effort:      "not-a-level",
+			eligible:    true,
 			wantEnabled: boolPtr(false),
 		},
 		{
@@ -198,7 +248,7 @@ func TestFinalSynthesisThinkingWireContract(t *testing.T) {
 				},
 
 				Settings:                          settings,
-				AllowLegacyBuiltinThinkingDefault: tc.legacy,
+				AllowLegacyBuiltinThinkingDefault: tc.eligible,
 			})
 			parent, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -266,25 +316,47 @@ func TestFinalSynthesisThinkingWireContract(t *testing.T) {
 			opts := <-observer.options
 			require.Equal(t, "none", opts.ToolChoice)
 			require.Empty(t, opts.Tools)
-			require.NotNil(t, opts.Thinking, "final synthesis explicitly disables thinking")
+			require.NotNil(t, opts.Thinking, "final synthesis defaults to explicit thinking off")
 			require.False(t, *opts.Thinking)
 			require.Equal(t, api.ReasoningOff, opts.ReasoningEffort)
 			require.False(t, opts.LegacyBuiltinThinkingDefault,
-				"legacy default intent must not suppress explicit off")
+				"main options never carry the legacy flag")
+			require.NotNil(t, opts.FinalSynthesisPreferences)
+			preferences := opts.FinalSynthesisPreferences
+			if tc.thinking == nil {
+				require.Nil(t, preferences.Thinking)
+			} else {
+				require.NotNil(t, preferences.Thinking)
+				require.Equal(t, *tc.thinking, *preferences.Thinking)
+			}
+			require.Equal(t, api.SanitizeReasoningEffort(context.Background(), tc.effort, "test"),
+				preferences.ReasoningEffort)
+			require.Equal(t, tc.legacy, preferences.LegacyBuiltinThinkingDefault)
 			require.Equal(t, tc.thinking, e.config.Thinking, "do not mutate user selection")
 			require.Equal(t, tc.effort, e.config.ReasoningEffort)
 			require.Equal(t, tc.legacy, e.config.LegacyBuiltinThinkingDefault)
 			body := <-requests
 			require.Equal(t, float64(4096), body["max_tokens"], "default output budget stays unchanged")
 			require.NotContains(t, body, "tools")
+			require.NotContains(t, body, "final_synthesis_preferences")
+			require.NotContains(t, body, "legacy_builtin_thinking_default")
 			// Existing builder omits tool_choice when no tools are supplied.
 			if choice, ok := body["tool_choice"]; ok {
 				require.Equal(t, "none", choice)
 			}
-			kwargs, ok := body["chat_template_kwargs"].(map[string]any)
-			require.True(t, ok)
-			require.Equal(t, *tc.wantEnabled, kwargs["enable_thinking"])
-			require.NotContains(t, body, "reasoning_effort", "off must not send an enabling effort")
+			if tc.wantEnabled == nil {
+				require.NotContains(t, body, "chat_template_kwargs")
+				require.NotContains(t, body, "thinking")
+			} else {
+				kwargs, ok := body["chat_template_kwargs"].(map[string]any)
+				require.True(t, ok)
+				require.Equal(t, *tc.wantEnabled, kwargs["enable_thinking"])
+			}
+			if tc.wantEffort == "" {
+				require.NotContains(t, body, "reasoning_effort")
+			} else {
+				require.Equal(t, tc.wantEffort, body["reasoning_effort"])
+			}
 			require.Empty(t, requests, "no retry or second synthesis")
 		})
 	}
