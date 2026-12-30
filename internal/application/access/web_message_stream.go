@@ -24,49 +24,54 @@ var ErrScopedStreamEvidencePending = errors.New("scoped stream evidence pending"
 func AuthorizeScopedMessageStream(
 	ctx context.Context, message *types.Message, deps WebScopedMessageDeps,
 ) (context.Context, *WebKnowledgeReadScope, error) {
-	var diag proofDiagnostics
+	const diag proofDiagnostics = true
 
 	if message == nil || message.ExecutionContext.KnowledgeScope == nil {
+		diag.failure(ctx, stepMessage, detailInvalidShape, ErrForbidden)
 		return nil, nil, ErrForbidden
 	}
 	if message.Role != "assistant" {
+		diag.failure(ctx, stepMessage, detailInvalidShape, ErrForbidden)
 		return nil, nil, ErrForbidden
 	}
 	if message.IsCompleted {
-		return AuthorizeScopedMessage(ctx, message, deps)
+		return authorizeScopedMessageContext(ctx, message, deps, diag)
 	}
 
 	caller := types.CallerFromContext(ctx)
 	if caller.TenantID == 0 || caller.UserID == "" {
+		diag.failure(ctx, stepCaller, detailNone, ErrUnauthorized)
 		return nil, nil, ErrUnauthorized
 	}
 	if deps.Resolver == nil || deps.KnowledgeBases == nil || deps.Documents == nil {
+		diag.failure(ctx, stepDependencies, detailNone, ErrForbidden)
 		return nil, nil, ErrForbidden
 	}
 	normalized, err := message.ExecutionContext.KnowledgeScope.Normalize()
 	if err != nil {
+		diag.failure(ctx, stepNormalize, detailInvalidShape, err)
 		return nil, nil, ErrForbidden
 	}
 	policy := effectiveWebKnowledgePolicy(deps.Resolver, deps.Policy)
 	if policy == nil {
 		gate, ok := deps.Documents.(interface{ DocumentACLReadEnabled() bool })
 		if ok && gate.DocumentACLReadEnabled() {
+			diag.failure(ctx, stepPolicy, detailNone, ErrForbidden)
 			return nil, nil, ErrForbidden
 		}
 	}
-	diag.recordStep(stepResolve)
 	ws, err := deps.Resolver.Resolve(ctx, normalized)
 	if err != nil {
-		recordProofFailure(stepResolve, &diag, err, ctx)
+		diag.failure(ctx, stepResolve, detailNone, err)
 		return nil, nil, opaqueWebAccessError(err)
 	}
 	if !ws.ReadOnly() {
+		diag.failure(ctx, stepWorkspaceMode, detailNone, ErrForbidden)
 		return nil, nil, ErrForbidden
 	}
-	diag.recordStep(stepWorkspaceCtx)
 	liveCtx, err := ws.Context(ctx)
 	if err != nil {
-		recordProofFailure(stepWorkspaceCtx, &diag, err, ctx)
+		diag.failure(ctx, stepWorkspaceCtx, detailNone, err)
 		return nil, nil, opaqueWebAccessError(err)
 	}
 
@@ -78,51 +83,45 @@ func AuthorizeScopedMessageStream(
 	}
 	clean, err := types.CanonicalKnowledgeEvidence(execution.KnowledgeEvidence)
 	if err != nil {
+		diag.failure(liveCtx, stepEvidence, detailInvalidShape, err)
 		return nil, nil, ErrForbidden
 	}
 
-	diag.recordStep(stepLoadKBs)
 	kbByID, err := loadScopedMessageKBs(liveCtx, message, normalized, WebMessageFileDeps{
 		KnowledgeBases: deps.KnowledgeBases, Documents: deps.Documents,
-	})
+	}, diag)
 	if err != nil {
-		recordProofFailure(stepLoadKBs, &diag, err, liveCtx)
 		return nil, nil, err
 	}
 	kbs := make([]*types.KnowledgeBase, 0, len(kbByID))
 	for _, kb := range kbByID {
 		kbs = append(kbs, kb)
 	}
-	diag.recordStep(stepNewScope)
 	scope, err := NewWebKnowledgeReadScope(liveCtx, ws, kbs, deps.KnowledgeBases, policy, deps.Documents)
 	if err != nil {
-		recordProofFailure(stepNewScope, &diag, err, liveCtx)
+		diag.failure(liveCtx, stepNewScope, detailNone, err)
 		return nil, nil, opaqueWebAccessError(err)
 	}
 	if len(clean) > 0 {
-		diag.recordStep(stepCheckRefs)
 		if err := scope.CheckReferences(liveCtx, clean); err != nil {
-			recordProofFailure(stepCheckRefs, &diag, err, liveCtx)
+			diag.failure(liveCtx, stepCheckRefs, detailNone, err)
 			return nil, nil, opaqueWebAccessError(err)
 		}
-		diag.recordStep(stepEvidenceMeta)
-		if err := checkEvidenceMetadata(liveCtx, clean, deps.Documents); err != nil {
-			recordProofFailure(stepEvidenceMeta, &diag, err, liveCtx)
+		if err := checkEvidenceMetadata(liveCtx, clean, deps.Documents, diag); err != nil {
 			return nil, nil, err
 		}
 	}
 	if err := checkCitedReferencesInEvidence(message.KnowledgeReferences, clean); err != nil {
+		diag.failure(liveCtx, stepCitedRefs, detailEvidenceMismatch, err)
 		return nil, nil, err
 	}
-	diag.recordStep(stepValidateOutput)
 	if err := scope.ValidateOutput(liveCtx); err != nil {
-		recordProofFailure(stepValidateOutput, &diag, err, liveCtx)
+		diag.failure(liveCtx, stepValidateOutput, detailNone, err)
 		return nil, nil, opaqueWebAccessError(err)
 	}
-	diag.recordStep(stepScopeContext)
 	scopedCtx, err := scope.Context(liveCtx)
 	if err != nil {
-		recordProofFailure(stepScopeContext, &diag, err, liveCtx)
+		diag.failure(liveCtx, stepScopeContext, detailNone, err)
 		return nil, nil, opaqueWebAccessError(err)
 	}
 	return scopedCtx, scope, nil
