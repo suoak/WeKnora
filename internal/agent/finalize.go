@@ -122,6 +122,33 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	}
 	coalescer.resetSegment()
 	defer coalescer.discard()
+	// A timer flush publishes synchronously through the original EventBus
+	// path, so every custom frame still runs its live authorization and
+	// CommitPublication checks. Re-check cancel/denial before flushing.
+	timerWait := &synthesisStreamWait{
+		timer: coalescer.timerChannel,
+		fire: func() error {
+			if turn.retrieval != nil && isNonTimeoutAccessDenied(turn.retrieval.accessDenied) {
+				return turn.retrieval.accessDenied
+			}
+			if err := turn.parentErr(); err != nil {
+				return err
+			}
+			if turn.retrieval != nil && turn.retrieval.accessDenied != nil {
+				return turn.retrieval.accessDenied
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := event.CheckPublication(ctx); err != nil {
+				return err
+			}
+			if err := event.PublicationFailure(ctx); err != nil {
+				return err
+			}
+			return coalescer.flush()
+		},
+	}
 
 	budget := e.clampCompletionBudgetToContext(e.tokenEstimator.EstimateMessages(messages))
 	// Tool-free synthesis defaults to explicit thinking off without mutating
@@ -132,7 +159,7 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		thinking := *e.config.Thinking
 		configuredThinking = &thinking
 	}
-	llmResult, err := e.streamLLMToEventBus(
+	llmResult, err := e.streamLLMToEventBusWithWait(
 		ctx,
 		messages,
 		&chat.ChatOptions{
@@ -186,6 +213,7 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 				coalescer.fail(err)
 			}
 		},
+		timerWait,
 	)
 	// Parent authorization wins over both a provider result and a provider
 	// error. Only expiration of the bounded child phase can preserve a valid
@@ -356,6 +384,8 @@ type synthesisCoalescer struct {
 	since    time.Time
 	first    bool
 	err      error
+	timer    *time.Timer
+	timerC   <-chan time.Time
 }
 
 const (
@@ -383,12 +413,40 @@ func (c *synthesisCoalescer) feed(content string) error {
 	}
 	if len(c.buf) == 0 {
 		c.since = c.now()
+		c.armTimer()
 	}
 	c.buf = append(c.buf, content...)
 	if len(c.buf) >= c.maxBytes || c.now().Sub(c.since) >= c.maxHold {
 		return c.flush()
 	}
 	return nil
+}
+
+func (c *synthesisCoalescer) armTimer() {
+	if c == nil || c.maxHold <= 0 {
+		return
+	}
+	c.stopTimer()
+	c.timer = time.NewTimer(c.maxHold)
+	c.timerC = c.timer.C
+}
+
+func (c *synthesisCoalescer) stopTimer() {
+	if c == nil {
+		return
+	}
+	if c.timer != nil {
+		c.timer.Stop()
+		c.timer = nil
+	}
+	c.timerC = nil
+}
+
+func (c *synthesisCoalescer) timerChannel() <-chan time.Time {
+	if c == nil {
+		return nil
+	}
+	return c.timerC
 }
 
 func (c *synthesisCoalescer) segmentBoundary() error {
@@ -403,8 +461,12 @@ func (c *synthesisCoalescer) segmentBoundary() error {
 }
 
 func (c *synthesisCoalescer) flush() error {
-	if c == nil || len(c.buf) == 0 {
-		if c != nil && c.err != nil {
+	if c == nil {
+		return nil
+	}
+	c.stopTimer()
+	if len(c.buf) == 0 {
+		if c.err != nil {
 			return c.err
 		}
 		return nil
@@ -443,6 +505,7 @@ func (c *synthesisCoalescer) discard() {
 	if c == nil {
 		return
 	}
+	c.stopTimer()
 	c.buf = nil
 	c.since = time.Time{}
 	c.first = false

@@ -96,6 +96,14 @@ func advanceStreamTerminal(state streamTerminalState, chunk *types.StreamRespons
 	}
 }
 
+// synthesisStreamWait optionally lets a consumer wait for a bounded
+// coalescing flush on the same goroutine that reads provider frames. It never
+// runs its callback asynchronously.
+type synthesisStreamWait struct {
+	timer func() <-chan time.Time
+	fire  func() error
+}
+
 // streamLLMToEventBus streams LLM response through EventBus (generic method)
 // emitFunc: callback to emit each chunk event
 func (e *AgentEngine) streamLLMToEventBus(
@@ -103,6 +111,16 @@ func (e *AgentEngine) streamLLMToEventBus(
 	messages []chat.Message,
 	opts *chat.ChatOptions,
 	emitFunc func(chunk *types.StreamResponse, fullContent string),
+) (*streamLLMResult, error) {
+	return e.streamLLMToEventBusWithWait(ctx, messages, opts, emitFunc, nil)
+}
+
+func (e *AgentEngine) streamLLMToEventBusWithWait(
+	ctx context.Context,
+	messages []chat.Message,
+	opts *chat.ChatOptions,
+	emitFunc func(chunk *types.StreamResponse, fullContent string),
+	wait *synthesisStreamWait,
 ) (*streamLLMResult, error) {
 	logger.Debugf(ctx, "[Agent][Stream] Starting LLM stream with %d messages", len(messages))
 
@@ -168,8 +186,29 @@ func (e *AgentEngine) streamLLMToEventBus(
 			select {
 			case chunk, open = <-stream:
 			default:
+				var timerC <-chan time.Time
+				if wait != nil && wait.timer != nil {
+					timerC = wait.timer()
+				}
 				select {
 				case chunk, open = <-stream:
+				case <-timerC:
+					// Keep the provider, timer and context on the original
+					// consumer goroutine. A synchronized publication runs
+					// here, never in a timer callback goroutine.
+					if err := ctx.Err(); err != nil {
+						if terminal == streamStateCompleted {
+							return result, nil
+						}
+						return result, err
+					}
+					if err := wait.fire(); err != nil {
+						if failure := event.PublicationFailure(ctx); failure != nil {
+							return result, failure
+						}
+						return result, err
+					}
+					continue
 				case <-ctx.Done():
 					if terminal == streamStateCompleted {
 						return result, nil
