@@ -11,6 +11,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/modelcontext"
+	"github.com/Tencent/WeKnora/internal/models/api"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
@@ -82,18 +83,20 @@ func finalInputLog(t *testing.T, e *AgentEngine, before []chat.Message, model *f
 	data, err := json.Marshal(encoded)
 	require.NoError(t, err)
 	beforeTokens := e.tokenEstimator.EstimateMessages(encoded)
-	afterTokens, afterBytes, afterMessages := -1, -1, -1
+	afterTokens, afterBytes, afterMessages, completionSent := -1, -1, -1, -1
 	if len(model.calls) > 0 {
 		sent := model.calls[len(model.calls)-1]
 		afterTokens = e.tokenEstimator.EstimateMessages(sent)
 		dataAfter, err := json.Marshal(sent)
 		require.NoError(t, err)
 		afterBytes, afterMessages = len(dataAfter), len(sent)
+		completionSent = model.opts[len(model.opts)-1].MaxCompletionTokens
 	}
-	t.Logf("before messages=%d bytes=%d tokens=%d; sent=%t "+
-		"after messages=%d bytes=%d tokens=%d window=%d completion=%d",
+	t.Logf("encoded before messages=%d message_json_bytes=%d estimated_tokens=%d; logical_call=%t "+
+		"captured after messages=%d message_json_bytes=%d estimated_tokens=%d "+
+		"window=%d requested_completion=%d actual_completion=%d (HTTP not observed)",
 		len(encoded), len(data), beforeTokens, len(model.calls) > 0, afterMessages, afterBytes, afterTokens,
-		e.config.MaxContextTokens, e.getCompletionTokenBudget())
+		e.config.MaxContextTokens, e.getCompletionTokenBudget(), completionSent)
 }
 
 // The upstream oversized-history and last-large-tool-result cases cannot be
@@ -124,7 +127,7 @@ func TestFinalInputPreflightRejectsNecessaryOversizedInput(t *testing.T) {
 			err := e.streamFinalAnswerToEventBus(t.Context(), "compare", state, "s", messages)
 			finalInputLog(t, e, messages, model)
 			require.ErrorContains(t, err, "narrow")
-			require.Zero(t, model.callCount, "no summarizer, retry or final model request may be sent")
+			require.Zero(t, model.callCount, "no logical ChatStream entry; HTTP is not instrumented by this stub")
 			require.False(t, state.IsComplete)
 			require.Empty(t, state.FinalAnswer)
 			require.Empty(t, state.KnowledgeRefs)
@@ -136,32 +139,42 @@ func TestFinalInputPreflightRejectsNecessaryOversizedInput(t *testing.T) {
 }
 
 func TestFinalInputPreflightEmptyFramesAndBoundary(t *testing.T) {
-	for _, kind := range []string{
-		"normal", "normal_with_empty_frames", "at_boundary", "one_token_short", "empty_frames",
+	for _, tc := range []struct {
+		name       string
+		available  int
+		completion int
+		empty      bool
+		unknown    bool
+	}{
+		{name: "normal", available: 1000, completion: 64},
+		{name: "at_requested_budget", available: 64, completion: 64},
+		{name: "one_below_requested_budget", available: 63, completion: 63},
+		{name: "one_token_available", available: 1, completion: 1},
+		{name: "zero_available"},
+		{name: "negative_available", available: -1},
+		{name: "empty_frames_positive", available: 7, completion: 7, empty: true},
+		{name: "empty_frames_zero", empty: true},
+		{name: "unknown_zero_window", completion: 64, empty: true, unknown: true},
+		{name: "unknown_negative_window", available: -1, completion: 64, unknown: true},
 	} {
-		t.Run(kind, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			e, model := finalInputFixture(t)
-			clean := finalInputConversation("library A evidence; version=1")
-			messages := clean
-			e.config.MaxContextTokens = finalInputFitWindow(e, clean)
-			if kind == "normal" {
-				e.config.MaxContextTokens += 1000
+			model.responses = []mockResponse{plainAnswerResponse("X")}
+			messages := finalInputConversation("library A evidence; version=1")
+			if tc.empty {
+				messages = finalInputWithEmptyFrames(messages)
 			}
-			if kind == "one_token_short" {
-				e.config.MaxContextTokens--
-			}
-			if kind == "empty_frames" {
-				messages = finalInputWithEmptyFrames(clean)
-			}
-			if kind == "normal_with_empty_frames" {
-				messages = finalInputWithEmptyFrames(clean)
-				e.config.MaxContextTokens = finalInputFitWindow(e, messages) + 1000
+			input := e.tokenEstimator.EstimateMessages(finalInputExpected(e, messages))
+			e.config.MaxContextTokens = input + contextSafetyTokens + tc.available
+			if tc.unknown {
+				e.config.MaxContextTokens = tc.available
 			}
 			original := append([]chat.Message(nil), messages...)
 			state := &types.AgentState{}
 			err := e.streamFinalAnswerToEventBus(t.Context(), "compare", state, "s", messages)
 			finalInputLog(t, e, messages, model)
-			if kind == "one_token_short" {
+			require.Equal(t, original, messages, "all messages including empty frames stay intact")
+			if tc.completion == 0 {
 				require.ErrorContains(t, err, "narrow")
 				require.Zero(t, model.callCount)
 				require.False(t, state.IsComplete)
@@ -169,15 +182,13 @@ func TestFinalInputPreflightEmptyFramesAndBoundary(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, 1, model.callCount)
-			want := clean
-			if kind == "normal_with_empty_frames" {
-				want = messages
+			require.Equal(t, finalInputExpected(e, messages), model.calls[0])
+			require.Equal(t, tc.completion, model.opts[0].MaxCompletionTokens)
+			if !tc.unknown {
+				require.LessOrEqual(t, input+tc.completion+contextSafetyTokens, e.config.MaxContextTokens)
 			}
-			require.Equal(t, finalInputExpected(e, want), model.calls[0])
-			require.Equal(t, e.getCompletionTokenBudget(), model.opts[0].MaxCompletionTokens)
 			require.Empty(t, model.opts[0].Tools)
 			require.Equal(t, "none", model.opts[0].ToolChoice)
-			require.Equal(t, original, messages, "the live tool results and pairing are never rewritten")
 		})
 	}
 }
@@ -226,11 +237,12 @@ func TestFinalInputPreflightDoesNotRemoveOpaqueOrMarkedMessages(t *testing.T) {
 		e, model := finalInputFixture(t)
 		clean := finalInputConversation("complete evidence")
 		messages := finalInputWithEmptyFrames(append(clean, message))
-		e.config.MaxContextTokens = finalInputFitWindow(e, clean)
+		e.config.MaxContextTokens = finalInputFitWindow(e, messages)
 		err := e.streamFinalAnswerToEventBus(t.Context(), "compare", &types.AgentState{}, "s", messages)
 		finalInputLog(t, e, messages, model)
-		require.Error(t, err, "opaque data and stored turn markers are never empty-frame candidates")
-		require.Zero(t, model.callCount)
+		require.NoError(t, err)
+		require.Equal(t, 1, model.callCount)
+		require.Equal(t, finalInputExpected(e, messages), model.calls[0])
 	}
 }
 
@@ -299,7 +311,7 @@ func TestFinalInputPreflightPreservesFullAuthorizationClosure(t *testing.T) {
 			e, model := finalInputFixture(t)
 			clean := finalInputConversation("authorized library A evidence")
 			messages := finalInputWithEmptyFrames(clean)
-			e.config.MaxContextTokens = finalInputFitWindow(e, clean)
+			e.config.MaxContextTokens = finalInputFitWindow(e, messages)
 			model.onCall = func() {
 				switch kind {
 				case "revoke_uncited_library", "mixed_denial":
@@ -328,7 +340,7 @@ func TestFinalInputPreflightPreservesFullAuthorizationClosure(t *testing.T) {
 			err = e.streamFinalAnswerToEventBus(ctx, "compare", state, "s", messages)
 			finalInputLog(t, e, messages, model)
 			require.Equal(t, 1, model.callCount)
-			require.Equal(t, finalInputExpected(e, clean), model.calls[0])
+			require.Equal(t, finalInputExpected(e, messages), model.calls[0])
 			if kind == "authorized" {
 				require.NoError(t, err)
 				after, err := scope.EvidenceSnapshot(ctx)
@@ -348,4 +360,50 @@ func TestFinalInputPreflightPreservesFullAuthorizationClosure(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFinalInputPreflightNormalOptionsMatchOriginal(t *testing.T) {
+	e, model := finalInputFixture(t)
+	thinking := true
+	e.config.Thinking, e.config.ReasoningEffort = &thinking, "high"
+	e.config.LegacyBuiltinThinkingDefault = true
+	messages := finalInputConversation("complete evidence")
+	e.config.MaxContextTokens = finalInputFitWindow(e, messages) + 100
+	err := e.streamFinalAnswerToEventBus(t.Context(), "compare", &types.AgentState{}, "s", messages)
+	require.NoError(t, err)
+	require.Equal(t, 1, model.callCount)
+	want := &chat.ChatOptions{
+		Temperature: e.config.Temperature, MaxCompletionTokens: 64, PromptCacheKey: "s", ToolChoice: "none",
+		Thinking: new(false), ReasoningEffort: api.ReasoningOff,
+		FinalSynthesisPreferences: &api.FinalSynthesisPreferences{
+			Thinking: &thinking, ReasoningEffort: "high", LegacyBuiltinThinkingDefault: true,
+		},
+	}
+	require.Equal(t, want, model.opts[0], "normal logical request options retain the original contract")
+}
+
+func TestFinalInputPreflightCancellationWinsOverNoSpace(t *testing.T) {
+	e, model := finalInputFixture(t)
+	e.config.MaxContextTokens = 1
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := e.streamFinalAnswerToEventBus(ctx, "compare", &types.AgentState{}, "s", emptyMessages())
+	require.ErrorIs(t, err, context.Canceled)
+	require.Zero(t, model.callCount)
+}
+
+func TestFinalInputPreflightNoSpaceClassifiesAsSynthesisFailure(t *testing.T) {
+	e, model := finalInputFixture(t)
+	state := &types.AgentState{}
+	parent := t.Context()
+	turn := &turnExecution{parent: parent, state: state, retrieval: &retrievalProgress{started: time.Now()}}
+	ctx := context.WithValue(parent, turnExecutionKey{}, turn)
+	e.config.MaxContextTokens = 1
+	err := e.streamFinalAnswerToEventBus(ctx, "compare", state, "s", emptyMessages())
+	require.ErrorContains(t, err, "narrow")
+	require.Zero(t, model.callCount)
+	failure := classifyExecutionFailure(parent, state, err)
+	require.Equal(t, "synthesis_failed", failure.Code)
+	require.Equal(t, "none", failure.DeadlineOrigin)
+	require.False(t, state.IsComplete)
 }
