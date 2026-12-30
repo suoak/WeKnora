@@ -190,7 +190,15 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 		clearStarted := time.Now()
 		err := service.ClearMessageEvidence(clearCtx, session, message)
 		logScopedProofClear(ctx, clearStarted, err)
-		cancel()
+		defer cancel()
+		appendCtx := context.WithoutCancel(store)
+		if err != nil {
+			// Failure delivery shares the remaining original cleanup window.
+			// A failed clear must not acquire a new/unbounded retry budget.
+			appendCtx = clearCtx
+		} else {
+			cancel()
+		}
 		if event.Type == types.ResponseTypeError {
 			event.Content = scopedStreamErrorMessage(s.getFailureTerminal())
 			event.Data = map[string]interface{}{"failure": s.getFailureTerminal()}
@@ -201,7 +209,7 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 				"message_id": event.Data["message_id"],
 			})
 		}
-		appendErr := m.StreamManager.AppendEvent(context.WithoutCancel(store), session, message, event)
+		appendErr := m.StreamManager.AppendEvent(appendCtx, session, message, event)
 		return errors.Join(err, appendErr)
 	}
 	if s.proofSealed {
