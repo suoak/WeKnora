@@ -57,6 +57,7 @@ type publicationFailure struct{ cause error }
 func (e *publicationFailure) Error() string { return e.cause.Error() }
 func (e *publicationFailure) Unwrap() error { return e.cause }
 
+// IsPublicationFailure reports a synchronous event subscriber's publication failure.
 func IsPublicationFailure(err error) bool {
 	var target *publicationFailure
 	return errors.As(err, &target)
@@ -72,11 +73,13 @@ func CapturePublications(ctx context.Context) context.Context {
 	return context.WithValue(ctx, publicationCaptureKey{}, &publicationCapture{})
 }
 
+// HasPublicationCapture reports whether this context captures synchronous publication failures.
 func HasPublicationCapture(ctx context.Context) bool {
 	_, ok := ctx.Value(publicationCaptureKey{}).(*publicationCapture)
 	return ok
 }
 
+// PublicationFailure returns the captured publication failure, prioritizing uncertain failures over phase expiry.
 func PublicationFailure(ctx context.Context) error {
 	c, _ := ctx.Value(publicationCaptureKey{}).(*publicationCapture)
 	if c == nil {
