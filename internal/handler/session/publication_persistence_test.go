@@ -235,8 +235,16 @@ func TestPublicationDeadlineSealSurvivesCompletionAndPersistence(t *testing.T) {
 					if storage.commitAtClear != "" {
 						require.True(t, messages.row.IsCompleted)
 						require.Equal(t, storage.commitAtClear, messages.row.Content)
-						require.Contains(t, replay.Body.String(), storage.commitAtClear)
-						require.NotContains(t, replay.Body.String(), `"response_type":"error"`)
+						require.Len(t, frames, 1)
+						require.Equal(t, "complete", frames[0]["response_type"])
+						payload, ok := frames[0]["data"].(map[string]interface{})
+						require.True(t, ok)
+						require.Equal(t, storage.commitAtClear, payload["final_content"])
+						h.webWorkspaceAccess.Users.(*webScopeUsers).users["user-a"].IsActive = false
+						denied := continueScopedFixture(root, t, h, "")
+						require.Equal(t, http.StatusForbidden, denied.Code)
+						require.NotContains(t, denied.Body.String(), storage.commitAtClear)
+						require.NotContains(t, denied.Body.String(), "SYNTHETIC")
 					} else {
 						require.Len(t, frames, 1, "a recorded failure event suppresses the buffered source")
 						require.Equal(t, "error", frames[0]["response_type"])
