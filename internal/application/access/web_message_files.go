@@ -34,6 +34,9 @@ type WebScopedMessageDeps struct {
 	KnowledgeBases WebKnowledgeLookup
 	Documents      WebDocumentLookup
 	Policy         WebKnowledgePolicy
+	// StreamProofNotFound classifies server-owned lookup errors for stream
+	// diagnostics only. It never changes authorization or public errors.
+	StreamProofNotFound func(error) bool
 }
 
 // authorizeScopedMessage re-resolves live workspace access using the original
@@ -71,38 +74,46 @@ func effectiveWebKnowledgePolicy(
 }
 
 func authorizeScopedMessage(
-	ctx context.Context, message *types.Message, deps WebScopedMessageDeps,
+	ctx context.Context, message *types.Message, deps WebScopedMessageDeps, diag proofDiagnostics,
 ) (*authorizedScopedMessage, error) {
 	caller := types.CallerFromContext(ctx)
 	if caller.TenantID == 0 || caller.UserID == "" {
+		diag.failure(ctx, stepCaller, detailNone, ErrUnauthorized)
 		return nil, ErrUnauthorized
 	}
 	if message == nil || message.ExecutionContext.KnowledgeScope == nil {
+		diag.failure(ctx, stepMessage, detailInvalidShape, ErrForbidden)
 		return nil, ErrForbidden
 	}
 	if deps.Resolver == nil || deps.KnowledgeBases == nil || deps.Documents == nil {
+		diag.failure(ctx, stepDependencies, detailNone, ErrForbidden)
 		return nil, ErrForbidden
 	}
 	normalized, err := message.ExecutionContext.KnowledgeScope.Normalize()
 	if err != nil {
+		diag.failure(ctx, stepNormalize, detailInvalidShape, err)
 		return nil, ErrForbidden
 	}
 	policy := effectiveWebKnowledgePolicy(deps.Resolver, deps.Policy)
 	if policy == nil {
 		gate, ok := deps.Documents.(interface{ DocumentACLReadEnabled() bool })
 		if ok && gate.DocumentACLReadEnabled() {
+			diag.failure(ctx, stepPolicy, detailNone, ErrForbidden)
 			return nil, ErrForbidden
 		}
 	}
 	ws, err := deps.Resolver.Resolve(ctx, normalized)
 	if err != nil {
+		diag.failure(ctx, stepResolve, detailNone, err)
 		return nil, opaqueWebAccessError(err)
 	}
 	if !ws.ReadOnly() {
+		diag.failure(ctx, stepWorkspaceMode, detailNone, ErrForbidden)
 		return nil, ErrForbidden
 	}
 	liveCtx, err := ws.Context(ctx)
 	if err != nil {
+		diag.failure(ctx, stepWorkspaceCtx, detailNone, err)
 		return nil, opaqueWebAccessError(err)
 	}
 
@@ -110,13 +121,14 @@ func authorizeScopedMessage(
 	// has replay authority. The stored scope is a selection hint, never proof.
 	execution := message.ExecutionContext
 	if message.Role == "user" || !message.IsCompleted || !execution.KnowledgeEvidenceVerified {
+		diag.failure(liveCtx, stepEvidence, detailInvalidShape, ErrForbidden)
 		return nil, ErrForbidden
 	}
 	evidence := execution.KnowledgeEvidence
 
 	kbByID, err := loadScopedMessageKBs(liveCtx, message, normalized, WebMessageFileDeps{
 		KnowledgeBases: deps.KnowledgeBases, Documents: deps.Documents,
-	})
+	}, diag)
 	if err != nil {
 		return nil, err
 	}
@@ -126,13 +138,15 @@ func authorizeScopedMessage(
 	}
 	scope, err := NewWebKnowledgeReadScope(liveCtx, ws, kbs, deps.KnowledgeBases, policy, deps.Documents)
 	if err != nil {
+		diag.failure(liveCtx, stepNewScope, detailNone, err)
 		return nil, opaqueWebAccessError(err)
 	}
 	if len(evidence) > 0 {
 		if err := scope.CheckReferences(liveCtx, evidence); err != nil {
+			diag.failure(liveCtx, stepCheckRefs, detailNone, err)
 			return nil, opaqueWebAccessError(err)
 		}
-		if err := checkEvidenceMetadata(liveCtx, evidence, deps.Documents); err != nil {
+		if err := checkEvidenceMetadata(liveCtx, evidence, deps.Documents, diag); err != nil {
 			return nil, err
 		}
 	}
@@ -140,13 +154,16 @@ func authorizeScopedMessage(
 	// inside the complete verified evidence closure for the same document
 	// binding. A proven empty closure cannot back any cited source.
 	if err := checkCitedReferencesInEvidence(message.KnowledgeReferences, evidence); err != nil {
+		diag.failure(liveCtx, stepCitedRefs, detailEvidenceMismatch, err)
 		return nil, err
 	}
 	if err := scope.ValidateOutput(liveCtx); err != nil {
+		diag.failure(liveCtx, stepValidateOutput, detailNone, err)
 		return nil, opaqueWebAccessError(err)
 	}
 	scopedCtx, err := scope.Context(liveCtx)
 	if err != nil {
+		diag.failure(liveCtx, stepScopeContext, detailNone, err)
 		return nil, opaqueWebAccessError(err)
 	}
 	return &authorizedScopedMessage{
@@ -163,7 +180,13 @@ func authorizeScopedMessage(
 func AuthorizeScopedMessage(
 	ctx context.Context, message *types.Message, deps WebScopedMessageDeps,
 ) (context.Context, *WebKnowledgeReadScope, error) {
-	auth, err := authorizeScopedMessage(ctx, message, deps)
+	return authorizeScopedMessageContext(ctx, message, deps, proofDiagnostics{})
+}
+
+func authorizeScopedMessageContext(
+	ctx context.Context, message *types.Message, deps WebScopedMessageDeps, diag proofDiagnostics,
+) (context.Context, *WebKnowledgeReadScope, error) {
+	auth, err := authorizeScopedMessage(ctx, message, deps, diag)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -219,7 +242,7 @@ func ResolveWebMessageFile(
 	auth, err := authorizeScopedMessage(ctx, message, WebScopedMessageDeps{
 		Resolver: deps.Resolver, KnowledgeBases: deps.KnowledgeBases,
 		Documents: deps.Documents, Policy: deps.Policy,
-	})
+	}, proofDiagnostics{})
 	if err != nil {
 		return empty, err
 	}
@@ -319,6 +342,7 @@ func loadScopedMessageKBs(
 	message *types.Message,
 	scope *types.KnowledgeScope,
 	deps WebMessageFileDeps,
+	diag proofDiagnostics,
 ) (map[string]*types.KnowledgeBase, error) {
 	kbIDs := map[string]struct{}{}
 	var addRefKBs func(types.References) error
@@ -326,15 +350,18 @@ func loadScopedMessageKBs(
 	addRefKBs = func(refs types.References) error {
 		for _, ref := range refs {
 			if ref == nil || ref.KnowledgeID == "" || ref.KnowledgeBaseID == "" {
+				diag.failure(ctx, stepLoadDocument, detailInvalidShape, ErrForbidden)
 				return ErrForbidden
 			}
 			if _, seen := seenRef[ref.KnowledgeID]; !seen {
 				seenRef[ref.KnowledgeID] = struct{}{}
 				row, err := deps.Documents.GetKnowledgeByIDOnly(ctx, ref.KnowledgeID)
 				if err != nil {
+					diag.failure(ctx, stepLoadDocument, detailNone, err)
 					return opaqueWebAccessError(err)
 				}
 				if row == nil || row.ID != ref.KnowledgeID || row.KnowledgeBaseID != ref.KnowledgeBaseID {
+					diag.lookupFailure(ctx, stepLoadDocument, nil, row == nil)
 					return ErrForbidden
 				}
 				kbIDs[row.KnowledgeBaseID] = struct{}{}
@@ -358,6 +385,7 @@ func loadScopedMessageKBs(
 	for _, id := range scope.KnowledgeBaseIDs {
 		kb, err := deps.KnowledgeBases.GetKnowledgeBaseByIDOnly(ctx, id)
 		if err != nil || kb == nil || kb.ID != id {
+			diag.lookupFailure(ctx, stepLoadKBFilter, err, kb == nil)
 			return nil, ErrForbidden
 		}
 		kbIDs[id] = struct{}{}
@@ -366,9 +394,11 @@ func loadScopedMessageKBs(
 	for id := range kbIDs {
 		kb, err := deps.KnowledgeBases.GetKnowledgeBaseByIDOnly(ctx, id)
 		if err != nil {
+			diag.failure(ctx, stepLoadKB, detailNone, err)
 			return nil, opaqueWebAccessError(err)
 		}
 		if kb == nil || kb.ID != id {
+			diag.lookupFailure(ctx, stepLoadKB, nil, kb == nil)
 			return nil, ErrForbidden
 		}
 		out[id] = kb
@@ -389,15 +419,17 @@ func containsString(values []string, want string) bool {
 // document's tenant and source revision metadata. The snapshot must carry both
 // server-written fields; missing or mismatched values fail closed.
 func checkEvidenceMetadata(
-	ctx context.Context, evidence types.References, documents WebDocumentLookup,
+	ctx context.Context, evidence types.References, documents WebDocumentLookup, diag proofDiagnostics,
 ) error {
 	var check func(*types.SearchResult) error
 	check = func(ref *types.SearchResult) error {
 		if ref == nil || ref.KnowledgeID == "" || ref.KnowledgeBaseID == "" {
+			diag.failure(ctx, stepEvidenceMeta, detailInvalidShape, ErrForbidden)
 			return ErrForbidden
 		}
 		row, err := documents.GetKnowledgeByIDOnly(ctx, ref.KnowledgeID)
 		if err != nil || row == nil || row.ID != ref.KnowledgeID || row.KnowledgeBaseID != ref.KnowledgeBaseID {
+			diag.lookupFailure(ctx, stepEvidenceMeta, err, row == nil)
 			return ErrForbidden
 		}
 		stamp := ref.Metadata["web_source_updated_at"]
@@ -405,6 +437,7 @@ func checkEvidenceMetadata(
 		if stamp == "" || owner == "" ||
 			stamp != row.UpdatedAt.UTC().Format(time.RFC3339Nano) ||
 			owner != strconv.FormatUint(row.TenantID, 10) {
+			diag.failure(ctx, stepEvidenceMeta, detailEvidenceMismatch, ErrForbidden)
 			return ErrForbidden
 		}
 		for _, source := range ref.CitationSources {

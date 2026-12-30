@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/application/repository"
 	eventbus "github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/storageurl"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -71,8 +72,15 @@ func (h *Handler) authorizeStreamMessage(ctx context.Context, message *types.Mes
 	}
 	_, _, err := access.AuthorizeScopedMessageStream(ctx, message, access.WebScopedMessageDeps{
 		Resolver: h.webWorkspaceAccess, KnowledgeBases: h.knowledgebaseService, Documents: h.knowledgeService,
+		StreamProofNotFound: streamProofNotFound,
 	})
 	return err
+}
+
+// Only the stream diagnostic consumes this adapter; authorization still
+// receives and returns the original errors, including mixed causes.
+func streamProofNotFound(err error) bool {
+	return errors.Is(err, repository.ErrKnowledgeNotFound) || errors.Is(err, repository.ErrKnowledgeBaseNotFound)
 }
 
 func (h *Handler) checkScopedStreamFrame(ctx context.Context, session, message string) error {
@@ -344,6 +352,14 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 	if row == nil || row.IsCompleted {
 		failed("message_state_after", started, access.ErrForbidden)
 		return access.ErrForbidden
+	}
+	// The row read succeeded and no source append has started. Stop a frame
+	// at its own trusted phase boundary before starting another live query.
+	// Other failures still go through the existing live proof and seal path.
+	started = time.Now()
+	if err := eventbus.CheckPublication(ctx); eventbus.IsUncommittedPhaseDeadline(err) {
+		failed("pre_live_proof_checkpoint", started, err)
+		return err
 	}
 	// Includes cross-process terminal clearing and live grant revocation even
 	// when this producer's closure has not changed since the last append.

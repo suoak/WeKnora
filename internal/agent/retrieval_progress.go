@@ -117,7 +117,7 @@ type retrievalProgress struct {
 	started        time.Time
 	parentDeadline time.Time
 	calls          int
-	seen           map[string][sha256.Size]byte
+	seen           map[string]retrievalEvidenceEntry
 	seenCount      int
 	noEvidence     int
 
@@ -213,6 +213,186 @@ func completeSearchBatch(calls []types.ToolCall) bool {
 	return true
 }
 
+// completeGenerationFollowup is the existing bounded decision's result
+// contract. Preserving scheduling credit must not weaken that contract or
+// classify a read as a search (or as a completed answer).
+func completeGenerationFollowup(call types.ToolCall) bool {
+	if call.Result == nil || !call.Result.Success {
+		return false
+	}
+	if call.Name == "search_knowledge" && !completeSearchBatch([]types.ToolCall{call}) {
+		return false
+	}
+	if call.Name == "read_document" {
+		hasBody := strings.TrimSpace(retrievalString(call.Result.Data, "content")) != ""
+		for _, row := range retrievalRows(call.Result.Data["chunks"]) {
+			hasBody = hasBody || strings.TrimSpace(retrievalString(row, "content")) != ""
+		}
+		if !hasBody {
+			return false
+		}
+	}
+	for _, key := range []string{
+		"incomplete", "truncated", "has_more", "partial_failures",
+		"omitted_for_budget", "next_offset",
+	} {
+		if value, exists := call.Result.Data[key]; exists && value != nil && value != false {
+			return false
+		}
+	}
+	return true
+}
+
+// completeRequiredReadBatch can only preserve prior complete-search credit.
+// It accepts a single, whole-document read tied to an already observed KB/doc
+// namespace. Unknown shapes, pages, mixed batches and unrelated reads fail
+// closed. These are scheduling observations, never reusable authorization.
+func (p *retrievalProgress) completeRequiredReadBatch(calls []types.ToolCall) bool {
+	if !p.completeSearchEvidence || p.accessDenied != nil || len(calls) != 1 ||
+		p.seenCount >= maxRetrievalSeenIdentities {
+		return false
+	}
+	call := calls[0]
+	if call.Name != "read_document" || call.Target != nil ||
+		!completeGenerationFollowup(call) || call.Result.Error != "" {
+		return false
+	}
+	data := call.Result.Data
+	if retrievalString(data, "display_type") != "knowledge_chunks_list" {
+		return false
+	}
+	for _, key := range []string{
+		"partial_failures", "omitted_for_budget", "mode_fallbacks", "next_offset", "requested_mode",
+		"focus_chunk_id", "single_chunk", "faq_id", "faq_question", "query", "match_count",
+	} {
+		if _, exists := data[key]; exists {
+			return false
+		}
+	}
+	for _, key := range []string{
+		"incomplete", "truncated", "has_more", "rerank_degraded", "coverage_incomplete",
+		"coverage_timeout", "access_denied", "acl_denied",
+	} {
+		if value, exists := data[key]; exists && value != false {
+			return false
+		}
+	}
+	if value, exists := data["rerank_outcome"]; exists && value != string(types.RerankOutcomeOK) {
+		return false
+	}
+	for _, params := range []map[string]any{call.Args, data} {
+		if value, exists := params["query"]; exists {
+			query, ok := value.(string)
+			if !ok || strings.TrimSpace(query) != "" {
+				return false
+			}
+		}
+		for _, key := range []string{"offset", "context"} {
+			if value, exists := params[key]; exists && !retrievalCountMatches(value, 0) {
+				return false
+			}
+		}
+	}
+	if value, exists := call.Args["regex"]; exists && value != false {
+		return false
+	}
+	// Only readPage emits this explicit first-page envelope. Chunk-focus and
+	// query results can have the same counts while omitting searched chunks.
+	if !retrievalCountMatches(data["page"], 1) || !retrievalCountMatches(data["offset"], 0) {
+		return false
+	}
+	documentID, requestID := retrievalString(data, "knowledge_id"), retrievalString(call.Args, "id")
+	document := retrievalMapValue(data["document"])
+	rows := retrievalRows(data["chunks"])
+	pageSize, knownPageSize := retrievalCount(data["page_size"])
+	if documentID == "" || requestID != documentID || strings.ContainsRune(documentID, '\x00') ||
+		retrievalString(document, "knowledge_id") != documentID || len(rows) == 0 ||
+		!knownPageSize || pageSize < len(rows) ||
+		!retrievalCountMatches(data["total_chunks"], len(rows)) ||
+		!retrievalCountMatches(data["fetched_chunks"], len(rows)) ||
+		!retrievalCountMatches(document["chunk_count"], len(rows)) {
+		return false
+	}
+	kbID := ""
+	chunks := make(map[string]types.ChunkType, len(rows))
+	for _, row := range rows {
+		chunkID, kind := requiredReadChunkIdentity(row)
+		rowKB, aliasKB := retrievalString(row, "knowledge_base_id"), retrievalString(row, "knowledge_base")
+		if rowKB != "" && aliasKB != "" && rowKB != aliasKB {
+			return false
+		}
+		rowKB = firstNonEmptyString(rowKB, aliasKB)
+		if rowKB == "" || strings.ContainsRune(rowKB, '\x00') ||
+			(kbID != "" && rowKB != kbID) || retrievalString(row, "knowledge_id") != documentID ||
+			chunkID == "" || chunks[chunkID] != "" || retrievalString(row, "content") == "" {
+			return false
+		}
+		if value, exists := row["role"]; exists && value != "" {
+			return false
+		}
+		if _, exists := row["match_snippet"]; exists {
+			return false
+		}
+		kbID, chunks[chunkID] = rowKB, kind
+	}
+	for _, metadata := range []map[string]any{data, document} {
+		for _, key := range []string{"knowledge_base_id", "knowledge_base"} {
+			if value, exists := metadata[key]; exists && value != kbID {
+				return false
+			}
+		}
+	}
+	// This lookup occurs before observing this batch: the read cannot invent
+	// its own association. Lost credit is never restored by later results.
+	prefix := "chunk\x00" + kbID + "\x00" + documentID + "\x00"
+	linked := false
+	for key, entry := range p.seen {
+		if strings.HasPrefix(key, prefix) {
+			linked = true
+			if entry.reserveChunkType == "" || chunks[strings.TrimPrefix(key, prefix)] != entry.reserveChunkType {
+				return false
+			}
+		}
+	}
+	return linked
+}
+
+// Search and read results expose the same underlying chunk ID as faq_id for
+// FAQ rows and chunk_id for text rows. Reserve credit requires the field
+// belonging to the declared type and an unambiguous identity.
+func requiredReadChunkIdentity(row map[string]any) (string, types.ChunkType) {
+	kind := retrievalString(row, "chunk_type")
+	field, other := "chunk_id", "faq_id"
+	switch kind {
+	case types.ChunkTypeText:
+	case types.ChunkTypeFAQ:
+		field, other = other, field
+	default:
+		return "", ""
+	}
+	_, hasOther := row[other]
+	_, hasGenericID := row["id"]
+	id := retrievalString(row, field)
+	if hasOther || hasGenericID || id == "" || strings.ContainsRune(id, '\x00') {
+		return "", ""
+	}
+	return id, kind
+}
+
+func retrievalCountMatches(value any, want int) bool {
+	count, ok := retrievalCount(value)
+	return ok && count == want
+}
+
+func retrievalCount(value any) (int, bool) {
+	encoded, err := json.Marshal(value)
+	var count int
+	if err != nil || string(encoded) == "null" || json.Unmarshal(encoded, &count) != nil {
+		return 0, false
+	}
+	return count, true
+}
+
 func isRetrievalToolName(name string) bool {
 	switch name {
 	case "search_knowledge", "grep_chunks", "read_document", "list_documents":
@@ -237,13 +417,14 @@ func (p *retrievalProgress) beginRound(calls []types.LLMToolCall, now time.Time,
 	for _, call := range calls {
 		if !isRetrievalToolName(call.Function.Name) {
 			p.disabled = true
+			p.completeSearchEvidence = false
 			return
 		}
 	}
 	if p.started.IsZero() {
 		p.started = now
 		p.phase = retrievalPhaseRetrieve
-		p.seen = make(map[string][sha256.Size]byte)
+		p.seen = make(map[string]retrievalEvidenceEntry)
 		if !parentDeadline.IsZero() || p.parentDeadline.IsZero() {
 			p.parentDeadline = parentDeadline
 		}
@@ -429,12 +610,15 @@ func (p *retrievalProgress) observe(calls []types.ToolCall, now time.Time) {
 	for _, call := range calls {
 		if !isRetrievalToolName(call.Name) {
 			p.disabled = true
+			p.completeSearchEvidence = false
 			return
 		}
 	}
 
+	preserveReadCredit := p.completeRequiredReadBatch(calls)
 	p.calls += len(calls)
-	p.completeSearchEvidence = (p.calls == len(calls) || p.completeSearchEvidence) && completeSearchBatch(calls)
+	p.completeSearchEvidence = (p.calls == len(calls) || p.completeSearchEvidence) &&
+		(completeSearchBatch(calls) || preserveReadCredit)
 	progress := false
 	evidenceTracked := false
 	for _, call := range calls {
@@ -444,7 +628,7 @@ func (p *retrievalProgress) observe(calls []types.ToolCall, now time.Time) {
 			evidenceTracked = true
 		}
 		for _, entry := range entries {
-			if p.markIdentity(entry.key, entry.visible) {
+			if p.markIdentity(entry) {
 				progress = true
 			}
 		}
@@ -537,21 +721,25 @@ func (p *retrievalProgress) seenObservation(obs retrievalObservation) bool {
 	return false
 }
 
-func (p *retrievalProgress) markIdentity(key string, visible [sha256.Size]byte) bool {
+func (p *retrievalProgress) markIdentity(entry retrievalEvidenceEntry) bool {
 	if p.seen == nil {
-		p.seen = make(map[string][sha256.Size]byte)
+		p.seen = make(map[string]retrievalEvidenceEntry)
 	}
-	if previous, ok := p.seen[key]; ok {
-		if previous == visible {
+	if previous, ok := p.seen[entry.key]; ok {
+		// A later row cannot resolve an ambiguous or conflicting prior type.
+		if previous.reserveChunkType != entry.reserveChunkType {
+			entry.reserveChunkType = ""
+		}
+		if previous == entry {
 			return false
 		}
-		p.seen[key] = visible
-		return true
+		p.seen[entry.key] = entry
+		return previous.visible != entry.visible
 	}
 	if p.seenCount >= maxRetrievalSeenIdentities {
 		return false
 	}
-	p.seen[key] = visible
+	p.seen[entry.key] = entry
 	p.seenCount++
 	return true
 }
@@ -592,6 +780,8 @@ func classifyRetrievalAccessError(message string) error {
 	if msg == "" {
 		return nil
 	}
+	// A tool selection outside the turn's Agent or @mention scope can be
+	// corrected in an ordinary round. The failed batch already drops reserve credit.
 	// Real authorization/ACL denial markers win over any timeout wording that
 	// may appear alongside them (for example a joined error message).
 	for _, marker := range []string{
@@ -627,8 +817,9 @@ func classifyRetrievalAccessError(message string) error {
 // fields cannot change the digest, while any rendered change (including
 // deep-read match snippets and role annotations) does.
 type retrievalEvidenceEntry struct {
-	key     string
-	visible [sha256.Size]byte
+	key              string
+	visible          [sha256.Size]byte
+	reserveChunkType types.ChunkType
 }
 
 // retrievalEvidenceEntries extracts namespaced evidence entries from one
@@ -696,7 +887,13 @@ func retrievalEvidenceEntries(call types.ToolCall) (entries []retrievalEvidenceE
 		h.Write([]byte(visibleText))
 		var digest [sha256.Size]byte
 		copy(digest[:], h.Sum(nil))
-		entries = append(entries, retrievalEvidenceEntry{key: key, visible: digest})
+		entry := retrievalEvidenceEntry{key: key, visible: digest}
+		if category == "chunk" {
+			if id, kind := requiredReadChunkIdentity(row); id == chunkID {
+				entry.reserveChunkType = kind
+			}
+		}
+		entries = append(entries, entry)
 	}
 
 	switch display {
