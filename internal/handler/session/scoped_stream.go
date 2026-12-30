@@ -175,6 +175,15 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 		return access.ErrForbidden
 	}
 	if event.Type == types.ResponseTypeError || event.Type == "stop" {
+		clearCtx, cancel := context.WithTimeout(context.WithoutCancel(store), 5*time.Second)
+		defer cancel()
+		clearStarted := time.Now()
+		err := service.ClearMessageEvidence(clearCtx, session, message)
+		logScopedProofClear(ctx, clearStarted, err)
+		ok, stateErr := canPublishScopedFailure(clearCtx, service, session, message, err)
+		if !ok {
+			return errors.Join(access.ErrForbidden, err, stateErr)
+		}
 		s.proofSealed = true
 		if s.getFailureTerminal() == nil {
 			if event.Type == types.ResponseTypeError {
@@ -186,11 +195,6 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 		if s.cancel != nil {
 			s.cancel()
 		}
-		clearCtx, cancel := context.WithTimeout(context.WithoutCancel(store), 5*time.Second)
-		clearStarted := time.Now()
-		err := service.ClearMessageEvidence(clearCtx, session, message)
-		logScopedProofClear(ctx, clearStarted, err)
-		defer cancel()
 		appendCtx := context.WithoutCancel(store)
 		if err != nil {
 			// Failure delivery shares the remaining original cleanup window.
@@ -242,9 +246,8 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 	started := time.Now()
 	if err := eventbus.CheckPublication(ctx); err != nil {
 		failed("server_checkpoint", started, err)
-		if eventbus.IsParentPublicationDeadline(ctx, err) {
-			return m.failLocked(store, session, message, service, err)
-		}
+		// This frame has not entered the evidence gate. Reject it without
+		// changing the outcome of a turn that may already have completed.
 		return err
 	}
 	started = time.Now()
@@ -346,6 +349,7 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 		return phaseErr
 	}
 	var failure *types.MessageExecutionTerminal
+	failureErr := access.ErrForbidden
 	var parentDeadline error
 	parentOnly := true
 	for _, err := range cause {
@@ -358,7 +362,9 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 			parentOnly = false
 		}
 	}
-	if parentOnly && parentDeadline != nil && !denied {
+	trustedParentDeadline := parentOnly && parentDeadline != nil && !denied
+	if trustedParentDeadline {
+		failureErr = parentDeadline
 		failure = &types.MessageExecutionTerminal{
 			State: types.MessageExecutionTerminalStateFailed, Code: "deadline_exceeded",
 			Stage: "agent_execution", StopReason: "overall_deadline", DeadlineOrigin: "parent",
@@ -384,28 +390,52 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 			Stage: "agent_execution", StopReason: "access_denied",
 		}
 	}
-	m.stream.proofSealed = true
-	m.stream.setFailureTerminal(failure)
-	if m.stream.cancel != nil {
-		m.stream.cancel()
-	}
 	clearCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	clearStarted := time.Now()
 	err := service.ClearMessageEvidence(clearCtx, session, message)
 	logScopedProofClear(ctx, clearStarted, err)
+	if trustedParentDeadline {
+		ok, stateErr := canPublishScopedFailure(clearCtx, service, session, message, err)
+		if !ok {
+			return errors.Join(failureErr, err, stateErr)
+		}
+	}
+	m.stream.proofSealed = true
+	m.stream.setFailureTerminal(failure)
+	if m.stream.cancel != nil {
+		m.stream.cancel()
+	}
 	appendErr := m.StreamManager.AppendEvent(clearCtx, session, message, interfaces.StreamEvent{
 		Type: types.ResponseTypeError, Content: scopedStreamErrorMessage(failure), Done: true, Timestamp: time.Now(),
 		Data: map[string]interface{}{"failure": m.stream.getFailureTerminal()},
 	})
-	failureErr := access.ErrForbidden
-	if parentOnly && parentDeadline != nil && !denied {
-		failureErr = parentDeadline
-	}
 	if err != nil || appendErr != nil {
 		return errors.Join(failureErr, err, appendErr)
 	}
 	return failureErr
+}
+
+// A nil clear result can also mean that final persistence won the row lock.
+// Read the metadata after that transaction, within the same cleanup budget.
+// A completed row cannot subsequently be promoted from cleared to verified.
+func canPublishScopedFailure(ctx context.Context, service interfaces.MessageStreamEvidenceService,
+	session, message string, clearErr error,
+) (bool, error) {
+	row, err := service.GetMessageStreamAuth(ctx, session, message)
+	if err != nil {
+		return false, err
+	}
+	if row == nil || row.ID != message || row.SessionID != session || row.Role != "assistant" ||
+		!access.IsScopedMessage(row) {
+		return false, access.ErrForbidden
+	}
+	if row.IsCompleted {
+		return !row.ExecutionContext.KnowledgeEvidenceVerified, nil
+	}
+	// Preserve bounded failure delivery on a known pending row when clear
+	// failed. A reported successful clear must have sealed the row.
+	return clearErr != nil, nil
 }
 
 // safeFailureTerminalValue normalizes a whitelisted terminal carried in event

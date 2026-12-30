@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync"
 	"testing"
@@ -37,6 +38,7 @@ func TestScopedStreamEarlyParentDeadlinePreservesCommittedReplay(t *testing.T) {
 	})
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.Empty(t, handler.finalAnswer)
+	require.Zero(t, messages.gets, "an early checkpoint needs no storage access")
 	require.Equal(t, "committed answer", messages.row.Content)
 	require.True(t, messages.row.ExecutionContext.KnowledgeEvidenceVerified, "repository clear is a no-op on completed rows")
 
@@ -50,11 +52,83 @@ func TestScopedStreamEarlyParentDeadlinePreservesCommittedReplay(t *testing.T) {
 	require.Nil(t, stream.getFailureTerminal())
 	require.False(t, stream.proofSealed)
 
+	// The engine can report the callback failure even when this producer
+	// has not observed the committed row.
+	require.ErrorIs(t, handler.handleError(parent, event.Event{
+		Type: event.EventError, Data: event.ErrorData{ErrorCode: "deadline_exceeded"},
+	}), access.ErrForbidden)
+	require.Len(t, base.events, 2, "a follow-up error cannot mask committed replay")
+	require.False(t, stream.proofSealed)
+
 	user.IsActive = false
 	replay = continueScopedFixture(root, t, h, "")
 	require.Equal(t, http.StatusForbidden, replay.Code)
 	require.NotContains(t, replay.Body.String(), "committed answer")
 	require.NotContains(t, replay.Body.String(), "late private candidate")
+}
+
+type checkpointClearStore struct {
+	*streamProofMessages
+	clear func(context.Context, string, string) error
+}
+
+func (s *checkpointClearStore) ClearMessageEvidence(ctx context.Context, session, message string) error {
+	return s.clear(ctx, session, message)
+}
+
+func TestScopedStreamParentDeadlineConfirmsClearOutcome(t *testing.T) {
+	for _, mode := range []string{"success_wins_row_lock", "read_failed", "nil_without_seal"} {
+		t.Run(mode, func(t *testing.T) {
+			h, root, stream, messages, base, _, refs := scopedStreamFixture(t)
+			parent := &publicationDeadlineGate{Context: root, done: make(chan struct{}), deadline: time.Now().Add(time.Hour)}
+			defer parent.expire()
+			stream.setKnowledgeEvidenceProvider(func(ctx context.Context) (types.References, error) {
+				require.Equal(t, 1, messages.gets, "the initial pending state was read before the deadline")
+				parent.expire()
+				return nil, event.CheckPublication(ctx)
+			})
+			clearCalls := 0
+			h.messageService = &checkpointClearStore{streamProofMessages: messages, clear: func(
+				ctx context.Context, session, message string,
+			) error {
+				clearCalls++
+				deadline, ok := ctx.Deadline()
+				require.True(t, ok)
+				require.LessOrEqual(t, time.Until(deadline), 5*time.Second)
+				require.NoError(t, ctx.Err(), "cleanup outlives the request timer")
+				switch mode {
+				case "success_wins_row_lock":
+					messages.row.IsCompleted = true
+					messages.row.Content = "committed at clear"
+					messages.row.ExecutionContext.KnowledgeEvidenceVerified = true
+					messages.row.ExecutionContext.KnowledgeEvidence = refs
+				case "read_failed":
+					messages.readErr = errors.New("synthetic metadata read failure")
+				case "nil_without_seal":
+					return nil
+				}
+				return messages.ClearMessageEvidence(ctx, session, message)
+			}}
+			manager := &scopedProofStreamManager{StreamManager: base, handler: h, stream: stream, tenant: 1}
+			handler := NewAgentStreamHandler(parent, "s", "m", "r", 1, time.Time{}, stream.assistantMessage,
+				manager, nil, nil, nil, nil)
+			err := handler.handleFinalAnswer(parent, event.Event{
+				ID: "late", Type: event.EventAgentFinalAnswer,
+				Data: event.AgentFinalAnswerData{Content: "private in-gate candidate"},
+			})
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+			require.Equal(t, 1, clearCalls)
+			require.Equal(t, 2, messages.gets, "the earlier pending read cannot determine the clear outcome")
+			require.Empty(t, base.events)
+			require.Empty(t, handler.finalAnswer)
+			require.Nil(t, stream.getFailureTerminal())
+			require.False(t, stream.proofSealed)
+			if mode == "success_wins_row_lock" {
+				require.Equal(t, "committed at clear", messages.row.Content)
+				require.True(t, messages.row.ExecutionContext.KnowledgeEvidenceVerified)
+			}
+		})
+	}
 }
 
 // The controlled request clock expires only after the callback enters its gate.
