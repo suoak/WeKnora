@@ -1450,6 +1450,8 @@ func (e *AgentEngine) runReActIteration(
 				})
 				injected := e.drainSteerMessages(ctx, state, messagesPtr, sessionID, assistantMessageID)
 				if injected > 0 {
+					guards.retrieval.reserveFollowupDone = false
+					guards.retrieval.completeSearchEvidence = false
 					verdict.step.IntermediateAnswer = true
 					state.RoundSteps = append(state.RoundSteps, verdict.step)
 					if !e.withinIterationBudget(nextRound) {
@@ -1541,28 +1543,8 @@ func (e *AgentEngine) runReActIteration(
 			return iterOutcomeBreak, errIncompleteAgentTurn
 		}
 		for _, call := range step.ToolCalls {
-			if call.Result == nil || !call.Result.Success {
+			if !completeGenerationFollowup(call) {
 				return iterOutcomeBreak, errIncompleteAgentTurn
-			}
-			if call.Name == agenttools.ToolSearchKnowledge && !completeSearchBatch([]types.ToolCall{call}) {
-				return iterOutcomeBreak, errIncompleteAgentTurn
-			}
-			if call.Name == agenttools.ToolReadDocument {
-				hasBody := strings.TrimSpace(retrievalString(call.Result.Data, "content")) != ""
-				for _, row := range retrievalRows(call.Result.Data["chunks"]) {
-					hasBody = hasBody || strings.TrimSpace(retrievalString(row, "content")) != ""
-				}
-				if !hasBody {
-					return iterOutcomeBreak, errIncompleteAgentTurn
-				}
-			}
-			for _, key := range []string{
-				"incomplete", "truncated", "has_more", "partial_failures",
-				"omitted_for_budget", "next_offset",
-			} {
-				if value, exists := call.Result.Data[key]; exists && value != nil && value != false {
-					return iterOutcomeBreak, errIncompleteAgentTurn
-				}
 			}
 		}
 		if !guards.retrieval.disabled {
