@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -8,9 +9,48 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/event"
+	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
 )
+
+func TestScopedPublicationDiagnosticLogsDropRequestLoggerFields(t *testing.T) {
+	var output bytes.Buffer
+	previous := logger.GetLogger(context.Background()).Logger.Out
+	logger.SetOutput(&output)
+	t.Cleanup(func() { logger.SetOutput(previous) })
+	ctx := logger.WithRequestID(context.Background(), "external-request-marker")
+	ctx = logger.WithField(ctx, "user_id", "external-identity-marker")
+	ctx = logger.WithField(ctx, "content", "external-body-marker")
+	logScopedPublicationFailure(ctx, "evidence_provider", time.Now(), errors.New("external-error-marker"), 0)
+	logScopedProofClear(ctx, time.Now(), nil)
+	text := output.String()
+	require.Contains(t, text, "publication_guard_failed")
+	require.Contains(t, text, "proof_clear_end")
+	for _, marker := range []string{
+		"external-request-marker", "external-identity-marker", "external-body-marker",
+		"external-error-marker",
+	} {
+		require.NotContains(t, text, marker)
+	}
+}
+
+func TestScopedStreamWrappedPhaseDenialSealsBeforeRecovery(t *testing.T) {
+	h, parent, stream, messages, base, _, _ := scopedStreamFixture(t)
+	phase, cancel := context.WithDeadline(parent, time.Now().Add(-time.Second))
+	defer cancel()
+	work, done := event.PublicationContext(phase, parent)
+	defer done()
+	marker := event.CheckPublication(work)
+	require.True(t, event.IsUncommittedPhaseDeadline(marker))
+	manager := &scopedProofStreamManager{StreamManager: base, handler: h, stream: stream, tenant: 1}
+	err := manager.failLocked(work, "s", "m", messages, &publicationDenialWrapper{cause: marker})
+	require.ErrorIs(t, err, access.ErrForbidden)
+	require.True(t, stream.proofSealed)
+	require.Equal(t, 1, messages.clears)
+	require.Equal(t, "access_denied", stream.getFailureTerminal().Code)
+	require.Equal(t, "none", stream.getFailureTerminal().DeadlineOrigin)
+}
 
 type publicationDenialWrapper struct{ cause error }
 
@@ -90,7 +130,7 @@ func TestScopedStreamServerDeadlineCauseControls(t *testing.T) {
 			} else {
 				require.ErrorIs(t, err, access.ErrForbidden)
 				require.Equal(t, "access_denied", terminal.Code)
-				require.Empty(t, terminal.DeadlineOrigin)
+				require.Equal(t, "none", terminal.DeadlineOrigin)
 			}
 			for _, frame := range base.events {
 				require.NotEqual(t, types.ResponseTypeAnswer, frame.Type)

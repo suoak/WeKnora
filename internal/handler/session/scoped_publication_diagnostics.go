@@ -33,12 +33,12 @@ func logScopedPublicationFailure(ctx context.Context, stage string, started time
 	if lockWait >= 0 {
 		fields["proof_lock_wait_ms"] = lockWait
 	}
-	common.PipelineWarn(ctx, "ScopedStream", "publication_guard_failed", fields)
+	common.PipelineWarn(context.Background(), "ScopedStream", "publication_guard_failed", fields)
 }
 
 func logScopedProofClear(ctx context.Context, started time.Time, err error) {
 	fields := event.PublicationContextDiagnostics(ctx, time.Now())
 	fields["clear_ms"] = time.Since(started).Milliseconds()
 	fields["clear_failed"] = err != nil
-	common.PipelineInfo(ctx, "ScopedStream", "proof_clear_end", fields)
+	common.PipelineInfo(context.Background(), "ScopedStream", "proof_clear_end", fields)
 }

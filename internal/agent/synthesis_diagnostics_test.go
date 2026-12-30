@@ -1,13 +1,33 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"testing"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/event"
+	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/stretchr/testify/require"
 )
+
+func TestSynthesisBudgetLogsDropExternalRequestFields(t *testing.T) {
+	var output bytes.Buffer
+	previous := logger.GetLogger(context.Background()).Logger.Out
+	logger.SetOutput(&output)
+	t.Cleanup(func() { logger.SetOutput(previous) })
+	ctx := logger.WithRequestID(context.Background(), "external-synthesis-request")
+	ctx = logger.WithField(ctx, "identity", "external-synthesis-identity")
+	ctx = logger.WithField(ctx, "content", "external-synthesis-body")
+	fields := map[string]interface{}{"deadline_limit": "overall"}
+	synthesisBudgetEndFields(ctx, ctx, fields, context.Canceled, time.Now(), time.Now())
+	logSynthesisBudget("synthesis_budget_end", fields)
+	text := output.String()
+	require.Contains(t, text, "synthesis_budget_end")
+	for _, marker := range []string{"external-synthesis-request", "external-synthesis-identity", "external-synthesis-body"} {
+		require.NotContains(t, text, marker)
+	}
+}
 
 func TestSynthesisEndDiagnosticsDoNotEquateElapsedDeadlineWithReturnedCause(t *testing.T) {
 	for _, deadlineError := range []bool{false, true} {
@@ -21,12 +41,12 @@ func TestSynthesisEndDiagnosticsDoNotEquateElapsedDeadlineWithReturnedCause(t *t
 			started := deadline.Add(-53439 * time.Millisecond)
 			ended := deadline.Add(32 * time.Millisecond)
 			cancelParent()
-			var returned error = context.Canceled
+			returned := context.Canceled
 			if deadlineError {
 				returned = context.DeadlineExceeded
 			}
 			fields := map[string]interface{}{"deadline_limit": "overall"}
-			synthesisBudgetEndFields(fields, ctx, parent, returned, started, ended)
+			synthesisBudgetEndFields(ctx, parent, fields, returned, started, ended)
 			require.EqualValues(t, 53471, fields["duration_ms"])
 			require.EqualValues(t, 32, fields["effective_deadline_overrun_ms"])
 			require.Equal(t, true, fields["effective_deadline_reached"])

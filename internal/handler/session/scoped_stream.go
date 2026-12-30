@@ -317,6 +317,11 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 	service interfaces.MessageStreamEvidenceService, cause ...error,
 ) error {
 	logScopedPublicationFailure(ctx, "seal_input", time.Now(), errors.Join(cause...), -1)
+	denied := false
+	for _, err := range cause {
+		denied = denied || errors.Is(err, access.ErrForbidden) || errors.Is(err, access.ErrUnauthorized) ||
+			access.IsNonTimeoutWebKnowledgeCoverageFailure(err)
+	}
 	// Only a pending frame cancelled by its own verified phase timer can
 	// leave the authorization parent alive for the existing bounded finalizer.
 	var phaseErr error
@@ -331,13 +336,12 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 		}
 		phaseErr = err
 	}
-	if phaseErr != nil {
+	if phaseErr != nil && !denied {
 		return phaseErr
 	}
 	var failure *types.MessageExecutionTerminal
 	var parentDeadline error
 	parentOnly := true
-	denied := false
 	for _, err := range cause {
 		if err == nil {
 			continue
@@ -347,8 +351,6 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 		} else {
 			parentOnly = false
 		}
-		denied = denied || errors.Is(err, access.ErrForbidden) || errors.Is(err, access.ErrUnauthorized) ||
-			access.IsNonTimeoutWebKnowledgeCoverageFailure(err)
 	}
 	if parentOnly && parentDeadline != nil && !denied {
 		failure = &types.MessageExecutionTerminal{

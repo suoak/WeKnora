@@ -5,14 +5,21 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/common"
 	"github.com/Tencent/WeKnora/internal/event"
 )
+
+func logSynthesisBudget(action string, fields map[string]interface{}) {
+	// Budget fields are server-built; request logger fields are not part of
+	// this diagnostic and may contain externally supplied identifiers/content.
+	common.PipelineInfo(context.Background(), "Agent", action, fields)
+}
 
 // synthesisBudgetEndFields keeps the returned-error flags separate from the
 // observed effective deadline. Cancellation/sealing can change the former;
 // elapsed time alone cannot establish an authorization failure's provenance.
 func synthesisBudgetEndFields(
-	fields map[string]interface{}, phase, parent context.Context, retErr error, started, ended time.Time,
+	phase, parent context.Context, fields map[string]interface{}, retErr error, started, ended time.Time,
 ) {
 	fields["duration_ms"] = ended.Sub(started).Milliseconds()
 	fields["deadline_exceeded"] = errors.Is(retErr, context.DeadlineExceeded)
