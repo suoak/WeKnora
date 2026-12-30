@@ -269,11 +269,14 @@ func TestSynthesisTimingGuardBlockedSegments(t *testing.T) {
 				synctest.Wait()
 				time.Sleep(17 * time.Millisecond) // Virtual clock; all workers are held by the gates.
 				close(release)
+				frameCount := 0
 				for range out {
+					frameCount++
 				}
 				synctest.Wait()
 				fields := timing.Close(false, false)
 				t.Logf("segment=%s timing=%v", kind, fields)
+				require.Equal(t, len(provider.frames), frameCount)
 				want := map[string]string{
 					"upstream_receive": "guard_receive", "authorization": "guard_validate_frame",
 					"out_send": "guard_send",

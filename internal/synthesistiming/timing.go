@@ -13,6 +13,7 @@ type contextKey struct{}
 // Stage names are fixed here, never supplied by a request or an error.
 type Stage uint8
 
+// ChatStream and the following stages identify fixed measured boundaries.
 const (
 	ChatStream Stage = iota
 	GuardStream
@@ -75,6 +76,8 @@ type Span struct {
 	started   time.Time
 }
 
+// Start begins an observation, or returns an inert span when no collector is
+// present, including a nil context. It never changes the measured operation.
 func Start(ctx context.Context, stage Stage) Span {
 	if ctx == nil {
 		return Span{}
@@ -92,6 +95,7 @@ func Start(ctx context.Context, stage Stage) Span {
 	return Span{collector: c, stage: stage, started: c.now()}
 }
 
+// End records the elapsed time and failure flag without retaining the error.
 func (s Span) End(err error) {
 	c := s.collector
 	if c == nil {
@@ -112,8 +116,10 @@ func (s Span) End(err error) {
 	v.max = max(v.max, elapsed)
 }
 
+// Mark identifies a fixed first-observation boundary within one synthesis.
 type Mark uint8
 
+// FirstGuardFrame and the following marks name the observed first boundaries.
 const (
 	FirstGuardFrame Mark = iota
 	FirstGuardContent

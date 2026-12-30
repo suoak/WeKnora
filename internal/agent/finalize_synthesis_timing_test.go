@@ -28,12 +28,12 @@ func (h *synthesisTimingLog) Fire(entry *logrus.Entry) error {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	copy := *entry
-	copy.Data = logrus.Fields{}
+	snapshot := *entry
+	snapshot.Data = logrus.Fields{}
 	for k, v := range entry.Data {
-		copy.Data[k] = v
+		snapshot.Data[k] = v
 	}
-	h.entries = append(h.entries, &copy)
+	h.entries = append(h.entries, &snapshot)
 	return nil
 }
 

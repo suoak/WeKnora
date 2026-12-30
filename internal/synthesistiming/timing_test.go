@@ -47,8 +47,18 @@ func TestSynthesisTimingControlledClockAndUnfinished(t *testing.T) {
 }
 
 func TestSynthesisTimingIsolationConcurrentAndOrdinary(t *testing.T) {
-	Start(nil, ChatStream).End(nil)
-	Observe(nil, FirstGuardFrame)
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+	}{
+		{name: "absent_context"},
+		{name: "ordinary_context", ctx: context.Background()},
+	} {
+		t.Run(tc.name, func(_ *testing.T) {
+			Start(tc.ctx, ChatStream).End(nil)
+			Observe(tc.ctx, FirstGuardFrame)
+		})
+	}
 	root := context.Background()
 	Start(root, ChatStream).End(nil)
 	Observe(root, FirstGuardContent)
