@@ -18,10 +18,19 @@ func TestScopedStreamErrorMessageUsesTerminalCodeWithoutRawDetails(t *testing.T)
 	for _, tc := range []struct {
 		name, code, origin, reason, want string
 	}{
-		{"generation timeout", "synthesis_failed", "synthesis", "synthesis_failed", "Final answer generation timed out; please retry."},
-		{"generation failure ignores denial reason", "synthesis_failed", "", "access_denied", "Final answer generation failed; please retry."},
+		{
+			"generation timeout", "synthesis_failed", "synthesis", "synthesis_failed",
+			"Final answer generation timed out; please retry.",
+		},
+		{
+			"generation failure ignores denial reason", "synthesis_failed", "", "access_denied",
+			"Final answer generation failed; please retry.",
+		},
 		{"denial ignores synthesis origin", "access_denied", "synthesis", "synthesis_failed", scopedStreamAccessDenied},
-		{"deadline", "deadline_exceeded", "parent", "parent_deadline", "This turn timed out before completion; please retry."},
+		{
+			"deadline", "deadline_exceeded", "parent", "parent_deadline",
+			"This turn timed out before completion; please retry.",
+		},
 		{"coverage", "coverage_timeout", "web_search_budget", "coverage_timeout", scopedStreamRetry},
 		{"execution ignores origin and reason", "execution_error", "synthesis", "access_denied", scopedStreamRetry},
 		{"cancelled", "cancelled", "parent", "parent_cancelled", scopedStreamRetry},
@@ -95,11 +104,14 @@ func TestScopedStreamGenerationFailureLiveAndPendingReplayUseSafeMessage(t *test
 			messages.row.ExecutionContext.KnowledgeEvidence = refs
 			base.events = []interfaces.StreamEvent{
 				{Type: types.ResponseTypeAnswer, Content: "PRIVATE buffered partial answer"},
-				{Type: types.ResponseTypeError, Content: scopedStreamAccessDenied, Done: true,
+				{
+					Type: types.ResponseTypeError, Content: scopedStreamAccessDenied, Done: true,
 					Data: map[string]interface{}{"failure": &types.MessageExecutionTerminal{
 						State: types.MessageExecutionTerminalStateFailed, Code: "synthesis_failed",
-						Stage: "final_answer", StopReason: "synthesis_failed", DeadlineOrigin: "synthesis", ToolCalls: 12,
-					}}},
+						Stage: "final_answer", StopReason: "synthesis_failed",
+						DeadlineOrigin: "synthesis", ToolCalls: 12,
+					}},
+				},
 			}
 			var recorder *httptest.ResponseRecorder
 			if replay {
