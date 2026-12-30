@@ -79,9 +79,7 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		common.PipelineInfo(ctx, "Agent", "synthesis_budget_start", fields)
 		started := time.Now()
 		defer func() {
-			fields["duration_ms"] = time.Since(started).Milliseconds()
-			fields["deadline_exceeded"] = errors.Is(retErr, context.DeadlineExceeded)
-			fields["cancelled"] = errors.Is(retErr, context.Canceled)
+			synthesisBudgetEndFields(fields, ctx, turn.parent, retErr, started, time.Now())
 			common.PipelineInfo(ctx, "Agent", "synthesis_budget_end", fields)
 		}()
 	}

@@ -150,20 +150,28 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 	event interfaces.StreamEvent,
 ) error {
 	s := m.stream
+	entered := time.Now()
 	s.proofMu.Lock()
 	defer s.proofMu.Unlock()
+	lockWait := time.Since(entered).Milliseconds()
+	failed := func(stage string, started time.Time, err error) {
+		logScopedPublicationFailure(ctx, stage, started, err, lockWait)
+	}
 	if s.assistantMessage == nil || s.assistantMessage.ID != message || s.assistantMessage.SessionID != session {
+		failed("message_identity", time.Now(), access.ErrForbidden)
 		return access.ErrForbidden
 	}
 	store := context.WithValue(ctx, types.TenantIDContextKey, m.tenant)
 	service, ok := m.handler.messageService.(interfaces.MessageStreamEvidenceService)
 	if !ok {
+		failed("proof_adapter", time.Now(), access.ErrForbidden)
 		return access.ErrForbidden
 	}
 	if s.proofFinished {
 		if event.Type == types.ResponseTypeSessionTitle {
 			return m.StreamManager.AppendEvent(ctx, session, message, event)
 		}
+		failed("proof_finished", time.Now(), access.ErrForbidden)
 		return access.ErrForbidden
 	}
 	if event.Type == types.ResponseTypeError || event.Type == "stop" {
@@ -179,7 +187,9 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 			s.cancel()
 		}
 		clearCtx, cancel := context.WithTimeout(context.WithoutCancel(store), 5*time.Second)
+		clearStarted := time.Now()
 		err := service.ClearMessageEvidence(clearCtx, session, message)
+		logScopedProofClear(ctx, clearStarted, err)
 		cancel()
 		if err != nil {
 			return err
@@ -197,38 +207,51 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 		return m.StreamManager.AppendEvent(context.WithoutCancel(store), session, message, event)
 	}
 	if s.proofSealed {
+		failed("proof_sealed", time.Now(), access.ErrForbidden)
 		return access.ErrForbidden
 	}
 	if streamSourceFree(event.Type) {
 		return m.StreamManager.AppendEvent(ctx, session, message, event)
 	}
 	if event.Type == types.ResponseTypeComplete {
+		started := time.Now()
 		row, err := m.handler.streamAuthMessage(store, session, message)
 		if err != nil || row == nil || !row.IsCompleted {
+			failed("complete_message_read", started, err)
 			return access.ErrForbidden
 		}
+		started = time.Now()
 		if err := m.handler.checkScopedStreamFrame(store, session, message); err != nil {
+			failed("complete_live_proof", started, err)
 			return err
 		}
+		started = time.Now()
 		if err := m.StreamManager.AppendEvent(ctx, session, message, event); err != nil {
+			failed("complete_append", started, err)
 			return err
 		}
 		s.proofFinished = true
 		return nil
 	}
+	started := time.Now()
 	if err := eventbus.CheckPublication(ctx); err != nil {
+		failed("server_checkpoint", started, err)
 		if eventbus.IsParentPublicationDeadline(ctx, err) {
 			return m.failLocked(store, session, message, service, err)
 		}
 		return err
 	}
+	started = time.Now()
 	row, err := m.handler.streamAuthMessage(store, session, message)
 	if err != nil {
+		failed("message_read_before", started, err)
 		return err
 	}
 	if row == nil || row.IsCompleted {
+		failed("message_state_before", started, access.ErrForbidden)
 		return access.ErrForbidden
 	}
+	started = time.Now()
 	refs, proven, evidenceErr := s.resolveKnowledgeEvidenceDetail(ctx)
 	if !proven {
 		s.evidenceMu.Lock()
@@ -240,36 +263,48 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 			// an empty proof or aborting that source-free preprocessing.
 			return access.ErrScopedStreamEvidencePending
 		}
+		failed("evidence_provider", started, evidenceErr)
 		return m.failLocked(store, session, message, service, evidenceErr)
 	}
+	started = time.Now()
 	clean, err := types.CanonicalKnowledgeEvidence(refs)
 	if err != nil {
+		failed("canonical_evidence", started, err)
 		return m.failLocked(store, session, message, service, err)
 	}
 	if !s.proofReady || !sameStreamEvidence(s.proofEvidence, clean) {
+		started = time.Now()
 		if err := service.UpdatePendingMessageEvidence(store, session, message, clean); err != nil {
+			failed("persist_evidence", started, err)
 			return m.failLocked(store, session, message, service, err)
 		}
 		s.proofReady, s.proofEvidence = true, clean
 	}
 	// A completed row belongs to final persistence; late producers must not
 	// append or clear its valid final proof, even before the completion event.
+	started = time.Now()
 	row, err = m.handler.streamAuthMessage(store, session, message)
 	if err != nil {
+		failed("message_read_after", started, err)
 		return err
 	}
 	if row == nil || row.IsCompleted {
+		failed("message_state_after", started, access.ErrForbidden)
 		return access.ErrForbidden
 	}
 	// Includes cross-process terminal clearing and live grant revocation even
 	// when this producer's closure has not changed since the last append.
+	started = time.Now()
 	if err := m.handler.checkScopedStreamFrame(store, session, message); err != nil {
+		failed("live_proof", started, err)
 		return m.failLocked(store, session, message, service, err)
 	}
+	started = time.Now()
 	err = eventbus.CommitPublication(ctx, func() error {
 		return m.StreamManager.AppendEvent(ctx, session, message, event)
 	})
 	if err != nil {
+		failed("source_append", started, err)
 		return m.failLocked(store, session, message, service, err)
 	}
 	return nil
@@ -281,6 +316,7 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, message string,
 	service interfaces.MessageStreamEvidenceService, cause ...error,
 ) error {
+	logScopedPublicationFailure(ctx, "seal_input", time.Now(), errors.Join(cause...), -1)
 	// Only a pending frame cancelled by its own verified phase timer can
 	// leave the authorization parent alive for the existing bounded finalizer.
 	var phaseErr error
@@ -347,7 +383,10 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 	}
 	clearCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if err := service.ClearMessageEvidence(clearCtx, session, message); err != nil {
+	clearStarted := time.Now()
+	err := service.ClearMessageEvidence(clearCtx, session, message)
+	logScopedProofClear(ctx, clearStarted, err)
+	if err != nil {
 		return err
 	}
 	_ = m.StreamManager.AppendEvent(clearCtx, session, message, interfaces.StreamEvent{
