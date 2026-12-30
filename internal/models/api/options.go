@@ -76,6 +76,22 @@ type Options struct {
 
 	// This internal intent is fingerprinted, but is never an outbound protocol field.
 	LegacyBuiltinThinkingDefault bool `json:"legacy_builtin_thinking_default,omitempty"`
+	// FinalSynthesisPreferences carries a server-only non-recursive snapshot of
+	// the configured thinking preference when a final tool-free synthesis
+	// explicitly defaults to off. Only a protocol client whose own legacy
+	// built-in eligibility was proven at construction may adopt it locally;
+	// every other client keeps the explicit off defaults. It is fingerprinted
+	// with the request identity and is never serialized to a provider body.
+	FinalSynthesisPreferences *FinalSynthesisPreferences `json:"final_synthesis_preferences,omitempty"`
+}
+
+// FinalSynthesisPreferences is the original configured thinking preference
+// captured for one tool-free final synthesis. It contains no nested options
+// and is ignored unless the protocol client is independently eligible.
+type FinalSynthesisPreferences struct {
+	Thinking                     *bool           `json:"thinking,omitempty"`
+	ReasoningEffort              ReasoningEffort `json:"reasoning_effort,omitempty"`
+	LegacyBuiltinThinkingDefault bool            `json:"legacy_builtin_thinking_default,omitempty"`
 }
 
 // CompletionBudget is the single per-call generation cap. MaxTokens and
