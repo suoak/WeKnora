@@ -131,6 +131,10 @@ func TestScopedMessageStreamProofLookupDiagnostics(t *testing.T) {
 			wantStep: "load_document", wantFlags: []string{"forbidden"}, wantErr: ErrForbidden,
 		},
 		{
+			name: "kb_filter_query_deadline", lookup: "kb", filter: true, cause: context.DeadlineExceeded,
+			wantStep: "load_kb_filter", wantFlags: []string{"deadline"}, wantErr: ErrForbidden,
+		},
+		{
 			name: "kb_filter_mixed_unauthorized", lookup: "kb", filter: true,
 			cause: errors.Join(context.Canceled, ErrUnauthorized), wantStep: "load_kb_filter",
 			wantFlags: []string{"unauthorized", "canceled"}, wantErr: ErrForbidden,
