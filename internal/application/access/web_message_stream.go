@@ -24,6 +24,8 @@ var ErrScopedStreamEvidencePending = errors.New("scoped stream evidence pending"
 func AuthorizeScopedMessageStream(
 	ctx context.Context, message *types.Message, deps WebScopedMessageDeps,
 ) (context.Context, *WebKnowledgeReadScope, error) {
+	var diag proofDiagnostics
+
 	if message == nil || message.ExecutionContext.KnowledgeScope == nil {
 		return nil, nil, ErrForbidden
 	}
@@ -52,15 +54,19 @@ func AuthorizeScopedMessageStream(
 			return nil, nil, ErrForbidden
 		}
 	}
+	diag.recordStep(stepResolve)
 	ws, err := deps.Resolver.Resolve(ctx, normalized)
 	if err != nil {
+		recordProofFailure(stepResolve, &diag, err, ctx)
 		return nil, nil, opaqueWebAccessError(err)
 	}
 	if !ws.ReadOnly() {
 		return nil, nil, ErrForbidden
 	}
+	diag.recordStep(stepWorkspaceCtx)
 	liveCtx, err := ws.Context(ctx)
 	if err != nil {
+		recordProofFailure(stepWorkspaceCtx, &diag, err, ctx)
 		return nil, nil, opaqueWebAccessError(err)
 	}
 
@@ -75,36 +81,48 @@ func AuthorizeScopedMessageStream(
 		return nil, nil, ErrForbidden
 	}
 
+	diag.recordStep(stepLoadKBs)
 	kbByID, err := loadScopedMessageKBs(liveCtx, message, normalized, WebMessageFileDeps{
 		KnowledgeBases: deps.KnowledgeBases, Documents: deps.Documents,
 	})
 	if err != nil {
+		recordProofFailure(stepLoadKBs, &diag, err, liveCtx)
 		return nil, nil, err
 	}
 	kbs := make([]*types.KnowledgeBase, 0, len(kbByID))
 	for _, kb := range kbByID {
 		kbs = append(kbs, kb)
 	}
+	diag.recordStep(stepNewScope)
 	scope, err := NewWebKnowledgeReadScope(liveCtx, ws, kbs, deps.KnowledgeBases, policy, deps.Documents)
 	if err != nil {
+		recordProofFailure(stepNewScope, &diag, err, liveCtx)
 		return nil, nil, opaqueWebAccessError(err)
 	}
 	if len(clean) > 0 {
+		diag.recordStep(stepCheckRefs)
 		if err := scope.CheckReferences(liveCtx, clean); err != nil {
+			recordProofFailure(stepCheckRefs, &diag, err, liveCtx)
 			return nil, nil, opaqueWebAccessError(err)
 		}
+		diag.recordStep(stepEvidenceMeta)
 		if err := checkEvidenceMetadata(liveCtx, clean, deps.Documents); err != nil {
+			recordProofFailure(stepEvidenceMeta, &diag, err, liveCtx)
 			return nil, nil, err
 		}
 	}
 	if err := checkCitedReferencesInEvidence(message.KnowledgeReferences, clean); err != nil {
 		return nil, nil, err
 	}
+	diag.recordStep(stepValidateOutput)
 	if err := scope.ValidateOutput(liveCtx); err != nil {
+		recordProofFailure(stepValidateOutput, &diag, err, liveCtx)
 		return nil, nil, opaqueWebAccessError(err)
 	}
+	diag.recordStep(stepScopeContext)
 	scopedCtx, err := scope.Context(liveCtx)
 	if err != nil {
+		recordProofFailure(stepScopeContext, &diag, err, liveCtx)
 		return nil, nil, opaqueWebAccessError(err)
 	}
 	return scopedCtx, scope, nil
