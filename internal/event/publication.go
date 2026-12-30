@@ -37,12 +37,12 @@ const (
 	publicationSynthesisDeadline
 )
 
-var synthesisTimerExpired = fmt.Errorf("server synthesis publication timer: %w", context.DeadlineExceeded)
+var errSynthesisTimerExpired = fmt.Errorf("server synthesis publication timer: %w", context.DeadlineExceeded)
 
 // WithSynthesisPublicationDeadline attaches provenance to the admitted server
 // synthesis timer. Parent cancellation and the context's deadline are unchanged.
 func WithSynthesisPublicationDeadline(ctx context.Context, deadline time.Time) (context.Context, context.CancelFunc) {
-	return context.WithDeadlineCause(ctx, deadline, synthesisTimerExpired)
+	return context.WithDeadlineCause(ctx, deadline, errSynthesisTimerExpired)
 }
 
 // This result is bound to the pending frame that passed through the checkpoint.
@@ -256,7 +256,7 @@ func CheckPublication(ctx context.Context) error {
 // this checkpoint, even when the synthesis timer has also expired.
 func CheckSynthesisEvidencePublication(ctx context.Context) error {
 	f, _ := ctx.Value(publicationKey{}).(*publicationFrame)
-	if f == nil || !f.phaseOnly || context.Cause(f.phase) != synthesisTimerExpired {
+	if f == nil || !f.phaseOnly || context.Cause(f.phase) != errSynthesisTimerExpired {
 		return nil
 	}
 	f.mu.Lock()
