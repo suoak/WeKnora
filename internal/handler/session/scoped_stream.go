@@ -14,7 +14,31 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const scopedStreamRetry = "Knowledge access changed or source evidence is unavailable; please retry."
+const scopedStreamRetry = "This turn did not complete or its source evidence could not be verified; please retry."
+
+const scopedStreamAccessDenied = "Knowledge access changed or source evidence is unavailable; please retry."
+
+// Only a normalized terminal code can attribute a scoped failure. Raw provider
+// text and stop reasons must never turn an unknown failure into a permission
+// denial. These fixed messages disclose no source content.
+func scopedStreamErrorMessage(terminal *types.MessageExecutionTerminal) string {
+	if terminal == nil {
+		return scopedStreamRetry
+	}
+	switch terminal.Code {
+	case "access_denied":
+		return scopedStreamAccessDenied
+	case "synthesis_failed":
+		if terminal.DeadlineOrigin == "synthesis" {
+			return "Final answer generation timed out; please retry."
+		}
+		return "Final answer generation failed; please retry."
+	case "deadline_exceeded":
+		return "This turn timed out before completion; please retry."
+	default:
+		return scopedStreamRetry
+	}
+}
 
 func streamSourceFree(t types.ResponseType) bool {
 	return t == types.ResponseTypeAgentQuery || t == types.ResponseTypeSessionTitle || t == "stop"
@@ -82,8 +106,8 @@ func (h *Handler) emitScopedStreamEvent(ctx context.Context, c *gin.Context, eve
 		return emitStreamEvent(ctx, c, event, request, rewrite)
 	}
 	if event.Type == types.ResponseTypeError {
-		event.Content = scopedStreamRetry
 		event.Data = safeScopedErrorData(event.Data)
+		event.Content = scopedStreamErrorMessage(safeFailureTerminalValue(event.Data["failure"]))
 	} else if event.Type == "stop" {
 		event.Data = safeStopStreamData(event.Data)
 	} else if !streamSourceFree(event.Type) {
@@ -160,7 +184,7 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 			return err
 		}
 		if event.Type == types.ResponseTypeError {
-			event.Content = scopedStreamRetry
+			event.Content = scopedStreamErrorMessage(s.getFailureTerminal())
 			event.Data = map[string]interface{}{"failure": s.getFailureTerminal()}
 		} else {
 			event.Data = safeStopStreamData(map[string]interface{}{
@@ -276,7 +300,7 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 		return err
 	}
 	_ = m.StreamManager.AppendEvent(clearCtx, session, message, interfaces.StreamEvent{
-		Type: types.ResponseTypeError, Content: scopedStreamRetry, Done: true, Timestamp: time.Now(),
+		Type: types.ResponseTypeError, Content: scopedStreamErrorMessage(failure), Done: true, Timestamp: time.Now(),
 		Data: map[string]interface{}{"failure": m.stream.getFailureTerminal()},
 	})
 	return access.ErrForbidden
