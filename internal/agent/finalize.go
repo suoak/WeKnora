@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
 	"github.com/Tencent/WeKnora/internal/common"
@@ -105,14 +106,58 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	logger.Debugf(ctx, "[Agent][FinalAnswer] AnswerID: %s", answerID)
 	splitter := agenttools.NewThinkStreamSplitter()
 	pendingTerminalContent := ""
-	emitVisible := func(content string) {
+	emitVisible := func(content string) error {
 		if content == "" {
-			return
+			return nil
 		}
-		_ = e.eventBus.Emit(ctx, event.Event{
+		return e.eventBus.Emit(ctx, event.Event{
 			ID: answerID, Type: event.EventAgentFinalAnswer, SessionID: sessionID,
 			Data: event.AgentFinalAnswerData{Content: content},
 		})
+	}
+	coalescer := &synthesisCoalescer{
+		maxBytes: synthesisCoalesceMaxBytes,
+		maxHold:  synthesisCoalesceMaxHold,
+		now:      e.currentTime,
+		emit:     emitVisible,
+	}
+	coalescer.resetSegment()
+	defer coalescer.discard()
+	terminalRejected := false
+	// A timer flush publishes synchronously through the original EventBus
+	// path, so every custom frame still runs its live authorization and
+	// CommitPublication checks. Re-check cancel/denial before flushing.
+	timerWait := &synthesisStreamWait{
+		timer: coalescer.timerChannel,
+		fire: func() error {
+			if terminalRejected || coalescer.rejected {
+				return nil
+			}
+			if turn.retrieval != nil && isNonTimeoutAccessDenied(turn.retrieval.accessDenied) {
+				return turn.retrieval.accessDenied
+			}
+			if err := turn.parentErr(); err != nil {
+				return err
+			}
+			if turn.retrieval != nil && turn.retrieval.accessDenied != nil {
+				return turn.retrieval.accessDenied
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := event.CheckPublication(ctx); err != nil {
+				return err
+			}
+			if err := event.PublicationFailure(ctx); err != nil {
+				return err
+			}
+			return coalescer.flush()
+		},
+		abort: func() {
+			terminalRejected = true
+			pendingTerminalContent = ""
+			coalescer.reject()
+		},
 	}
 
 	budget := e.clampCompletionBudgetToContext(e.tokenEstimator.EstimateMessages(messages))
@@ -124,7 +169,7 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		thinking := *e.config.Thinking
 		configuredThinking = &thinking
 	}
-	llmResult, err := e.streamLLMToEventBus(
+	llmResult, err := e.streamLLMToEventBusWithWait(
 		ctx,
 		messages,
 		&chat.ChatOptions{
@@ -142,21 +187,49 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 			},
 		},
 		func(chunk *types.StreamResponse, _ string) {
-			// Defensive filter: only emit answer content, skip thinking chunks
-			if chunk.ResponseType == types.ResponseTypeThinking {
+			if terminalRejected || coalescer.rejected {
 				return
+			}
+			// Defensive filter: only emit answer content, skip thinking chunks.
+			// A thought segment is a publication boundary: flush the prior body
+			// segment synchronously and start the next segment with an immediate
+			// first increment instead of merging across the boundary.
+			if chunk.ResponseType == types.ResponseTypeThinking {
+				if err := coalescer.segmentBoundary(); err != nil {
+					coalescer.fail(err)
+				}
+				return
+			}
+			if chunk.ResponseType != types.ResponseTypeAnswer {
+				if err := coalescer.segmentBoundary(); err != nil {
+					return
+				}
 			}
 			// A provider Done chunk is provisional until the whole stream validates.
 			// If more text follows it, preserve text order without declaring success.
-			emitVisible(pendingTerminalContent)
-			pendingTerminalContent = ""
+			if pendingTerminalContent != "" {
+				if err := coalescer.segmentBoundary(); err != nil {
+					return
+				}
+				if err := coalescer.feed(pendingTerminalContent); err != nil {
+					coalescer.fail(err)
+					return
+				}
+				if err := coalescer.segmentBoundary(); err != nil {
+					return
+				}
+				pendingTerminalContent = ""
+			}
 			_, visible := splitter.Feed(chunk.Content)
 			if chunk.Done {
 				pendingTerminalContent = visible
-			} else {
-				emitVisible(visible)
+				return
+			}
+			if err := coalescer.feed(visible); err != nil {
+				coalescer.fail(err)
 			}
 		},
+		timerWait,
 	)
 	// Parent authorization wins over both a provider result and a provider
 	// error. Only expiration of the bounded child phase can preserve a valid
@@ -178,6 +251,9 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		})
 		return err
 	}
+	if publishErr := event.PublicationFailure(ctx); publishErr != nil {
+		return publishErr
+	}
 
 	// Safety net: strip any residual <think> blocks that may have leaked through
 	fullAnswer := agenttools.StripThinkBlocks(llmResult.Content)
@@ -196,6 +272,19 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	if err := turn.parentErr(); err != nil {
 		return err
 	}
+	// Drain any buffered visible increments in order only after the
+	// completion validations above succeed and before references or the
+	// terminal Done event. A failed drain discards the remainder and never
+	// becomes a successful answer.
+	if err := coalescer.flush(); err != nil {
+		if failure := event.PublicationFailure(ctx); failure != nil {
+			return failure
+		}
+		return err
+	}
+	if err := event.PublicationFailure(ctx); err != nil {
+		return err
+	}
 	if truncated {
 		state.RoundSteps = append(state.RoundSteps, types.AgentStep{
 			Iteration: state.CurrentRound, Thought: fullAnswer, Timestamp: time.Now(), Truncated: true,
@@ -205,6 +294,49 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	}
 	// Commit the authorized result before notifying subscribers. A subscriber
 	// may cancel on Done to stop transport; that is after this success point.
+	terminalContent := pendingTerminalContent + tail
+	terminalParts := splitSynthesisBody(terminalContent, synthesisCoalesceMaxPublicationBytes)
+	terminalDoneContent := ""
+	if len(terminalParts) > 0 {
+		for i, part := range terminalParts {
+			if i == len(terminalParts)-1 {
+				terminalDoneContent = part
+				break
+			}
+			if err := turn.parentErr(); err != nil {
+				return err
+			}
+			if err := event.CheckPublication(ctx); err != nil {
+				return err
+			}
+			if err := emitVisible(part); err != nil {
+				if failure := event.PublicationFailure(ctx); failure != nil {
+					return failure
+				}
+				return err
+			}
+			if err := turn.parentErr(); err != nil {
+				return err
+			}
+			if err := event.PublicationFailure(ctx); err != nil {
+				return err
+			}
+		}
+	}
+	if err := turn.parentErr(); err != nil {
+		return err
+	}
+	if err := event.CheckPublication(ctx); err != nil {
+		// The stream already validated a whole answer. A child deadline can
+		// still stop uncommitted tail parts, but a single terminal frame
+		// remains eligible for the parent and live reference checks below.
+		if len(terminalParts) > 1 || err != context.DeadlineExceeded || ctx.Err() != context.DeadlineExceeded {
+			return err
+		}
+	}
+	if err := event.PublicationFailure(ctx); err != nil {
+		return err
+	}
 	if err := e.commitAnswerReferences(ctx, state, fullAnswer, sessionID); err != nil {
 		return err
 	}
@@ -216,7 +348,7 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	// Only a validated, nonempty result may emit the single successful terminal.
 	_ = e.eventBus.Emit(event.AnswerCommitted(ctx), event.Event{
 		ID: answerID, Type: event.EventAgentFinalAnswer, SessionID: sessionID,
-		Data: event.AgentFinalAnswerData{Content: pendingTerminalContent + tail, Done: true, Truncated: truncated},
+		Data: event.AgentFinalAnswerData{Content: terminalDoneContent, Done: true, Truncated: truncated},
 	})
 	logger.Infof(ctx, "[Agent][FinalAnswer] Final answer generated: %d characters", len(fullAnswer))
 	common.PipelineInfo(ctx, "Agent", "final_answer_done", map[string]interface{}{
@@ -296,4 +428,196 @@ func turnUsage(state *types.AgentState) *types.TokenUsage {
 	}
 	usage := state.TurnUsage
 	return &usage
+}
+
+// synthesisCoalescer merges consecutive visible body increments of the same
+// final-answer event and segment into bounded synchronous publications. It has
+// no background timer: byte and wall-time bounds are checked on the stream
+// path, and callers explicitly drain on success or discard on failure/cancel.
+type synthesisCoalescer struct {
+	maxBytes int
+	maxHold  time.Duration
+	now      func() time.Time
+	emit     func(string) error
+	buf      []byte
+	since    time.Time
+	first    bool
+	err      error
+	timer    *time.Timer
+	timerC   <-chan time.Time
+	rejected bool
+}
+
+const (
+	synthesisCoalesceMaxBytes            = 512
+	synthesisCoalesceMaxHold             = 80 * time.Millisecond
+	synthesisCoalesceMaxPublicationBytes = 2048
+)
+
+func (c *synthesisCoalescer) resetSegment() {
+	if c == nil {
+		return
+	}
+	c.first = true
+}
+
+func (c *synthesisCoalescer) feed(content string) error {
+	if c == nil || content == "" {
+		return nil
+	}
+	if c.err != nil {
+		return c.err
+	}
+	if c.rejected {
+		return nil
+	}
+	if c.first {
+		c.first = false
+		return c.publish(content)
+	}
+	if len(c.buf) == 0 {
+		c.since = c.now()
+		c.armTimer()
+	}
+	c.buf = append(c.buf, content...)
+	if len(c.buf) >= c.maxBytes || c.now().Sub(c.since) >= c.maxHold {
+		return c.flush()
+	}
+	return nil
+}
+
+func (c *synthesisCoalescer) armTimer() {
+	if c == nil || c.maxHold <= 0 {
+		return
+	}
+	c.stopTimer()
+	c.timer = time.NewTimer(c.maxHold)
+	c.timerC = c.timer.C
+}
+
+func (c *synthesisCoalescer) stopTimer() {
+	if c == nil {
+		return
+	}
+	if c.timer != nil {
+		c.timer.Stop()
+		c.timer = nil
+	}
+	c.timerC = nil
+}
+
+func (c *synthesisCoalescer) timerChannel() <-chan time.Time {
+	if c == nil {
+		return nil
+	}
+	return c.timerC
+}
+
+func (c *synthesisCoalescer) segmentBoundary() error {
+	if c == nil || c.rejected {
+		return nil
+	}
+	if err := c.flush(); err != nil {
+		return err
+	}
+	c.resetSegment()
+	return nil
+}
+
+func (c *synthesisCoalescer) flush() error {
+	if c == nil {
+		return nil
+	}
+	c.stopTimer()
+	if c.rejected {
+		return nil
+	}
+	if len(c.buf) == 0 {
+		if c.err != nil {
+			return c.err
+		}
+		return nil
+	}
+	if c.err != nil {
+		return c.err
+	}
+	content := string(c.buf)
+	c.buf = nil
+	c.since = time.Time{}
+	return c.publish(content)
+}
+
+func (c *synthesisCoalescer) publish(content string) error {
+	if c.err != nil {
+		return c.err
+	}
+	for _, part := range splitSynthesisBody(content, synthesisCoalesceMaxPublicationBytes) {
+		if err := c.emit(part); err != nil {
+			c.fail(err)
+			return c.err
+		}
+	}
+	return nil
+}
+
+// splitSynthesisBody bounds each publication while preserving every UTF-8
+// code point at the split boundary.
+func splitSynthesisBody(content string, maxBytes int) []string {
+	if content == "" {
+		return nil
+	}
+	if maxBytes <= 0 {
+		return []string{content}
+	}
+	parts := make([]string, 0, len(content)/maxBytes+1)
+	for len(content) > maxBytes {
+		cut := maxBytes
+		for cut > 0 && !utf8.RuneStart(content[cut]) {
+			cut--
+		}
+		if cut == 0 {
+			_, size := utf8.DecodeRuneInString(content)
+			if size <= 0 {
+				size = 1
+			}
+			cut = size
+		}
+		parts = append(parts, content[:cut])
+		content = content[cut:]
+	}
+	if content != "" {
+		parts = append(parts, content)
+	}
+	return parts
+}
+
+func (c *synthesisCoalescer) fail(err error) {
+	if c == nil || err == nil {
+		return
+	}
+	if c.err == nil {
+		c.err = err
+	}
+	c.discard()
+}
+
+func (c *synthesisCoalescer) reject() {
+	if c == nil {
+		return
+	}
+	c.rejected = true
+	c.stopTimer()
+	c.buf = nil
+	c.since = time.Time{}
+	c.first = false
+}
+
+func (c *synthesisCoalescer) discard() {
+	if c == nil {
+		return
+	}
+	c.stopTimer()
+	c.buf = nil
+	c.since = time.Time{}
+	c.first = false
 }

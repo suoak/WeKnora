@@ -96,6 +96,21 @@ func advanceStreamTerminal(state streamTerminalState, chunk *types.StreamRespons
 	}
 }
 
+// synthesisStreamWait optionally lets a consumer wait for a bounded
+// coalescing flush on the same goroutine that reads provider frames. It never
+// runs its callback asynchronously.
+type synthesisStreamWait struct {
+	timer func() <-chan time.Time
+	fire  func() error
+	abort func()
+}
+
+func (w *synthesisStreamWait) reject() {
+	if w != nil && w.abort != nil {
+		w.abort()
+	}
+}
+
 // streamLLMToEventBus streams LLM response through EventBus (generic method)
 // emitFunc: callback to emit each chunk event
 func (e *AgentEngine) streamLLMToEventBus(
@@ -103,6 +118,16 @@ func (e *AgentEngine) streamLLMToEventBus(
 	messages []chat.Message,
 	opts *chat.ChatOptions,
 	emitFunc func(chunk *types.StreamResponse, fullContent string),
+) (*streamLLMResult, error) {
+	return e.streamLLMToEventBusWithWait(ctx, messages, opts, emitFunc, nil)
+}
+
+func (e *AgentEngine) streamLLMToEventBusWithWait(
+	ctx context.Context,
+	messages []chat.Message,
+	opts *chat.ChatOptions,
+	emitFunc func(chunk *types.StreamResponse, fullContent string),
+	wait *synthesisStreamWait,
 ) (*streamLLMResult, error) {
 	logger.Debugf(ctx, "[Agent][Stream] Starting LLM stream with %d messages", len(messages))
 
@@ -157,24 +182,85 @@ func (e *AgentEngine) streamLLMToEventBus(
 	firstChunkTime := time.Time{}
 	answerDecoder := e.modelContext.StreamDecoder()
 	thinkingDecoder := e.modelContext.StreamDecoder()
+	timerExpired := false
+	var expiredTimer <-chan time.Time
+	readyWhileTimer := 0
+	const maxReadyWhileTimer = 8
+	flushTimer := func() (bool, error) {
+		if err := ctx.Err(); err != nil {
+			if terminal == streamStateCompleted {
+				return true, nil
+			}
+			return true, err
+		}
+		if err := wait.fire(); err != nil {
+			if failure := event.PublicationFailure(ctx); failure != nil {
+				return true, failure
+			}
+			return true, err
+		}
+		timerExpired = false
+		expiredTimer = nil
+		readyWhileTimer = 0
+		return false, nil
+	}
 
 	for {
 		var chunk types.StreamResponse
 		var open bool
+		haveChunk := false
 		// Prefer an already available terminal/usage frame. This preserves a
 		// completed response at the boundary, but never waits indefinitely on
 		// an idle provider after the admitted phase has expired.
 		if event.HasPublicationCapture(ctx) {
-			select {
-			case chunk, open = <-stream:
-			default:
+			if timerExpired &&
+				(wait == nil || wait.timer == nil || wait.timer() != expiredTimer) {
+				timerExpired = false
+				expiredTimer = nil
+				readyWhileTimer = 0
+			}
+			if timerExpired {
+				if readyWhileTimer < maxReadyWhileTimer {
+					select {
+					case chunk, open = <-stream:
+						haveChunk = true
+						readyWhileTimer++
+					default:
+					}
+				}
+				if !haveChunk {
+					if stop, err := flushTimer(); stop {
+						return result, err
+					}
+					continue
+				}
+			}
+			if !haveChunk {
 				select {
 				case chunk, open = <-stream:
-				case <-ctx.Done():
-					if terminal == streamStateCompleted {
-						return result, nil
+				default:
+					var timerC <-chan time.Time
+					if wait != nil && wait.timer != nil &&
+						terminal != streamStateError && terminal != streamStateIncomplete {
+						timerC = wait.timer()
 					}
-					return result, ctx.Err()
+					select {
+					case chunk, open = <-stream:
+					case <-timerC:
+						// A terminal or usage frame may become ready with the
+						// timer. Drain a bounded quota of ready provider frames
+						// before the synchronous flush so terminal/usage/refusal
+						// state is recorded first, while starving no timer.
+						timerExpired = true
+						expiredTimer = timerC
+						readyWhileTimer = 0
+						continue
+					case <-ctx.Done():
+						if terminal == streamStateCompleted {
+							return result, nil
+						}
+						return result, ctx.Err()
+					}
 				}
 			}
 		} else {
@@ -198,6 +284,10 @@ func (e *AgentEngine) streamLLMToEventBus(
 		// reason about a partial call instead of seeing a clean empty response.
 		if chunk.ResponseType == types.ResponseTypeError {
 			terminal = streamStateError
+			wait.reject()
+			timerExpired = false
+			expiredTimer = nil
+			readyWhileTimer = 0
 			result.StreamError = chunk.Content
 			if result.StreamError == "" {
 				result.StreamError = "LLM stream error"
@@ -244,6 +334,12 @@ func (e *AgentEngine) streamLLMToEventBus(
 		}
 
 		terminal = advanceStreamTerminal(terminal, &chunk)
+		if terminal == streamStateError || terminal == streamStateIncomplete {
+			wait.reject()
+			timerExpired = false
+			expiredTimer = nil
+			readyWhileTimer = 0
+		}
 
 		if chunk.Usage != nil {
 			result.Usage = chunk.Usage
@@ -264,6 +360,23 @@ func (e *AgentEngine) streamLLMToEventBus(
 		}
 		if err := event.PublicationFailure(ctx); err != nil {
 			return result, err
+		}
+		// A continuously readable provider must not starve an expired
+		// coalescing timer. After this frame's terminal/rejection/usage
+		// handling, record expiry so the next loop probe prioritizes a
+		// bounded quota of ready provider frames before the flush.
+		if wait != nil && wait.timer != nil &&
+			terminal != streamStateError && terminal != streamStateIncomplete &&
+			!timerExpired {
+			if timerC := wait.timer(); timerC != nil {
+				select {
+				case <-timerC:
+					timerExpired = true
+					expiredTimer = timerC
+					readyWhileTimer = 0
+				default:
+				}
+			}
 		}
 	}
 	answerTail := answerDecoder.Flush()
