@@ -133,7 +133,8 @@ func TestScopedStreamSynthesisEvidenceDeadline(t *testing.T) {
 				require.Equal(t, tc.code, frameTerminal.Code)
 				require.Equal(t, tc.origin, frameTerminal.DeadlineOrigin)
 
-				require.NoError(t, bus.Emit(parent, event.Event{ID: "follow-up", Type: event.EventError,
+				require.NoError(t, bus.Emit(parent, event.Event{
+					ID: "follow-up", Type: event.EventError,
 					Data: event.ErrorData{
 						Stage: "agent_execution", ErrorCode: "cancelled", StopReason: "parent_cancelled",
 						DeadlineOrigin: "parent", TotalSteps: 7, ToolCalls: 12,
