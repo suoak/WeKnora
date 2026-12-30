@@ -115,15 +115,6 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 			Data: event.AgentFinalAnswerData{Content: content},
 		})
 	}
-	emitCommittedPart := func(content string) error {
-		if content == "" {
-			return nil
-		}
-		return e.eventBus.Emit(event.AnswerCommitted(ctx), event.Event{
-			ID: answerID, Type: event.EventAgentFinalAnswer, SessionID: sessionID,
-			Data: event.AgentFinalAnswerData{Content: content},
-		})
-	}
 	coalescer := &synthesisCoalescer{
 		maxBytes: synthesisCoalesceMaxBytes,
 		maxHold:  synthesisCoalesceMaxHold,
@@ -220,8 +211,11 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 				if err := coalescer.segmentBoundary(); err != nil {
 					return
 				}
-				if err := emitVisible(pendingTerminalContent); err != nil {
+				if err := coalescer.feed(pendingTerminalContent); err != nil {
 					coalescer.fail(err)
+					return
+				}
+				if err := coalescer.segmentBoundary(); err != nil {
 					return
 				}
 				pendingTerminalContent = ""
@@ -300,29 +294,48 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	}
 	// Commit the authorized result before notifying subscribers. A subscriber
 	// may cancel on Done to stop transport; that is after this success point.
-	if err := e.commitAnswerReferences(ctx, state, fullAnswer, sessionID); err != nil {
-		return err
-	}
-	if err := turn.parentErr(); err != nil {
-		return err
-	}
 	terminalContent := pendingTerminalContent + tail
 	terminalParts := splitSynthesisBody(terminalContent, synthesisCoalesceMaxPublicationBytes)
 	terminalDoneContent := ""
-	if len(terminalParts) > 1 {
-		for _, part := range terminalParts[:len(terminalParts)-1] {
-			if err := emitCommittedPart(part); err != nil {
+	if len(terminalParts) > 0 {
+		for i, part := range terminalParts {
+			if i == len(terminalParts)-1 {
+				terminalDoneContent = part
+				break
+			}
+			if err := turn.parentErr(); err != nil {
+				return err
+			}
+			if err := event.CheckPublication(ctx); err != nil {
+				return err
+			}
+			if err := emitVisible(part); err != nil {
 				if failure := event.PublicationFailure(ctx); failure != nil {
 					return failure
 				}
 				return err
 			}
+			if err := turn.parentErr(); err != nil {
+				return err
+			}
+			if err := event.PublicationFailure(ctx); err != nil {
+				return err
+			}
 		}
-		terminalDoneContent = terminalParts[len(terminalParts)-1]
-	} else if len(terminalParts) == 1 {
-		terminalDoneContent = terminalParts[0]
+	}
+	if err := turn.parentErr(); err != nil {
+		return err
+	}
+	if err := event.CheckPublication(ctx); err != nil {
+		return err
 	}
 	if err := event.PublicationFailure(ctx); err != nil {
+		return err
+	}
+	if err := e.commitAnswerReferences(ctx, state, fullAnswer, sessionID); err != nil {
+		return err
+	}
+	if err := turn.parentErr(); err != nil {
 		return err
 	}
 	state.FinalAnswer = fullAnswer
