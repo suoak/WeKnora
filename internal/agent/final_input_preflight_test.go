@@ -19,13 +19,15 @@ import (
 
 type finalInputProbe struct {
 	*mockChat
-	deadline time.Time
-	onCall   func()
+	deadline     time.Time
+	onCall       func()
+	logicalCalls int // Counts entry even when the mock rejects an unexpected call; no HTTP is executed.
 }
 
 func (m *finalInputProbe) ChatStream(ctx context.Context, messages []chat.Message,
 	opts *chat.ChatOptions,
 ) (<-chan types.StreamResponse, error) {
+	m.logicalCalls++
 	m.deadline, _ = ctx.Deadline()
 	if m.onCall != nil {
 		m.onCall()
@@ -92,10 +94,10 @@ func finalInputLog(t *testing.T, e *AgentEngine, before []chat.Message, model *f
 		afterBytes, afterMessages = len(dataAfter), len(sent)
 		completionSent = model.opts[len(model.opts)-1].MaxCompletionTokens
 	}
-	t.Logf("encoded before messages=%d message_json_bytes=%d estimated_tokens=%d; logical_call=%t "+
+	t.Logf("encoded before messages=%d message_json_bytes=%d estimated_tokens=%d; logical_calls=%d "+
 		"captured after messages=%d message_json_bytes=%d estimated_tokens=%d "+
 		"window=%d requested_completion=%d actual_completion=%d (HTTP not observed)",
-		len(encoded), len(data), beforeTokens, len(model.calls) > 0, afterMessages, afterBytes, afterTokens,
+		len(encoded), len(data), beforeTokens, model.logicalCalls, afterMessages, afterBytes, afterTokens,
 		e.config.MaxContextTokens, e.getCompletionTokenBudget(), completionSent)
 }
 
@@ -127,7 +129,7 @@ func TestFinalInputPreflightRejectsNecessaryOversizedInput(t *testing.T) {
 			err := e.streamFinalAnswerToEventBus(t.Context(), "compare", state, "s", messages)
 			finalInputLog(t, e, messages, model)
 			require.ErrorContains(t, err, "narrow")
-			require.Zero(t, model.callCount, "no logical ChatStream entry; HTTP is not instrumented by this stub")
+			require.Zero(t, model.logicalCalls, "no logical ChatStream entry; HTTP is not instrumented by this stub")
 			require.False(t, state.IsComplete)
 			require.Empty(t, state.FinalAnswer)
 			require.Empty(t, state.KnowledgeRefs)
@@ -176,12 +178,12 @@ func TestFinalInputPreflightEmptyFramesAndBoundary(t *testing.T) {
 			require.Equal(t, original, messages, "all messages including empty frames stay intact")
 			if tc.completion == 0 {
 				require.ErrorContains(t, err, "narrow")
-				require.Zero(t, model.callCount)
+				require.Zero(t, model.logicalCalls)
 				require.False(t, state.IsComplete)
 				return
 			}
 			require.NoError(t, err)
-			require.Equal(t, 1, model.callCount)
+			require.Equal(t, 1, model.logicalCalls)
 			require.Equal(t, finalInputExpected(e, messages), model.calls[0])
 			require.Equal(t, tc.completion, model.opts[0].MaxCompletionTokens)
 			if !tc.unknown {
@@ -201,7 +203,7 @@ func TestFinalInputPreflightIncludesFinalPrompt(t *testing.T) {
 	err := e.streamFinalAnswerWithPrompt(t.Context(), "compare", state, "s", messages,
 		strings.Repeat("required final source restriction ", 3000))
 	require.ErrorContains(t, err, "narrow")
-	require.Zero(t, model.callCount)
+	require.Zero(t, model.logicalCalls)
 	require.False(t, state.IsComplete)
 }
 
@@ -221,7 +223,7 @@ func TestFinalInputPreflightCountsEncodedInput(t *testing.T) {
 	err := e.streamFinalAnswerToEventBus(t.Context(), "compare", &types.AgentState{}, "s", messages)
 	finalInputLog(t, e, messages, model)
 	require.NoError(t, err)
-	require.Equal(t, 1, model.callCount)
+	require.Equal(t, 1, model.logicalCalls)
 	require.Equal(t, encoded, model.calls[0])
 	require.Equal(t, e.getCompletionTokenBudget(), model.opts[0].MaxCompletionTokens)
 }
@@ -241,7 +243,7 @@ func TestFinalInputPreflightDoesNotRemoveOpaqueOrMarkedMessages(t *testing.T) {
 		err := e.streamFinalAnswerToEventBus(t.Context(), "compare", &types.AgentState{}, "s", messages)
 		finalInputLog(t, e, messages, model)
 		require.NoError(t, err)
-		require.Equal(t, 1, model.callCount)
+		require.Equal(t, 1, model.logicalCalls)
 		require.Equal(t, finalInputExpected(e, messages), model.calls[0])
 	}
 }
@@ -283,10 +285,10 @@ func TestFinalInputPreflightKeepsCancellationAndBudgetCaps(t *testing.T) {
 			err := e.streamFinalAnswerToEventBus(ctx, "compare", state, "s", messages)
 			if kind == "canceled" {
 				require.ErrorIs(t, err, context.Canceled)
-				require.Zero(t, model.callCount)
+				require.Zero(t, model.logicalCalls)
 				return
 			}
-			require.Equal(t, 1, model.callCount)
+			require.Equal(t, 1, model.logicalCalls)
 			require.Equal(t, wantDeadline, model.deadline)
 			if kind == "overflow_no_retry" {
 				require.Error(t, err)
@@ -339,7 +341,7 @@ func TestFinalInputPreflightPreservesFullAuthorizationClosure(t *testing.T) {
 			state := &types.AgentState{}
 			err = e.streamFinalAnswerToEventBus(ctx, "compare", state, "s", messages)
 			finalInputLog(t, e, messages, model)
-			require.Equal(t, 1, model.callCount)
+			require.Equal(t, 1, model.logicalCalls)
 			require.Equal(t, finalInputExpected(e, messages), model.calls[0])
 			if kind == "authorized" {
 				require.NoError(t, err)
@@ -371,7 +373,7 @@ func TestFinalInputPreflightNormalOptionsMatchOriginal(t *testing.T) {
 	e.config.MaxContextTokens = finalInputFitWindow(e, messages) + 100
 	err := e.streamFinalAnswerToEventBus(t.Context(), "compare", &types.AgentState{}, "s", messages)
 	require.NoError(t, err)
-	require.Equal(t, 1, model.callCount)
+	require.Equal(t, 1, model.logicalCalls)
 	want := &chat.ChatOptions{
 		Temperature: e.config.Temperature, MaxCompletionTokens: 64, PromptCacheKey: "s", ToolChoice: "none",
 		Thinking: new(false), ReasoningEffort: api.ReasoningOff,
@@ -389,7 +391,7 @@ func TestFinalInputPreflightCancellationWinsOverNoSpace(t *testing.T) {
 	cancel()
 	err := e.streamFinalAnswerToEventBus(ctx, "compare", &types.AgentState{}, "s", emptyMessages())
 	require.ErrorIs(t, err, context.Canceled)
-	require.Zero(t, model.callCount)
+	require.Zero(t, model.logicalCalls)
 }
 
 func TestFinalInputPreflightNoSpaceClassifiesAsSynthesisFailure(t *testing.T) {
@@ -401,7 +403,7 @@ func TestFinalInputPreflightNoSpaceClassifiesAsSynthesisFailure(t *testing.T) {
 	e.config.MaxContextTokens = 1
 	err := e.streamFinalAnswerToEventBus(ctx, "compare", state, "s", emptyMessages())
 	require.ErrorContains(t, err, "narrow")
-	require.Zero(t, model.callCount)
+	require.Zero(t, model.logicalCalls)
 	failure := classifyExecutionFailure(parent, state, err)
 	require.Equal(t, "synthesis_failed", failure.Code)
 	require.Equal(t, "none", failure.DeadlineOrigin)
