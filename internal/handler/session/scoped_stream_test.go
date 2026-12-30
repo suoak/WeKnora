@@ -73,6 +73,9 @@ func (s *streamProofMessages) ClearMessageEvidence(context.Context, string, stri
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.clears++
+	if s.row.IsCompleted {
+		return nil
+	}
 	s.row.IsCompleted = true
 	s.row.ExecutionContext.KnowledgeEvidenceVerified = false
 	s.row.ExecutionContext.KnowledgeEvidence = nil
