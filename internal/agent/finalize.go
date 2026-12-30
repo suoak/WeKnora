@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
 	"github.com/Tencent/WeKnora/internal/common"
@@ -110,6 +111,15 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 			return nil
 		}
 		return e.eventBus.Emit(ctx, event.Event{
+			ID: answerID, Type: event.EventAgentFinalAnswer, SessionID: sessionID,
+			Data: event.AgentFinalAnswerData{Content: content},
+		})
+	}
+	emitCommittedPart := func(content string) error {
+		if content == "" {
+			return nil
+		}
+		return e.eventBus.Emit(event.AnswerCommitted(ctx), event.Event{
 			ID: answerID, Type: event.EventAgentFinalAnswer, SessionID: sessionID,
 			Data: event.AgentFinalAnswerData{Content: content},
 		})
@@ -296,12 +306,31 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	if err := turn.parentErr(); err != nil {
 		return err
 	}
+	terminalContent := pendingTerminalContent + tail
+	terminalParts := splitSynthesisBody(terminalContent, synthesisCoalesceMaxPublicationBytes)
+	terminalDoneContent := ""
+	if len(terminalParts) > 1 {
+		for _, part := range terminalParts[:len(terminalParts)-1] {
+			if err := emitCommittedPart(part); err != nil {
+				if failure := event.PublicationFailure(ctx); failure != nil {
+					return failure
+				}
+				return err
+			}
+		}
+		terminalDoneContent = terminalParts[len(terminalParts)-1]
+	} else if len(terminalParts) == 1 {
+		terminalDoneContent = terminalParts[0]
+	}
+	if err := event.PublicationFailure(ctx); err != nil {
+		return err
+	}
 	state.FinalAnswer = fullAnswer
 	state.IsComplete = true
 	// Only a validated, nonempty result may emit the single successful terminal.
 	_ = e.eventBus.Emit(event.AnswerCommitted(ctx), event.Event{
 		ID: answerID, Type: event.EventAgentFinalAnswer, SessionID: sessionID,
-		Data: event.AgentFinalAnswerData{Content: pendingTerminalContent + tail, Done: true, Truncated: truncated},
+		Data: event.AgentFinalAnswerData{Content: terminalDoneContent, Done: true, Truncated: truncated},
 	})
 	logger.Infof(ctx, "[Agent][FinalAnswer] Final answer generated: %d characters", len(fullAnswer))
 	common.PipelineInfo(ctx, "Agent", "final_answer_done", map[string]interface{}{
@@ -402,8 +431,9 @@ type synthesisCoalescer struct {
 }
 
 const (
-	synthesisCoalesceMaxBytes = 512
-	synthesisCoalesceMaxHold  = 80 * time.Millisecond
+	synthesisCoalesceMaxBytes            = 512
+	synthesisCoalesceMaxHold             = 80 * time.Millisecond
+	synthesisCoalesceMaxPublicationBytes = 2048
 )
 
 func (c *synthesisCoalescer) resetSegment() {
@@ -503,11 +533,44 @@ func (c *synthesisCoalescer) publish(content string) error {
 	if c.err != nil {
 		return c.err
 	}
-	if err := c.emit(content); err != nil {
-		c.fail(err)
-		return c.err
+	for _, part := range splitSynthesisBody(content, synthesisCoalesceMaxPublicationBytes) {
+		if err := c.emit(part); err != nil {
+			c.fail(err)
+			return c.err
+		}
 	}
 	return nil
+}
+
+// splitSynthesisBody bounds each publication while preserving every UTF-8
+// code point at the split boundary.
+func splitSynthesisBody(content string, maxBytes int) []string {
+	if content == "" {
+		return nil
+	}
+	if maxBytes <= 0 {
+		return []string{content}
+	}
+	parts := make([]string, 0, len(content)/maxBytes+1)
+	for len(content) > maxBytes {
+		cut := maxBytes
+		for cut > 0 && !utf8.RuneStart(content[cut]) {
+			cut--
+		}
+		if cut == 0 {
+			_, size := utf8.DecodeRuneInString(content)
+			if size <= 0 {
+				size = 1
+			}
+			cut = size
+		}
+		parts = append(parts, content[:cut])
+		content = content[cut:]
+	}
+	if content != "" {
+		parts = append(parts, content)
+	}
+	return parts
 }
 
 func (c *synthesisCoalescer) fail(err error) {
