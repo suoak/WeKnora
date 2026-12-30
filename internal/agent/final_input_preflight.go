@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"fmt"
-	"reflect"
 
 	"github.com/Tencent/WeKnora/internal/models/chat"
 )
@@ -19,46 +18,26 @@ func (e *AgentEngine) prepareFinalInput(
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
 	}
-	completion := e.getCompletionTokenBudget()
 	if e.config == nil || e.config.MaxContextTokens <= 0 {
-		return messages, completion, nil
+		return messages, e.clampCompletionBudgetToContext(0), nil
 	}
 	window := e.config.MaxContextTokens
-	limit := window - completion - contextSafetyTokens
 	input := e.tokenEstimator.EstimateMessages(e.modelContext.EncodeMessages(messages))
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
 	}
-	if input <= limit {
-		return messages, completion, nil
-	}
-
-	// Reuse only the empty-assistant removal rule of message sanitization,
-	// with a stricter all-fields check. Do not run its role-merging or orphan
-	// repair paths. Tool results, reasoning/signatures, images, stored turn
-	// markers, summaries and every nonempty message remain byte-for-byte intact.
-	// Apply this reduction only when necessary; normal inputs stay unchanged.
-	bareAssistant := chat.Message{Role: "assistant"}
-	reduced := make([]chat.Message, 0, len(messages))
-	for _, message := range messages {
-		if !reflect.DeepEqual(message, bareAssistant) {
-			reduced = append(reduced, message)
-		}
-	}
-	if len(reduced) != len(messages) {
-		input = e.tokenEstimator.EstimateMessages(e.modelContext.EncodeMessages(reduced))
-		if err := ctx.Err(); err != nil {
-			return nil, 0, err
-		}
-		if input <= limit {
-			return reduced, completion, nil
-		}
+	// Preserve every message, including empty assistant frames. The existing
+	// clamp already handles positive space correctly; its one-token floor
+	// cannot make a request fit when no generation space actually remains.
+	available := window - contextSafetyTokens - input
+	if available > 0 {
+		return messages, e.clampCompletionBudgetToContext(input), nil
 	}
 	// Source authorization is independent of the model-facing transcript.
 	// Never shrink its scope, omit an uncited source, or trim necessary tool
 	// text just to make this request pass. The caller keeps the failed turn.
 	return nil, 0, fmt.Errorf("final synthesis input cannot fit without losing necessary evidence: "+
-		"estimated input=%d, completion=%d, safety reserve=%d, window=%d; "+
+		"estimated input=%d, available completion=%d, safety reserve=%d, window=%d; "+
 		"narrow the question or explicitly select fewer documents, then retry",
-		input, completion, contextSafetyTokens, window)
+		input, available, contextSafetyTokens, window)
 }
