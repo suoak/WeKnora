@@ -17,6 +17,8 @@ import (
 type publicationFailureStore struct {
 	*streamProofMessages
 	clearErr         error
+	readErrAtClear   error
+	commitAtClear    string
 	finalizeAttempts int
 }
 
@@ -25,9 +27,24 @@ func (s *publicationFailureStore) ClearMessageEvidence(ctx context.Context, sess
 		return s.streamProofMessages.ClearMessageEvidence(ctx, session, message)
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.clears++
-	s.mu.Unlock()
+	if s.commitAtClear != "" {
+		s.row.IsCompleted = true
+		s.row.Content = s.commitAtClear
+	}
+	s.readErr = s.readErrAtClear
 	return s.clearErr
+}
+
+func (s *publicationFailureStore) GetMessage(context.Context, string, string) (*types.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.readErr != nil {
+		return nil, s.readErr
+	}
+	row := *s.row
+	return &row, nil
 }
 
 func (s *publicationFailureStore) FinalizeMessageFailure(
@@ -81,13 +98,23 @@ func TestPublicationErrorCallbackReturnsClearFailureAndBoundsTerminalDelivery(t 
 }
 
 func TestPublicationDeadlineSealSurvivesCompletionAndPersistence(t *testing.T) {
-	for _, mode := range []string{"stored", "clear_failed", "terminal_failed", "both_failed"} {
+	for _, mode := range []string{
+		"stored", "clear_failed", "terminal_failed", "both_failed",
+		"clear_and_read_failed", "committed_clear_and_read_failed",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			h, root, stream, messages, base, _ := newScopedFailureStream(t, 1)
 			storage := &publicationFailureStore{streamProofMessages: messages}
 			events := &publicationFailureEvents{streamProofEvents: base}
-			if mode == "clear_failed" || mode == "both_failed" {
+			readFails := mode == "clear_and_read_failed" || mode == "committed_clear_and_read_failed"
+			if mode == "clear_failed" || mode == "both_failed" || readFails {
 				storage.clearErr = errors.New("synthetic clear unavailable")
+			}
+			if readFails {
+				storage.readErrAtClear = errors.New("synthetic state unavailable")
+			}
+			if mode == "committed_clear_and_read_failed" {
+				storage.commitAtClear = "winning persisted answer"
 			}
 			if mode == "terminal_failed" || mode == "both_failed" {
 				events.terminalErr = errors.New("synthetic terminal unavailable")
@@ -98,6 +125,8 @@ func TestPublicationDeadlineSealSurvivesCompletionAndPersistence(t *testing.T) {
 			bus := event.NewEventBus()
 			bus.On(event.EventAgentFinalAnswer, stream.streamHandler.handleFinalAnswer)
 			bus.On(event.EventAgentComplete, stream.streamHandler.handleComplete)
+			bus.On(event.EventError, stream.streamHandler.handleError)
+			require.Same(t, stream, stream.streamHandler.streamContext)
 			require.NoError(t, bus.Emit(root, event.Event{
 				ID: "published", Type: event.EventAgentFinalAnswer,
 				Data: event.AgentFinalAnswerData{Content: "SYNTHETIC published partial body"},
@@ -142,6 +171,10 @@ func TestPublicationDeadlineSealSurvivesCompletionAndPersistence(t *testing.T) {
 			if events.terminalErr != nil {
 				require.ErrorIs(t, publicationErr, events.terminalErr)
 			}
+			if readFails {
+				require.ErrorIs(t, publicationErr, storage.readErrAtClear)
+				require.True(t, events.terminalBounded)
+			}
 			require.True(t, stream.proofSealed)
 			require.Equal(t, 1, messages.clears)
 			require.Equal(t, "deadline_exceeded", stream.getFailureTerminal().Code)
@@ -150,6 +183,13 @@ func TestPublicationDeadlineSealSurvivesCompletionAndPersistence(t *testing.T) {
 				Type: types.ResponseTypeAnswer, Content: "SYNTHETIC sealed late body",
 			}))
 			require.Equal(t, beforeLate, len(base.events), "the local sealed producer cannot append again")
+			if readFails {
+				// The real error callback can run while the proof DB remains down.
+				_ = bus.Emit(root, event.Event{
+					Type: event.EventError, Data: event.ErrorData{ErrorCode: "deadline_exceeded"},
+				})
+				require.ErrorIs(t, messages.readErr, storage.readErrAtClear)
+			}
 			require.NoError(t, bus.Emit(root, event.Event{
 				Type: event.EventAgentComplete, Data: event.AgentCompleteData{
 					MessageID: "m", FinalAnswer: "SYNTHETIC late complete body", TotalSteps: 7,
@@ -185,11 +225,22 @@ func TestPublicationDeadlineSealSurvivesCompletionAndPersistence(t *testing.T) {
 					"this fixture explicitly retains the unresolved durable-proof boundary")
 				require.Nil(t, messages.row.ExecutionContext.ExecutionTerminal)
 				if events.terminalErr == nil {
-					replay := continueScopedFixture(root, t, h, "")
+					messages.readErr = nil
+					replayCtx, cancelReplay := context.WithTimeout(root, time.Second)
+					defer cancelReplay()
+					replay := continueScopedFixture(replayCtx, t, h, "")
 					require.Equal(t, http.StatusOK, replay.Code)
 					frames := stopFramesFromBody(t, replay.Body.String())
-					require.Len(t, frames, 1, "a recorded failure event suppresses the buffered source")
 					require.NotContains(t, replay.Body.String(), "SYNTHETIC")
+					if storage.commitAtClear != "" {
+						require.True(t, messages.row.IsCompleted)
+						require.Equal(t, storage.commitAtClear, messages.row.Content)
+						require.Contains(t, replay.Body.String(), storage.commitAtClear)
+						require.NotContains(t, replay.Body.String(), `"response_type":"error"`)
+					} else {
+						require.Len(t, frames, 1, "a recorded failure event suppresses the buffered source")
+						require.Equal(t, "error", frames[0]["response_type"])
+					}
 				}
 			}
 			for _, frame := range base.events[1:] {
