@@ -2365,7 +2365,7 @@ func (h *Handler) persistFailureTerminal(ctx context.Context, streamCtx *sseStre
 	// failLocked cancelled the stream context). The cause fields are always
 	// merged as one consistent pair.
 	if sealed := streamCtx.getFailureTerminal(); sealed != nil {
-		mergeFailureCause(terminal, sealed)
+		mergeSealedFailureCause(terminal, sealed)
 	}
 	terminal = types.NormalizeMessageExecutionTerminal(terminal)
 	if terminal == nil {
@@ -2452,6 +2452,16 @@ func mergeFailureCause(dst, src *types.MessageExecutionTerminal) {
 		return
 	case src.StopReason != "" || dst.StopReason == "":
 		applyFailureCauseFields(dst, src)
+	}
+}
+
+// The stream's first server failure is retained across its own cancellation.
+// This does not change generic cause ordering: a real stop stored first stays
+// cancelled, and an explicit authorization denial still outranks a deadline.
+func mergeSealedFailureCause(dst, sealed *types.MessageExecutionTerminal) {
+	mergeFailureCause(dst, sealed)
+	if dst != nil && sealed != nil && dst.Code == "cancelled" && sealed.Code == "deadline_exceeded" {
+		applyFailureCauseFields(dst, sealed)
 	}
 }
 

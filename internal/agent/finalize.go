@@ -76,13 +76,11 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		deadline, _ := ctx.Deadline()
 		parentDeadline, _ := turn.parent.Deadline()
 		fields := turn.retrieval.synthesisBudgetFields(e.currentTime(), deadline, parentDeadline)
-		common.PipelineInfo(ctx, "Agent", "synthesis_budget_start", fields)
+		logSynthesisBudget("synthesis_budget_start", fields)
 		started := time.Now()
 		defer func() {
-			fields["duration_ms"] = time.Since(started).Milliseconds()
-			fields["deadline_exceeded"] = errors.Is(retErr, context.DeadlineExceeded)
-			fields["cancelled"] = errors.Is(retErr, context.Canceled)
-			common.PipelineInfo(ctx, "Agent", "synthesis_budget_end", fields)
+			synthesisBudgetEndFields(ctx, turn.parent, fields, retErr, started, time.Now())
+			logSynthesisBudget("synthesis_budget_end", fields)
 		}()
 	}
 	totalToolCalls := countTotalToolCalls(state.RoundSteps)

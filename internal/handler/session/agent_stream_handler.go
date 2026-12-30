@@ -722,6 +722,7 @@ func (h *AgentStreamHandler) handleError(ctx context.Context, evt event.Event) e
 		Data:      metadata,
 	}); err != nil {
 		logger.GetLogger(h.ctx).Error("Append error event to stream failed", "error", err)
+		return err
 	}
 
 	return nil
@@ -797,9 +798,23 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 		// h.assistantMessage.Content = data.FinalAnswer
 		h.assistantMessage.IsCompleted = true
 		h.assistantMessage.AgentDurationMs = data.TotalDurationMs
-		failed := data.Failure != nil
+		failure := types.CloneMessageExecutionTerminal(data.Failure)
+		if h.streamContext != nil {
+			if sealed := h.streamContext.getFailureTerminal(); sealed != nil {
+				if failure == nil {
+					failure = sealed
+				} else {
+					mergeSealedFailureCause(failure, sealed)
+				}
+			}
+		}
+		failed := failure != nil
 		if failed {
-			terminal := types.CloneMessageExecutionTerminal(data.Failure)
+			terminal := failure
+			mergeFailureCause(terminal, h.failureTerminal)
+			if h.streamContext != nil {
+				mergeSealedFailureCause(terminal, h.streamContext.getFailureTerminal())
+			}
 			// Keep the real safe execution counters on a failed turn: the
 			// completion event still knows the steps/duration the failed round
 			// actually performed.
@@ -814,6 +829,7 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 				terminal.ToolCalls = max(terminal.ToolCalls, toolCalls)
 			}
 			h.assistantMessage.ExecutionContext.ExecutionTerminal = terminal
+			h.failureTerminal = types.CloneMessageExecutionTerminal(terminal)
 		} else if h.failureTerminal != nil && !h.assistantMessage.ExecutionContext.KnowledgeEvidenceVerified {
 			// The engine already emitted the failure; retain the safe terminal
 			// instead of showing a successful completion for a failed turn.
@@ -827,6 +843,14 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 		}
 		if h.streamContext != nil && h.failureTerminal != nil {
 			h.streamContext.setFailureTerminal(h.failureTerminal)
+		}
+		if failed && h.assistantMessage.ExecutionContext.KnowledgeScope != nil {
+			h.assistantMessage.Content = ""
+			h.assistantMessage.KnowledgeReferences = nil
+			h.assistantMessage.ExecutionContext.KnowledgeEvidence = nil
+			h.assistantMessage.ExecutionContext.KnowledgeEvidenceVerified = false
+			h.knowledgeRefs, h.answerSegments = nil, nil
+			h.finalAnswer = ""
 		}
 
 		// Update knowledge references if provided. A failed terminal never
