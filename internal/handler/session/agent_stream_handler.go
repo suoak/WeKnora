@@ -722,6 +722,7 @@ func (h *AgentStreamHandler) handleError(ctx context.Context, evt event.Event) e
 		Data:      metadata,
 	}); err != nil {
 		logger.GetLogger(h.ctx).Error("Append error event to stream failed", "error", err)
+		return err
 	}
 
 	return nil

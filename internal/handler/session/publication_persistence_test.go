@@ -44,16 +44,40 @@ func (s *publicationFailureStore) FinalizeMessageFailure(
 
 type publicationFailureEvents struct {
 	*streamProofEvents
-	terminalErr error
+	terminalErr     error
+	terminalBounded bool
 }
 
 func (s *publicationFailureEvents) AppendEvent(ctx context.Context, session, message string,
 	frame interfaces.StreamEvent,
 ) error {
-	if frame.Type == types.ResponseTypeError && s.terminalErr != nil {
-		return s.terminalErr
+	if frame.Type == types.ResponseTypeError {
+		_, s.terminalBounded = ctx.Deadline()
+		if s.terminalErr != nil {
+			return s.terminalErr
+		}
 	}
 	return s.streamProofEvents.AppendEvent(ctx, session, message, frame)
+}
+
+func TestPublicationErrorCallbackReturnsClearFailureAndBoundsTerminalDelivery(t *testing.T) {
+	h, ctx, stream, messages, base, _ := newScopedFailureStream(t, 1)
+	storage := &publicationFailureStore{
+		streamProofMessages: messages, clearErr: errors.New("synthetic persistent clear failure"),
+	}
+	events := &publicationFailureEvents{streamProofEvents: base}
+	h.messageService = storage
+	manager := stream.streamHandler.streamManager.(*scopedProofStreamManager)
+	manager.StreamManager = events
+	err := stream.streamHandler.handleError(ctx, event.Event{
+		Type: event.EventError, Data: event.ErrorData{ErrorCode: "execution_error", Error: "SYNTHETIC raw detail"},
+	})
+	require.ErrorIs(t, err, storage.clearErr)
+	require.True(t, stream.proofSealed)
+	require.True(t, events.terminalBounded, "failed clear cannot acquire an unbounded terminal-write window")
+	require.Len(t, base.events, 1)
+	require.Equal(t, types.ResponseTypeError, base.events[0].Type)
+	require.NotContains(t, base.events[0].Content, "SYNTHETIC")
 }
 
 func TestPublicationDeadlineSealSurvivesCompletionAndPersistence(t *testing.T) {
