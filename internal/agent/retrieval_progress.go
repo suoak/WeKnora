@@ -142,11 +142,21 @@ type retrievalProgress struct {
 // remaining tool budget into a synthesis window. Failed, paginated, truncated
 // and metadata-only batches retain their existing scheduling.
 func (p *retrievalProgress) reserveGeneration(now time.Time) bool {
+	budgets := p.budgets.resolved()
+	reserveAt := p.overallDeadline().Add(-budgets.synthesis)
+	if !reserveAt.Before(p.retrievalDeadline()) {
+		// With the default 180/60/240 windows, waiting for the final 60s
+		// also exhausts retrieval: no tool-capable decision can run. Reserve
+		// half a synthesis window before that hard boundary for the existing
+		// bounded decision and any required read. This changes admission only;
+		// retrieval, synthesis and overall deadlines are never extended.
+		reserveAt = p.retrievalDeadline().Add(-budgets.synthesis / 2)
+	}
 	return p.active() && p.completeSearchEvidence && p.accessDenied == nil &&
 		!p.exhausted(now) &&
 		p.overallDeadline().After(p.retrievalDeadline()) &&
 		p.overallDeadline().After(now) &&
-		!p.overallDeadline().After(now.Add(p.budgets.resolved().synthesis))
+		!now.Before(reserveAt)
 }
 
 func completeSearchBatch(calls []types.ToolCall) bool {
@@ -291,6 +301,36 @@ func (p *retrievalProgress) synthesisDeadline(now time.Time) time.Time {
 		deadline = overall
 	}
 	return deadline
+}
+
+// synthesisBudgetFields reports relative phase timing and the effective
+// limiting boundary. The terminal's synthesis category alone cannot tell a
+// synthesis cap from an overall cap. No prompt, source or answer is included.
+func (p *retrievalProgress) synthesisBudgetFields(now, deadline, parent time.Time) map[string]interface{} {
+	budgets := p.budgets.resolved()
+	if !p.parentDeadline.IsZero() && (parent.IsZero() || p.parentDeadline.Before(parent)) {
+		parent = p.parentDeadline
+	}
+	overall := p.started.Add(budgets.overall)
+	limit := "synthesis"
+	if !overall.After(deadline) {
+		limit = "overall"
+	}
+	if !parent.IsZero() && !parent.After(deadline) {
+		limit = "parent"
+	}
+	fields := map[string]interface{}{
+		"retrieval_elapsed_ms":   p.elapsed(now).Milliseconds(),
+		"retrieval_remaining_ms": p.retrievalDeadline().Sub(now).Milliseconds(),
+		"synthesis_budget_ms":    budgets.synthesis.Milliseconds(),
+		"overall_remaining_ms":   overall.Sub(now).Milliseconds(),
+		"effective_remaining_ms": deadline.Sub(now).Milliseconds(),
+		"deadline_limit":         limit,
+	}
+	if !parent.IsZero() {
+		fields["parent_remaining_ms"] = parent.Sub(now).Milliseconds()
+	}
+	return fields
 }
 
 func (p *retrievalProgress) parentExpiredAt(now time.Time) bool {
