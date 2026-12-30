@@ -130,3 +130,84 @@ func TestPublicationReferenceFailureCannotCommitNaturalAnswer(t *testing.T) {
 	require.Zero(t, done)
 	require.Equal(t, 2, model.callCount, "a denied publication must not acquire another model call")
 }
+
+func TestPublicationReferenceSuccessOrderAndNoSubscriberSemantics(t *testing.T) {
+	for _, mode := range []string{"subscribed", "no_subscriber", "uncited"} {
+		t.Run(mode, func(t *testing.T) {
+			answer := `Verified <ref id="c1"/>.`
+			if mode == "uncited" {
+				answer = "Uncited answer"
+			}
+			model := &mockChat{responses: []mockResponse{
+				retrievalToolResponse("source", "search_knowledge", `{"query":"synthetic"}`),
+				plainAnswerResponse(answer),
+			}}
+			e := newRetrievalTestEngine(t, model, newVirtualClock())
+			e.toolRegistry.RegisterTool(newResultSequenceTool("search_knowledge", func(int) map[string]any {
+				return answerRefsSearchData(0, 1)
+			}))
+			var order []string
+			if mode != "no_subscriber" {
+				e.eventBus.On(event.EventAgentReferences, func(context.Context, event.Event) error {
+					order = append(order, "references")
+					return nil
+				})
+			}
+			e.eventBus.On(event.EventAgentFinalAnswer, func(_ context.Context, evt event.Event) error {
+				if evt.Data.(event.AgentFinalAnswerData).Done {
+					order = append(order, "done")
+				}
+				return nil
+			})
+			e.eventBus.On(event.EventAgentComplete, func(context.Context, event.Event) error {
+				order = append(order, "complete")
+				return nil
+			})
+			s, err := e.executeLoop(context.Background(), &types.AgentState{}, "synthetic summary",
+				emptyMessages(), nil, "s", "m")
+			require.NoError(t, err)
+			require.True(t, s.IsComplete)
+			require.Equal(t, 2, model.callCount)
+			if mode == "subscribed" {
+				require.Equal(t, []string{"references", "done", "complete"}, order)
+			} else {
+				require.Equal(t, []string{"done", "complete"}, order)
+			}
+			if mode == "uncited" {
+				require.Empty(t, s.KnowledgeRefs)
+			} else {
+				require.Len(t, s.KnowledgeRefs, 1)
+			}
+		})
+	}
+}
+
+func TestPublicationReferenceFailureNeverReplaysAcceptedSubscriber(t *testing.T) {
+	model := &mockChat{responses: []mockResponse{
+		retrievalToolResponse("source", "search_knowledge", `{"query":"synthetic"}`),
+		plainAnswerResponse(`Verified <ref id="c1"/>.`),
+	}}
+	e := newRetrievalTestEngine(t, model, newVirtualClock())
+	e.toolRegistry.RegisterTool(newResultSequenceTool("search_knowledge", func(int) map[string]any {
+		return answerRefsSearchData(0, 1)
+	}))
+	accepted, rejected := 0, 0
+	e.eventBus.On(event.EventAgentReferences, func(context.Context, event.Event) error {
+		accepted++
+		return nil
+	})
+	e.eventBus.On(event.EventAgentReferences, func(context.Context, event.Event) error {
+		rejected++
+		return context.DeadlineExceeded
+	})
+	s, err := e.executeLoop(context.Background(), &types.AgentState{}, "synthetic summary",
+		emptyMessages(), nil, "s", "m")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.False(t, event.IsUncommittedPhaseDeadline(err), "a subscriber query error has uncertain provenance")
+	require.False(t, s.IsComplete)
+	require.Empty(t, s.KnowledgeRefs)
+	require.Empty(t, s.FinalAnswer)
+	require.Equal(t, 1, accepted)
+	require.Equal(t, 1, rejected)
+	require.Equal(t, 2, model.callCount)
+}

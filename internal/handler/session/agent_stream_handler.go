@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/agent/skills"
 	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/service"
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -194,7 +196,7 @@ func (h *AgentStreamHandler) handleThought(ctx context.Context, evt event.Event)
 	h.mu.Unlock()
 
 	// Append this chunk to stream (no accumulation - frontend will accumulate)
-	if err := h.streamManager.AppendEvent(h.ctx, h.sessionID, h.assistantMessageID, interfaces.StreamEvent{
+	if err := h.appendPublication(ctx, interfaces.StreamEvent{
 		ID:        evt.ID,
 		Type:      types.ResponseTypeThinking,
 		Content:   data.Content, // Just this chunk
@@ -202,7 +204,13 @@ func (h *AgentStreamHandler) handleThought(ctx context.Context, evt event.Event)
 		Timestamp: time.Now(),
 		Data:      metadata,
 	}); err != nil {
+		if errors.Is(err, access.ErrScopedStreamEvidencePending) {
+			// Pre-retrieval progress remains withheld until a proof provider is
+			// bound. This sentinel is not a failed authorization or a query error.
+			return nil
+		}
 		logger.GetLogger(h.ctx).Error("Append thought event to stream failed", "error", err)
+		return err
 	}
 
 	return nil
@@ -426,39 +434,43 @@ func (h *AgentStreamHandler) handleReferences(ctx context.Context, evt event.Eve
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.failureTerminal != nil || h.errorEmitted {
+		return nil
+	}
+	refs := append([]*types.SearchResult(nil), h.knowledgeRefs...)
 
 	// Extract knowledge references
 	// Try to cast directly to []*types.SearchResult first
 	if searchResults, ok := data.References.([]*types.SearchResult); ok {
-		h.knowledgeRefs = append(h.knowledgeRefs, searchResults...)
-	} else if refs, ok := data.References.([]interface{}); ok {
+		refs = append(refs, searchResults...)
+	} else if rawRefs, ok := data.References.([]interface{}); ok {
 		// Fallback: convert from []interface{}
-		for _, ref := range refs {
+		for _, ref := range rawRefs {
 			if sr, ok := ref.(*types.SearchResult); ok {
-				h.knowledgeRefs = append(h.knowledgeRefs, sr)
+				refs = append(refs, sr)
 			} else if refMap, ok := ref.(map[string]interface{}); ok {
 				// Parse from map if needed
-				h.knowledgeRefs = append(h.knowledgeRefs, searchResultFromMap(refMap))
+				refs = append(refs, searchResultFromMap(refMap))
 			}
 		}
 	}
 
-	// Update assistant message references
-	h.assistantMessage.KnowledgeReferences = h.knowledgeRefs
-
 	// Append references event to stream
-	if err := h.streamManager.AppendEvent(h.ctx, h.sessionID, h.assistantMessageID, interfaces.StreamEvent{
+	if err := h.appendPublication(ctx, interfaces.StreamEvent{
 		ID:        evt.ID,
 		Type:      types.ResponseTypeReferences,
 		Content:   "",
 		Done:      false,
 		Timestamp: time.Now(),
 		Data: map[string]interface{}{
-			"references": types.References(h.knowledgeRefs),
+			"references": types.References(refs),
 		},
 	}); err != nil {
 		logger.GetLogger(h.ctx).Error("Append references event to stream failed", "error", err)
+		return err
 	}
+	h.knowledgeRefs = refs
+	h.assistantMessage.KnowledgeReferences = refs
 
 	return nil
 }
@@ -531,8 +543,6 @@ func (h *AgentStreamHandler) handleFinalAnswer(ctx context.Context, evt event.Ev
 	if !ok {
 		return nil
 	}
-	work, cancel := event.PublicationContext(ctx, h.ctx)
-	defer cancel()
 
 	h.mu.Lock()
 	if h.failureTerminal != nil || h.errorEmitted {
@@ -585,23 +595,14 @@ func (h *AgentStreamHandler) handleFinalAnswer(ctx context.Context, evt event.Ev
 	h.mu.Unlock()
 
 	// Append this chunk to stream (frontend will accumulate by event ID)
-	appendFrame := func() error {
-		return h.streamManager.AppendEvent(work, h.sessionID, h.assistantMessageID, interfaces.StreamEvent{
-			ID:        evt.ID,
-			Type:      types.ResponseTypeAnswer,
-			Content:   data.Content, // Just this chunk
-			Done:      data.Done,
-			Timestamp: time.Now(),
-			Data:      metadata,
-		})
-	}
-	var err error
-	if _, scoped := h.streamManager.(*scopedProofStreamManager); scoped {
-		err = appendFrame()
-	} else {
-		err = event.CommitPublication(work, appendFrame)
-	}
-	if err != nil {
+	if err := h.appendPublication(ctx, interfaces.StreamEvent{
+		ID:        evt.ID,
+		Type:      types.ResponseTypeAnswer,
+		Content:   data.Content, // Just this chunk
+		Done:      data.Done,
+		Timestamp: time.Now(),
+		Data:      metadata,
+	}); err != nil {
 		logger.GetLogger(h.ctx).Error("Append answer event to stream failed", "error", err)
 		return err
 	}
@@ -626,6 +627,20 @@ func (h *AgentStreamHandler) handleFinalAnswer(ctx context.Context, evt event.Ev
 	}
 
 	return nil
+}
+
+// appendPublication bounds one synchronous source frame without changing the
+// scoped manager's live proof checks or treating an uncertain write as pending.
+func (h *AgentStreamHandler) appendPublication(ctx context.Context, frame interfaces.StreamEvent) error {
+	work, cancel := event.PublicationContext(ctx, h.ctx)
+	defer cancel()
+	appendFrame := func() error {
+		return h.streamManager.AppendEvent(work, h.sessionID, h.assistantMessageID, frame)
+	}
+	if _, scoped := h.streamManager.(*scopedProofStreamManager); scoped {
+		return appendFrame()
+	}
+	return event.CommitPublication(work, appendFrame)
 }
 
 // handleReflection handles agent reflection events
