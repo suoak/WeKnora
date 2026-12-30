@@ -620,6 +620,9 @@ func (e *AgentEngine) finishStalledTurn(
 	if err := parentErr(); err != nil {
 		return err
 	}
+	if err := e.commitAnswerReferences(ctx, state, answer, sessionID); err != nil {
+		return err
+	}
 	state.FinalAnswer = answer
 	state.IsComplete = true
 	e.closeAnswerStream(ctx, sessionID, answerID, truncated)
@@ -1451,6 +1454,9 @@ func (e *AgentEngine) runReActIteration(
 			}
 		}
 		if err := parentCtx.Err(); err != nil {
+			return iterOutcomeBreak, err
+		}
+		if err := e.commitAnswerReferences(ctx, state, verdict.finalAnswer, sessionID); err != nil {
 			return iterOutcomeBreak, err
 		}
 		state.FinalAnswer = verdict.finalAnswer
