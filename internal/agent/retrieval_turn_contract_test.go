@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/event"
@@ -207,9 +208,11 @@ func TestTurnPhysicalUsageAcrossEntrypoints(t *testing.T) {
 			false,
 		},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		run := func(t *testing.T) {
 			m := &mockChat{responses: tc.responses}
 			e, _ := retrievalEngineWithModels(t, m)
+			// Budget arithmetic, retry backoff and context deadlines share the bubble clock.
+			e.now = time.Now
 			e.config.MaxIterations = tc.max
 			e.retrievalBudgets = retrievalBudgets{
 				retrieve:  10 * time.Second,
@@ -256,6 +259,9 @@ func TestTurnPhysicalUsageAcrossEntrypoints(t *testing.T) {
 				}
 			}
 			require.Equal(t, tc.forced, forced)
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, run)
 		})
 	}
 }
