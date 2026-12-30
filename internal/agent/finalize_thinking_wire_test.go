@@ -94,38 +94,40 @@ func TestFinalSynthesisThinkingWireContract(t *testing.T) {
 		name        string
 		thinking    *bool
 		effort      string
+		legacy      bool
 		wantEnabled *bool
-		wantEffort  string
 		cancelAt    string
 	}{
-		{name: "unset"},
+		{name: "unset", wantEnabled: boolPtr(false)},
 		{name: "explicit_false", thinking: boolPtr(false), wantEnabled: boolPtr(false)},
-		{name: "explicit_true", thinking: boolPtr(true), wantEnabled: boolPtr(true)},
+		{name: "explicit_true", thinking: boolPtr(true), wantEnabled: boolPtr(false)},
 		{name: "off", effort: "off", wantEnabled: boolPtr(false)},
-		{name: "graded", effort: "high", wantEnabled: boolPtr(true), wantEffort: "high"},
+		{name: "graded", effort: "high", wantEnabled: boolPtr(false)},
 		{name: "off_over_true", thinking: boolPtr(true), effort: "off", wantEnabled: boolPtr(false)},
 		{
 			name:        "graded_over_false",
 			thinking:    boolPtr(false),
 			effort:      "high",
-			wantEnabled: boolPtr(true),
-			wantEffort:  "high",
+			wantEnabled: boolPtr(false),
 		},
-
 		{
 			name:        "invalid_effort_falls_back",
 			thinking:    boolPtr(false),
 			effort:      "not-a-level",
 			wantEnabled: boolPtr(false),
 		},
-
+		{
+			name:        "legacy_default_cannot_reenable",
+			thinking:    boolPtr(false),
+			legacy:      true,
+			wantEnabled: boolPtr(false),
+		},
 		{
 			name:        "parent_cancel_before_commit",
 			thinking:    boolPtr(false),
 			wantEnabled: boolPtr(false),
 			cancelAt:    "before_commit",
 		},
-
 		{
 			name:        "cancel_after_done_keeps_success",
 			thinking:    boolPtr(false),
@@ -195,7 +197,8 @@ func TestFinalSynthesisThinkingWireContract(t *testing.T) {
 					Client:  server.Client(),
 				},
 
-				Settings: settings,
+				Settings:                          settings,
+				AllowLegacyBuiltinThinkingDefault: tc.legacy,
 			})
 			parent, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -207,6 +210,7 @@ func TestFinalSynthesisThinkingWireContract(t *testing.T) {
 			e.config.MaxIterations = 0 // Enter the actual max-iterations finalizer.
 			e.config.Thinking = tc.thinking
 			e.config.ReasoningEffort = tc.effort
+			e.config.LegacyBuiltinThinkingDefault = tc.legacy
 			done, settlements, settledUsage := 0, 0, 0
 			var settledFailure *types.MessageExecutionTerminal
 			var emitted string
@@ -262,8 +266,14 @@ func TestFinalSynthesisThinkingWireContract(t *testing.T) {
 			opts := <-observer.options
 			require.Equal(t, "none", opts.ToolChoice)
 			require.Empty(t, opts.Tools)
+			require.NotNil(t, opts.Thinking, "final synthesis explicitly disables thinking")
+			require.False(t, *opts.Thinking)
+			require.Equal(t, api.ReasoningOff, opts.ReasoningEffort)
+			require.False(t, opts.LegacyBuiltinThinkingDefault,
+				"legacy default intent must not suppress explicit off")
 			require.Equal(t, tc.thinking, e.config.Thinking, "do not mutate user selection")
 			require.Equal(t, tc.effort, e.config.ReasoningEffort)
+			require.Equal(t, tc.legacy, e.config.LegacyBuiltinThinkingDefault)
 			body := <-requests
 			require.Equal(t, float64(4096), body["max_tokens"], "default output budget stays unchanged")
 			require.NotContains(t, body, "tools")
@@ -271,18 +281,10 @@ func TestFinalSynthesisThinkingWireContract(t *testing.T) {
 			if choice, ok := body["tool_choice"]; ok {
 				require.Equal(t, "none", choice)
 			}
-			if tc.wantEnabled == nil {
-				require.NotContains(t, body, "chat_template_kwargs")
-			} else {
-				kwargs, ok := body["chat_template_kwargs"].(map[string]any)
-				require.True(t, ok)
-				require.Equal(t, *tc.wantEnabled, kwargs["enable_thinking"])
-			}
-			if tc.wantEffort == "" {
-				require.NotContains(t, body, "reasoning_effort")
-			} else {
-				require.Equal(t, tc.wantEffort, body["reasoning_effort"])
-			}
+			kwargs, ok := body["chat_template_kwargs"].(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, *tc.wantEnabled, kwargs["enable_thinking"])
+			require.NotContains(t, body, "reasoning_effort", "off must not send an enabling effort")
 			require.Empty(t, requests, "no retry or second synthesis")
 		})
 	}
