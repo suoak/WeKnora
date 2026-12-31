@@ -169,6 +169,20 @@ func (r *messageRepository) FinalizeMessageFailure(
 		if usage == nil {
 			usage = types.NormalizeTerminalUsage(normalized.Usage)
 		}
+		// This is the first terminal write only. Existing terminals returned
+		// above unchanged; the cut does not bypass row/proof/seal checks.
+		if cut, present := types.BoundFailureUsageCut(ctx); present {
+			if !cut.Matches(message.SessionID, message.ID, message.RequestID) {
+				return access.ErrForbidden
+			}
+			normalized.Usage = types.NormalizeTerminalUsage(cut.Usage)
+			normalized.UsagePartial = cut.Partial
+			normalized.UsageComplete = normalized.Usage != nil && !cut.Partial
+			execution.UsagePartial = cut.Partial
+			// Preserve a trusted calibration-only value on the message, while
+			// terminal/analytics still require real reported token counters.
+			usage = types.CloneUsage(cut.Usage)
+		}
 		query := tx.Model(&types.Message{}).
 			Where("session_id = ? AND id = ? AND request_id = ?", session, id, requestID)
 		if scoped {

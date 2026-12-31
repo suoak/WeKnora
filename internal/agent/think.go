@@ -16,6 +16,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/modelcontext"
+	"github.com/Tencent/WeKnora/internal/models/api"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/synthesistiming"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -188,6 +189,18 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 	reportModelContextLeaks(ctx, "Agent", e.modelContext, messages)
 	prefixFingerprint := chat.PromptPrefixFingerprint(messages, opts)
 	llmCtx = types.WithLLMCallMetadata(llmCtx, "agent_round", prefixFingerprint)
+	turn := executionFromContext(ctx)
+	var usageCall *api.UsageCall
+	if turn != nil && turn.usage != nil {
+		var beginErr error
+		usageCall, beginErr = turn.usage.Begin()
+		if beginErr != nil {
+			return nil, beginErr
+		}
+		llmCtx = api.WithUsageCall(llmCtx, usageCall)
+	}
+	// Every dispatched ChatStream invocation is an attempt, including an
+	// error whose network-send outcome is unknown. No tokens are invented.
 	stallTimeout := e.getLLMStallTimeout()
 	stalled, stopWatchdog := watchStreamStall(llmCtx, llmCancel, stallTimeout, &lastChunkAt)
 	defer stopWatchdog()
@@ -209,12 +222,18 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 	}
 
 	result := &streamLLMResult{}
-	// Settle exactly once per physical stream, before any retry/fallback or
-	// terminal validation can discard the response. Provider usage snapshots
-	// are cumulative within a stream; only the final reported snapshot counts.
-	if turn := executionFromContext(ctx); turn != nil {
+	// Refresh from the per-attempt snapshot set. Parser-owned snapshots
+	// survive dropped final consumer frames; non-parser legacy calls retain
+	// their existing consumer-frame path. The sole final cut is in executeLoop.
+	if turn != nil {
 		defer func() {
-			if result.Usage != nil {
+			if usageCall != nil {
+				if result.Usage != nil {
+					usageCall.ObserveLegacy(ctx, *result.Usage, result.StreamError == "" && ctx.Err() == nil)
+				}
+				turn.refreshUsage() // replace from the call set; never add twice
+			} else if result.Usage != nil {
+				// Standalone legacy/test turnExecution without a U1 book.
 				turn.state.TurnUsage.Accumulate(*result.Usage)
 			}
 		}()

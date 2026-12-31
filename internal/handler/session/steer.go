@@ -995,6 +995,7 @@ func (h *Handler) claimNextSteerFollowUp(
 	followUp.query = first.Content
 	followUp.userInput = first.Content
 	followUp.requestID = uuid.New().String()
+	followUp.ctx = context.WithValue(followUp.ctx, types.RequestIDContextKey, followUp.requestID)
 	followUp.channel = getString(first.Data, "channel")
 	if followUp.channel == "" {
 		followUp.channel = "web"
@@ -1008,8 +1009,8 @@ func (h *Handler) claimNextSteerFollowUp(
 		followUp.tagIDs = nil
 		followUp.tagScopes = nil
 	}
-	h.applyFollowUpMentions(ctx, &followUp, first.Data["mentioned_items"])
-	if err := h.refreshSteerKnowledgeScope(ctx, &followUp, first.Data); err != nil {
+	h.applyFollowUpMentions(followUp.ctx, &followUp, first.Data["mentioned_items"])
+	if err := h.refreshSteerKnowledgeScope(followUp.ctx, &followUp, first.Data); err != nil {
 		logger.Warn(ctx, "Steer follow-up knowledge access could not be verified")
 		return nil, false
 	}
@@ -1021,6 +1022,8 @@ func (h *Handler) claimNextSteerFollowUp(
 	attachKnowledgeScopeSnapshot(&executionContext, followUp.knowledgeScope)
 	executionContext.KnowledgeEvidence = nil
 	executionContext.KnowledgeEvidenceVerified = false
+	executionContext.UsagePartial = false
+	executionContext.ExecutionTerminal = nil
 	followUp.assistantMessage = &types.Message{
 		SessionID:        prevReqCtx.sessionID,
 		Role:             "assistant",
