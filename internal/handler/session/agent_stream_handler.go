@@ -70,6 +70,9 @@ type AgentStreamHandler struct {
 	eventStartTimes map[string]time.Time // Track start time for duration calculation
 	failureTerminal *types.MessageExecutionTerminal
 	usageSettlement *types.AgentUsageSettlement
+	settledUsage    *types.AgentUsageSettlement
+	settledFailure  *types.MessageExecutionTerminal
+	failureReadback bool // A failed persistence/readback keeps completion withheld.
 	errorEmitted    bool
 	streamContext   *sseStreamContext
 	mu              sync.Mutex
@@ -1136,6 +1139,9 @@ func (h *AgentStreamHandler) publishCompletion(ctx context.Context) error {
 	if h.completionEvent == nil {
 		return nil
 	}
+	if h.failureReadback {
+		return access.ErrForbidden
+	}
 	if err := h.streamManager.AppendEvent(ctx, h.sessionID, h.assistantMessageID, *h.completionEvent); err != nil {
 		return err
 	}
@@ -1207,6 +1213,9 @@ func (h *AgentStreamHandler) handleCommandOutput(_ context.Context, evt event.Ev
 // The caller holds h.mu; the bound snapshot is immutable and detached.
 func (h *AgentStreamHandler) projectBoundUsageLocked() {
 	cut := h.usageSettlement
+	if h.settledUsage != nil {
+		cut = h.settledUsage
+	}
 	if !cut.Matches(h.sessionID, h.assistantMessageID, h.requestID) || h.assistantMessage == nil {
 		return
 	}
@@ -1234,6 +1243,9 @@ func (h *AgentStreamHandler) projectBoundUsageLocked() {
 				mergeSealedFailureCause(terminal, sealed)
 			}
 		}
+	}
+	if h.settledFailure != nil {
+		terminal = types.CloneMessageExecutionTerminal(h.settledFailure)
 	}
 	if terminal != nil {
 		terminal.Usage = types.NormalizeTerminalUsage(cut.Usage)

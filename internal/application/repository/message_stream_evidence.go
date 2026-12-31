@@ -91,6 +91,9 @@ func retainStreamProof(tx *gorm.DB, message *types.Message) (*types.Message, err
 	if err != nil {
 		return nil, err
 	}
+	if stored.IsCompleted && stored.ExecutionContext.ExecutionTerminal != nil {
+		return nil, access.ErrForbidden // A stopped successor cannot be revived by an unscoped late save either.
+	}
 	if stored.ExecutionContext.KnowledgeScope == nil {
 		return message, nil
 	}
@@ -123,6 +126,8 @@ func retainStreamProof(tx *gorm.DB, message *types.Message) (*types.Message, err
 // content, references or source proof. The write is bound to the exact
 // session/message/request identity and is idempotent: an existing terminal for
 // the same request is returned unchanged, while a different request is refused.
+// An explicitly pending HTTP Stop may receive its first bound usage Cut later;
+// that narrow write never changes the existing failure cause or proof seal.
 func (r *messageRepository) FinalizeMessageFailure(
 	ctx context.Context, session, id, requestID string, payload []byte,
 ) error {
@@ -138,6 +143,15 @@ func (r *messageRepository) FinalizeMessageFailure(
 		return access.ErrForbidden
 	}
 	normalized.RequestID = requestID
+	var stop struct {
+		UsagePending bool `json:"usage_pending"`
+	}
+	if err := json.Unmarshal(payload, &stop); err != nil {
+		return access.ErrForbidden
+	}
+	if stop.UsagePending && (normalized.Code != "cancelled" || normalized.StopReason != "parent_cancelled") {
+		return access.ErrForbidden
+	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		message, err := loadStreamAuth(tx, session, id, true)
 		if err != nil {
@@ -150,7 +164,31 @@ func (r *messageRepository) FinalizeMessageFailure(
 		scoped := message.ExecutionContext.KnowledgeScope != nil
 		if existing := message.ExecutionContext.ExecutionTerminal; existing != nil {
 			if existing.RequestID == requestID && existing.State == types.MessageExecutionTerminalStateFailed {
-				return nil
+				// Load the private receipt under the same row lock. It is kept
+				// in existing JSON metadata, not a new column or public DTO.
+				var raw []byte
+				if err := tx.Model(&types.Message{}).Select("execution_context").
+					Where("session_id = ? AND id = ?", session, id).Row().Scan(&raw); err != nil {
+					return err
+				}
+				var receipt failureUsageReceipt
+				if err := json.Unmarshal(raw, &receipt); err != nil {
+					return err
+				}
+				cut, present := types.BoundFailureUsageCut(ctx)
+				if !receipt.Pending || receipt.Settled || !present {
+					return nil // Existing first-write idempotence, including late cuts.
+				}
+				if !cut.Matches(session, id, requestID) || !message.IsCompleted ||
+					message.ExecutionContext.KnowledgeEvidenceVerified || existing.Code != "cancelled" ||
+					existing.StopReason != "parent_cancelled" {
+					return access.ErrForbidden
+				}
+				execution := message.ExecutionContext
+				execution.ExecutionTerminal = types.CloneMessageExecutionTerminal(existing)
+				applyFailureUsageCut(&execution, cut)
+				return writeFailureUsage(tx, message, execution, types.CloneUsage(cut.Usage),
+					failureUsageReceipt{Settled: true})
 			}
 			return access.ErrForbidden
 		}
@@ -165,34 +203,61 @@ func (r *messageRepository) FinalizeMessageFailure(
 		}
 		execution := message.ExecutionContext
 		execution.ExecutionTerminal = normalized
+		receipt := failureUsageReceipt{}
 		usage := types.NormalizeTerminalUsage(message.Usage)
 		if usage == nil {
 			usage = types.NormalizeTerminalUsage(normalized.Usage)
 		}
-		// This is the first terminal write only. Existing terminals returned
-		// above unchanged; the cut does not bypass row/proof/seal checks.
+		// This is the first terminal write. An existing pending Stop is handled
+		// above; the cut never bypasses row/proof/seal checks.
 		if cut, present := types.BoundFailureUsageCut(ctx); present {
 			if !cut.Matches(message.SessionID, message.ID, message.RequestID) {
 				return access.ErrForbidden
 			}
-			normalized.Usage = types.NormalizeTerminalUsage(cut.Usage)
-			normalized.UsagePartial = cut.Partial
-			normalized.UsageComplete = normalized.Usage != nil && !cut.Partial
-			execution.UsagePartial = cut.Partial
+			applyFailureUsageCut(&execution, cut)
+			receipt.Settled = true
 			// Preserve a trusted calibration-only value on the message, while
 			// terminal/analytics still require real reported token counters.
 			usage = types.CloneUsage(cut.Usage)
+		} else if stop.UsagePending {
+			receipt.Pending = true
+			normalized.Usage, normalized.UsageComplete, normalized.UsagePartial = nil, false, true
+			execution.UsagePartial = true
 		}
-		query := tx.Model(&types.Message{}).
-			Where("session_id = ? AND id = ? AND request_id = ?", session, id, requestID)
-		if scoped {
-			query = query.Where("is_completed = ?", true)
-		}
-		return query.Updates(map[string]any{
-			"execution_context": execution,
-			"usage":             usage,
-			"is_completed":      true,
-			"updated_at":        time.Now(),
-		}).Error
+		return writeFailureUsage(tx, message, execution, usage, receipt)
 	})
+}
+
+type failureUsageReceipt struct {
+	Pending bool `json:"failure_usage_pending,omitempty"`
+	Settled bool `json:"failure_usage_settled,omitempty"`
+}
+
+func applyFailureUsageCut(execution *types.MessageExecutionContext, cut *types.AgentUsageSettlement) {
+	terminal := execution.ExecutionTerminal
+	terminal.Usage = types.NormalizeTerminalUsage(cut.Usage)
+	terminal.UsagePartial = cut.Partial
+	terminal.UsageComplete = terminal.Usage != nil && !cut.Partial
+	execution.UsagePartial = cut.Partial
+}
+
+func writeFailureUsage(tx *gorm.DB, message *types.Message, execution types.MessageExecutionContext,
+	usage *types.TokenUsage, receipt failureUsageReceipt,
+) error {
+	metadata := struct {
+		types.MessageExecutionContext
+		failureUsageReceipt
+	}{execution, receipt}
+	raw, err := json.Marshal(metadata)
+	if err != nil {
+		return err
+	}
+	query := tx.Model(&types.Message{}).
+		Where("session_id = ? AND id = ? AND request_id = ?", message.SessionID, message.ID, message.RequestID)
+	if message.ExecutionContext.KnowledgeScope != nil {
+		query = query.Where("is_completed = ?", true)
+	}
+	return query.Updates(map[string]any{
+		"execution_context": string(raw), "usage": usage, "is_completed": true, "updated_at": time.Now(),
+	}).Error
 }

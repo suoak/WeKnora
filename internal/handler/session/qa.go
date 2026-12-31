@@ -2437,6 +2437,11 @@ func (h *Handler) persistFailureTerminal(ctx context.Context, streamCtx *sseStre
 	}
 	messageService := h.messageService
 	if finalizer, ok := messageService.(interfaces.MessageFailureTerminalService); ok {
+		if _, canRead := messageService.(interfaces.MessageStreamEvidenceService); canRead && streamCtx.streamHandler != nil {
+			streamCtx.streamHandler.mu.Lock()
+			streamCtx.streamHandler.failureReadback = true
+			streamCtx.streamHandler.mu.Unlock()
+		}
 		payload, err := json.Marshal(terminal)
 		if err == nil {
 			err = finalizer.FinalizeMessageFailure(
@@ -2445,6 +2450,18 @@ func (h *Handler) persistFailureTerminal(ctx context.Context, streamCtx *sseStre
 		if err != nil {
 			logger.Warnf(persistCtx, "persist failure terminal %s failed: %v", message.ID, err)
 			return
+		}
+		if reader, ok := messageService.(interfaces.MessageStreamEvidenceService); ok {
+			stored, readErr := reader.GetMessageStreamAuth(persistCtx, message.SessionID, message.ID)
+			if readErr != nil || !streamCtx.adoptStoredFailure(stored) {
+				// Finalize can legitimately be an idempotent no-op after an
+				// earlier Stop or Cut. An in-memory snapshot is not its receipt.
+				logger.Warnf(persistCtx, "failure terminal readback %s unavailable", message.ID)
+				return
+			}
+			if types.NormalizeTerminalUsage(stored.ExecutionContext.ExecutionTerminal.Usage) == nil {
+				return // Pending/unknown accounting never creates an analytics row.
+			}
 		}
 		h.recordFailureTurnAnalytics(persistCtx, streamCtx, message)
 		return
@@ -2456,6 +2473,54 @@ func (h *Handler) persistFailureTerminal(ctx context.Context, streamCtx *sseStre
 		return
 	}
 	h.recordFailureTurnAnalytics(persistCtx, streamCtx, message)
+}
+
+// adoptStoredFailure projects only the exact sealed row's durable accounting
+// and cause. No body, references, source proof or permission is imported.
+func (s *sseStreamContext) adoptStoredFailure(stored *types.Message) bool {
+	message := s.assistantMessage
+	if stored == nil || message == nil || stored.ID != message.ID || stored.SessionID != message.SessionID ||
+		stored.RequestID != message.RequestID || stored.Role != "assistant" || !stored.IsCompleted ||
+		stored.ExecutionContext.KnowledgeEvidenceVerified {
+		return false
+	}
+	terminal := types.CloneMessageExecutionTerminal(stored.ExecutionContext.ExecutionTerminal)
+	if terminal == nil || terminal.State != types.MessageExecutionTerminalStateFailed || terminal.RequestID != message.RequestID {
+		return false
+	}
+	if s.streamHandler != nil {
+		s.streamHandler.mu.Lock()
+		defer s.streamHandler.mu.Unlock()
+	}
+	message.Usage = types.CloneUsage(stored.Usage)
+	message.ExecutionContext.UsagePartial = stored.ExecutionContext.UsagePartial
+	message.ExecutionContext.ExecutionTerminal = types.CloneMessageExecutionTerminal(terminal)
+	message.ExecutionTerminal = types.CloneMessageExecutionTerminal(terminal)
+	s.failureMu.Lock()
+	s.failureTerminal = types.CloneMessageExecutionTerminal(terminal)
+	s.failureMu.Unlock()
+	if handler := s.streamHandler; handler != nil {
+		handler.failureReadback = false
+		handler.failureTerminal = types.CloneMessageExecutionTerminal(terminal)
+		handler.settledFailure = types.CloneMessageExecutionTerminal(terminal)
+		if cut := handler.usageSettlement; cut != nil {
+			handler.settledUsage = types.CloneAgentUsageSettlement(cut)
+			handler.settledUsage.Usage = types.CloneUsage(stored.Usage)
+			handler.settledUsage.Partial = stored.ExecutionContext.UsagePartial
+		}
+		if pending := handler.completionEvent; pending != nil {
+			pending.Usage = types.CloneUsage(stored.Usage)
+			if pending.Data != nil {
+				delete(pending.Data, "usage")
+				if stored.Usage != nil {
+					pending.Data["usage"] = types.CloneUsage(stored.Usage)
+				}
+				pending.Data["usage_partial"] = stored.ExecutionContext.UsagePartial
+				pending.Data["failure"] = types.CloneMessageExecutionTerminal(terminal)
+			}
+		}
+	}
+	return true
 }
 
 // failureCausePriority ranks safe failure causes so a more authoritative cause
