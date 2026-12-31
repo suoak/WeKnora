@@ -40,17 +40,27 @@ func exitStopStream(t *testing.T, backend string) (
 	return a, b, key
 }
 
-func receiptExitRecorded(t *testing.T, state *interfaces.PendingInputState) bool {
+func receiptExitRecorded(t *testing.T, manager interfaces.StreamManager, state *interfaces.PendingInputState) bool {
 	t.Helper()
 	require.NotNil(t, state)
-	if state.StorageRaw == "" {
-		return false
+	reader, ok := manager.(interface {
+		PendingInputExitRecorded(context.Context, interfaces.PendingInputKey, string) (bool, error)
+	})
+	require.True(t, ok, "both backends expose the same typed exit fact")
+	exited, err := reader.PendingInputExitRecorded(t.Context(), state.Key, state.Token)
+	require.NoError(t, err)
+	if redisManager, ok := manager.(*RedisStreamManager); ok {
+		raw, err := redisManager.client.Get(t.Context(), redisManager.pendingStateKey(state.Key.SessionID)).Result()
+		require.NoError(t, err)
+		var record struct {
+			Exited bool `json:"exit_recorded"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(raw), &record))
+		require.Equal(t, exited, record.Exited, "Redis stores the same fact in the bound receipt")
+	} else {
+		require.Empty(t, state.StorageRaw, "Memory does not synthesize a Redis CAS snapshot")
 	}
-	var receipt struct {
-		Exited bool `json:"exit_recorded"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(state.StorageRaw), &receipt))
-	return receipt.Exited
+	return exited
 }
 
 func TestPendingInputExitAndStopConvergeWithoutReplay(t *testing.T) {
@@ -76,7 +86,7 @@ func TestPendingInputExitAndStopConvergeWithoutReplay(t *testing.T) {
 					state, err := stopper.LookupPendingInput(ctx, "s")
 					require.NoError(t, err)
 					require.Equal(t, "failed", state.Phase)
-					require.True(t, receiptExitRecorded(t, state))
+					require.True(t, receiptExitRecorded(t, b, state))
 					_, target, run := key.IDs()
 					live, liveRun, err := b.GetLiveRun(ctx, "s")
 					require.NoError(t, err)
@@ -123,11 +133,11 @@ func TestPendingInputExitAndStopConvergeWithoutReplay(t *testing.T) {
 					_, target, targetRun := key.IDs()
 					require.Equal(t, target, live)
 					require.Equal(t, targetRun, run)
-					require.False(t, receiptExitRecorded(t, state), "a stop or invalid caller cannot invent an exit")
+					require.False(t, receiptExitRecorded(t, b, state), "a stop or invalid caller cannot invent an exit")
 				} else {
 					require.Empty(t, live)
 					require.Empty(t, run)
-					require.True(t, receiptExitRecorded(t, state))
+					require.True(t, receiptExitRecorded(t, b, state))
 					require.NoError(t, owner.FinishPendingInput(ctx, key, "owner-nonce", false))
 					require.NoError(t, stopCall())
 					_, target, _ := key.IDs()
@@ -218,7 +228,7 @@ func TestPendingInputRedisExitStopMergesReadToCommitRaces(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, key, state.Key)
 			require.Equal(t, "stopped", state.Phase)
-			require.True(t, receiptExitRecorded(t, state))
+			require.True(t, receiptExitRecorded(t, b, state))
 			live, run, err := a.GetLiveRun(ctx, "s")
 			require.NoError(t, err)
 			require.Empty(t, live)
