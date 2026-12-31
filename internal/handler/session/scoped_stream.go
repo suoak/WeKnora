@@ -386,10 +386,13 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 	// when this producer's closure has not changed since the last append.
 	// Queue reads precede the last live proof; after that proof only local
 	// publication checks may run before the actual source write.
+	windowed := answerwindow.FromContext(ctx) != nil
 	for {
-		if err := eventbus.PreparePublication(ctx); err != nil {
-			failed("control_input_before_live_proof", time.Now(), err)
-			return m.failLocked(store, session, message, service, err)
+		if windowed {
+			if err := eventbus.PreparePublication(ctx); err != nil {
+				failed("control_input_before_live_proof", time.Now(), err)
+				return m.failLocked(store, session, message, service, err)
+			}
 		}
 		started = time.Now()
 		if err := m.liveProofMeasured(store, session, message); err != nil {

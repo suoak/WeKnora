@@ -23,18 +23,17 @@ func (e *AgentEngine) ordinaryAnswerContext(ctx, parent context.Context, p *retr
 		p.reserveDecisionDone || !p.overallDeadline().After(p.retrievalDeadline()) {
 		return ctx, nil
 	}
-	peek := func(context.Context) (bool, error) { return false, nil }
-	if e.steerSink != nil {
-		sink, ok := e.steerSink.(strictPendingSteer)
-		if !ok {
-			return ctx, nil // Legacy sinks retain their exact original phase path.
-		}
-		peek = func(work context.Context) (bool, error) { return sink.HasPendingSteer(work, session, message) }
+	// Only runs wired for strict steering use the window. Other runs keep
+	// the original retrieval deadline for publication and bounded synthesis.
+	sink, ok := e.steerSink.(strictPendingSteer)
+	if !ok {
+		return ctx, nil
 	}
 	eligible := p.completeSearchEvidence && p.accessDenied == nil && !p.exhausted(e.currentTime())
 	if !eligible {
 		return ctx, nil
 	}
+	peek := func(work context.Context) (bool, error) { return sink.HasPendingSteer(work, session, message) }
 	return answerwindow.New(parent, ctx, p.retrievalDeadline(), p.overallDeadline(),
 		p.budgets.resolved().synthesis, eligible, peek)
 }
