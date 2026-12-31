@@ -31,6 +31,27 @@ type snapshotRead struct {
 	applied  bool // Protected by Window.mu; result fields are read only after done.
 }
 
+// Proof binds one successful strict snapshot to the authorization that follows
+// it. Another frame or the timer cannot replace this proof's snapshot time.
+type Proof struct {
+	window   *Window
+	snapshot time.Time
+}
+
+// CheckLocal validates this exact proof without I/O after live authorization.
+func (p *Proof) CheckLocal() error {
+	w := p.window
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err := w.localLocked(false); err != nil {
+		return err
+	}
+	if !time.Now().Before(w.cutoff) && p.snapshot.Before(w.cutoff) {
+		return ErrFreshSnapshotRequired
+	}
+	return nil
+}
+
 type contextKey struct{}
 
 type valuesContext struct {
@@ -115,19 +136,33 @@ func CheckContext(ctx context.Context) error {
 // so cancellation bounds the caller as well as the provider. A promoted stream
 // must confirm a fresh snapshot before any post-cutoff publication can commit.
 func (w *Window) Check() error {
+	_, err := w.BeginProof()
+	return err
+}
+
+// BeginProof returns a snapshot bound to the live authorization about to run.
+func (w *Window) BeginProof() (*Proof, error) {
 	for {
-		err := w.checkSnapshot()
-		if err != ErrFreshSnapshotRequired {
-			return err
+		read, err := w.checkSnapshot()
+		if err == ErrFreshSnapshotRequired {
+			continue
 		}
+		if err != nil {
+			return nil, err
+		}
+		if !time.Now().Before(w.cutoff) && read.finished.Before(w.cutoff) {
+			continue
+		}
+		return &Proof{window: w, snapshot: read.finished}, nil
 	}
 }
 
-func (w *Window) checkSnapshot() error {
+func (w *Window) checkSnapshot() (*snapshotRead, error) {
 	w.mu.Lock()
+	w.mergeReadyLocked(w.read)
 	if err := w.localLocked(false); err != nil {
 		w.mu.Unlock()
-		return err
+		return nil, err
 	}
 	read := w.read
 	if read == nil || (read.applied && snapshotFinished(read)) {
@@ -142,9 +177,13 @@ func (w *Window) checkSnapshot() error {
 		// another request behind a backend that ignores ctx; its late result is
 		// drained by this worker and cannot restore a rejected window.
 		go func(job *snapshotRead) {
-			job.pending, job.err = w.peek(ctx)
-			job.finished = time.Now()
+			pending, err := w.peek(ctx)
+			finished := time.Now()
+			w.mu.Lock()
+			job.pending, job.err, job.finished = pending, err, finished
 			close(job.done)
+			w.mergeReadyLocked(job)
+			w.mu.Unlock()
 			cancel()
 		}(read)
 	}
@@ -156,13 +195,13 @@ func (w *Window) checkSnapshot() error {
 		select {
 		case <-read.done:
 		case <-w.ctx.Done():
-			return w.snapshotCanceled(read)
+			return read, w.snapshotCanceled(read)
 		case <-read.ctx.Done():
-			return w.snapshotCanceled(read)
+			return read, w.snapshotCanceled(read)
 		}
 	}
 
-	return w.applySnapshot(read)
+	return read, w.applySnapshot(read)
 }
 
 func (w *Window) applySnapshot(read *snapshotRead) error {
@@ -170,6 +209,14 @@ func (w *Window) applySnapshot(read *snapshotRead) error {
 	defer w.mu.Unlock()
 	if w.err != nil {
 		return w.err
+	}
+	w.mergeReadyLocked(read)
+	return w.localLocked(true)
+}
+
+func (w *Window) mergeReadyLocked(read *snapshotRead) {
+	if read == nil || w.err != nil || !snapshotFinished(read) {
+		return
 	}
 	if !read.applied {
 		read.applied = true
@@ -181,7 +228,6 @@ func (w *Window) applySnapshot(read *snapshotRead) error {
 			w.confirmed = read.finished
 		}
 	}
-	return w.localLocked(true)
 }
 
 func snapshotFinished(read *snapshotRead) bool {
@@ -211,6 +257,7 @@ func (w *Window) snapshotCanceled(read *snapshotRead) error {
 func (w *Window) CheckLocal() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.mergeReadyLocked(w.read)
 	return w.localLocked(true)
 }
 

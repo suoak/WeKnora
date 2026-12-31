@@ -213,6 +213,7 @@ type publicationFrame struct {
 	phaseOnly bool
 	writing   bool
 	published bool
+	control   *answerwindow.Proof
 }
 
 // PublicationContext binds one frame to its actual operation deadline while
@@ -256,8 +257,23 @@ func CheckPublication(ctx context.Context) error {
 // PreparePublication refreshes control input before the final live permission
 // proof. It must never be called between that proof and its source append.
 func PreparePublication(ctx context.Context) error {
-	if err := answerwindow.CheckContext(ctx); err != nil {
-		return err
+	committed, _ := ctx.Value(answerCommittedKey{}).(bool)
+	if window := answerwindow.FromContext(ctx); window != nil {
+		if committed {
+			if err := window.CheckLocal(); err != nil {
+				return err
+			}
+		} else {
+			proof, err := window.BeginProof()
+			if err != nil {
+				return err
+			}
+			if f, _ := ctx.Value(publicationKey{}).(*publicationFrame); f != nil {
+				f.mu.Lock()
+				f.control = proof
+				f.mu.Unlock()
+			}
+		}
 	}
 	return CheckPublication(ctx)
 }
@@ -333,11 +349,20 @@ func (f *publicationFrame) check(ctx context.Context) error {
 // while its acknowledgement is returning.
 func CommitPublication(ctx context.Context, appendFrame func() error) error {
 	committed, _ := ctx.Value(answerCommittedKey{}).(bool)
-	if !committed {
-		if window := answerwindow.FromContext(ctx); window != nil {
-			if err := window.CheckLocal(); err != nil {
-				return err
-			}
+	if window := answerwindow.FromContext(ctx); window != nil {
+		f, _ := ctx.Value(publicationKey{}).(*publicationFrame)
+		var proof *answerwindow.Proof
+		if f != nil {
+			f.mu.Lock()
+			proof = f.control
+			f.mu.Unlock()
+		}
+		check := window.CheckLocal
+		if !committed && proof != nil {
+			check = proof.CheckLocal
+		}
+		if err := check(); err != nil {
+			return err
 		}
 	}
 	f, _ := ctx.Value(publicationKey{}).(*publicationFrame)

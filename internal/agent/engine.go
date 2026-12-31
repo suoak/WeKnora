@@ -549,10 +549,16 @@ type loopGuards struct {
 // while the engine continues. truncated rides along on the marker because an
 // answer streamed live only finds out about the completion cap at the close.
 func (e *AgentEngine) closeAnswerStream(ctx context.Context, sessionID, answerID string, truncated bool) {
+	_ = e.closeAnswerStreamChecked(ctx, sessionID, answerID, truncated)
+}
+
+func (e *AgentEngine) closeAnswerStreamChecked(ctx context.Context,
+	sessionID, answerID string, truncated bool,
+) error {
 	if e.eventBus == nil || answerID == "" {
-		return
+		return nil
 	}
-	_ = e.eventBus.Emit(ctx, event.Event{
+	err := e.eventBus.Emit(ctx, event.Event{
 		ID:        answerID,
 		Type:      event.EventAgentFinalAnswer,
 		SessionID: sessionID,
@@ -562,6 +568,10 @@ func (e *AgentEngine) closeAnswerStream(ctx context.Context, sessionID, answerID
 			Truncated: truncated,
 		},
 	})
+	if failure := event.PublicationFailure(ctx); failure != nil {
+		return failure
+	}
+	return err
 }
 
 // finishStalledTurn ends a turn that a guard stopped rather than the model.
@@ -1503,22 +1513,27 @@ func (e *AgentEngine) runReActIteration(
 		if err := parentCtx.Err(); err != nil {
 			return iterOutcomeBreak, err
 		}
-		if err := answerwindow.CheckContext(ctx); err != nil {
-			return iterOutcomeBreak, err
-		}
 		if err := e.commitAnswerReferences(ctx, state, verdict.finalAnswer, sessionID); err != nil {
 			return iterOutcomeBreak, err
 		}
 		if err := parentCtx.Err(); err != nil {
-			return iterOutcomeBreak, err
-		}
-		if err := answerwindow.CheckContext(ctx); err != nil {
+			state.KnowledgeRefs = nil
 			return iterOutcomeBreak, err
 		}
 		state.FinalAnswer = verdict.finalAnswer
 		state.IsComplete = true
 		state.RoundSteps = append(state.RoundSteps, verdict.step)
-		e.closeAnswerStream(event.AnswerCommitted(ctx), sessionID, verdict.answerID, verdict.truncated)
+		if continuingAnswer {
+			if err := e.closeAnswerStreamChecked(event.AnswerCommitted(ctx),
+				sessionID, verdict.answerID, verdict.truncated); err != nil {
+				state.IsComplete = false
+				state.FinalAnswer = ""
+				state.KnowledgeRefs = nil
+				return iterOutcomeBreak, err
+			}
+		} else {
+			e.closeAnswerStream(event.AnswerCommitted(ctx), sessionID, verdict.answerID, verdict.truncated)
+		}
 		return iterOutcomeBreak, nil
 	}
 

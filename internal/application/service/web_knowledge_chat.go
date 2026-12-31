@@ -118,6 +118,7 @@ func (c *webKnowledgeGuardedChat) ChatStream(ctx context.Context, messages []cha
 					streamErr = ctx.Err()
 					return
 				}
+				var controlProof *answerwindow.Proof
 				if window := answerwindow.FromContext(ctx); window != nil {
 					if len(chunk.ToolCalls) != 0 || chunk.ResponseType == types.ResponseTypeToolCall {
 						if err := window.Tools(); err != nil {
@@ -125,7 +126,9 @@ func (c *webKnowledgeGuardedChat) ChatStream(ctx context.Context, messages []cha
 							return
 						}
 					}
-					if err := window.Check(); err != nil {
+					var err error
+					controlProof, err = window.BeginProof()
+					if err != nil {
 						streamErr = err
 						return
 					}
@@ -143,7 +146,8 @@ func (c *webKnowledgeGuardedChat) ChatStream(ctx context.Context, messages []cha
 						cancel()
 						message := "Knowledge access changed; this answer was stopped. Please retry."
 						if errors.Is(err, access.ErrWebKnowledgeCoverageIncomplete) {
-							message = "Authorized knowledge coverage is incomplete; this answer was stopped. Please retry."
+							message = "Authorized knowledge coverage is incomplete; " +
+								"this answer was stopped. Please retry."
 						}
 						send := synthesistiming.Start(ctx, synthesistiming.GuardSend)
 						select {
@@ -157,10 +161,12 @@ func (c *webKnowledgeGuardedChat) ChatStream(ctx context.Context, messages []cha
 						}
 						return
 					}
-					if window := answerwindow.FromContext(ctx); window != nil {
-						if err := window.CheckLocal(); err != nil {
+					if window := answerwindow.FromContext(ctx); window != nil && controlProof != nil {
+						if err := controlProof.CheckLocal(); err != nil {
 							if err == answerwindow.ErrFreshSnapshotRequired {
-								if err := window.Check(); err != nil {
+								var err error
+								controlProof, err = window.BeginProof()
+								if err != nil {
 									streamErr = err
 									return
 								}

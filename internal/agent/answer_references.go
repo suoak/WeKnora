@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/Tencent/WeKnora/internal/answerwindow"
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -487,9 +488,30 @@ func (e *AgentEngine) commitAnswerReferences(
 	if err := event.PublicationFailure(ctx); err != nil {
 		return err
 	}
-	refs, err := e.answerReferences(ctx, state, answer)
-	if err != nil {
-		return err
+	var refs []*types.SearchResult
+	for {
+		var proof *answerwindow.Proof
+		if window := answerwindow.FromContext(ctx); window != nil {
+			var err error
+			proof, err = window.BeginProof()
+			if err != nil {
+				return err
+			}
+		}
+		var err error
+		refs, err = e.answerReferences(ctx, state, answer)
+		if err != nil {
+			return err // A denied authorization is never rechecked to obtain approval.
+		}
+		if proof != nil {
+			if err := proof.CheckLocal(); err != nil {
+				if err == answerwindow.ErrFreshSnapshotRequired {
+					continue // Nothing published: refresh input, then redo reference authorization.
+				}
+				return err
+			}
+		}
+		break
 	}
 	if err := e.emitAnswerReferences(ctx, sessionID, refs); err != nil {
 		if failure := event.PublicationFailure(ctx); failure != nil {
