@@ -38,7 +38,7 @@ func (h *Handler) retainPendingSource(ctx context.Context, session, message, req
 	if state != nil && pendingMarkerMatches(state.Key, message, request) {
 		if state.Phase == "prepared" || state.Phase == "failed" ||
 			state.Phase == "issued" && (row == nil || row.IsCompleted) ||
-			state.Phase == "stopped" && state.Issued {
+			state.Phase == "stopped" {
 			return errors.NewConflictError("Pending input needs review before changing its source queue")
 		}
 	}

@@ -76,6 +76,11 @@ func (h *Handler) steerExitMode(ctx context.Context, req *qaRequestContext, s *s
 func (h *Handler) finishAgentQATurn(ctx context.Context,
 	req *qaRequestContext, s *sseStreamContext,
 ) *qaRequestContext {
+	if req.pendingLifecycleKey == nil {
+		// Only the owning QA teardown can acknowledge a source exit. Generic
+		// marker cleanup and HTTP retries cannot substitute for this fact.
+		defer h.finishPendingSource(ctx, req)
+	}
 	mode := h.steerExitMode(ctx, req, s)
 	if s.pendingInputFailure.Load() || s.pendingInputDenied.Load() || s.asyncCtx.Err() != nil {
 		var follow *qaRequestContext
@@ -91,7 +96,16 @@ func (h *Handler) finishAgentQATurn(ctx context.Context,
 			}
 			h.discardSteerBacklog(ctx, req.sessionID, s.assistantMessage.ID, injected)
 		}
-		h.completeStreamAssistantMessage(ctx, s, req.query, req.userMessageID)
+		if mode == steerExitDiscard && req.pendingLifecycleKey != nil {
+			// The Stop path owns this child's narrow failure persistence. In
+			// particular, an unscoped success-style UPDATE could overwrite an
+			// already confirmed cancelled terminal with the stale local draft.
+			if s.getFailureTerminal() != nil {
+				h.persistFailureTerminal(ctx, s)
+			}
+		} else {
+			h.completeStreamAssistantMessage(ctx, s, req.query, req.userMessageID)
+		}
 		if mode == steerExitDiscard {
 			if req.pendingLifecycleKey != nil {
 				// This call has returned, but its marker may be released only by

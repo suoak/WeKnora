@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -29,7 +30,16 @@ func pendingDigest(raw []string) string {
 // Missing old metadata stays unknown; Memory never fabricates StorageRaw.
 type pendingLifecycleReceipt struct {
 	interfaces.PendingInputState
-	ExitRecorded bool `json:"exit_recorded,omitempty"`
+	ExitRecorded  bool `json:"exit_recorded,omitempty"`
+	StopPersisted bool `json:"stop_persisted,omitempty"`
+}
+
+// A Stop fence and invocation exit do not prove that SQL evidence was sealed
+// and the failure terminal persisted. A prepared child cannot enter after Stop;
+// an unregistered source, however, still needs its actual owning exit.
+func pendingStopReady(state *pendingLifecycleReceipt) bool {
+	return state.Phase == "stopped" && state.StopPersisted &&
+		(state.ExitRecorded || state.Key.Valid() && !state.Issued)
 }
 
 func copyPendingState(receipt *pendingLifecycleReceipt) *interfaces.PendingInputState {
@@ -235,7 +245,7 @@ func (m *MemoryStreamManager) PreparePendingInput(ctx context.Context, key inter
 		return false, err
 	}
 	if previous := m.pendingInputs[key.SessionID]; previous != nil {
-		if previous.Phase == "stopped" && previous.Issued && !previous.ExitRecorded {
+		if previous.Phase == "stopped" && !pendingStopReady(previous) {
 			return false, nil
 		}
 		if samePendingSource(previous.Key, key) || previous.Phase != "complete" && previous.Phase != "stopped" {
@@ -392,6 +402,9 @@ func (m *MemoryStreamManager) FinishPendingInput(ctx context.Context, key interf
 // A healthy completion with further queued input retains the source for the
 // next atomic preparation, rather than dropping that input between turns.
 func (m *MemoryStreamManager) releasePendingTerminal(state *pendingLifecycleReceipt) error {
+	if state.Phase == "stopped" && !pendingStopReady(state) {
+		return nil
+	}
 	key := state.Key
 	_, target, run := key.IDs()
 	if state.Phase == "complete" {
@@ -470,20 +483,23 @@ func (m *MemoryStreamManager) StopPendingInput(ctx context.Context, key interfac
 			if !owns || state.Phase != "complete" && state.Phase != "stopped" {
 				return nil, false, nil
 			}
-			if state.Phase == "stopped" && state.Issued && !state.ExitRecorded {
+			if state.Phase == "stopped" && !pendingStopReady(state) {
 				return nil, false, nil
 			}
 			state = nil
 		}
 	}
 	newSource := state == nil
+	if state != nil && state.Phase == "complete" {
+		return copyPendingState(state), true, nil // A late Stop cannot rewrite committed success.
+	}
 	if state != nil {
 		marker := m.liveRuns[key.SessionID]
 		_, target, run := state.Key.IDs()
 		conflict := marker.assistantMessageID == state.Key.SourceMessage && marker.requestID != state.Key.SourceRun ||
 			marker.assistantMessageID == target && marker.requestID != run
 		if conflict {
-			if state.Phase == "stopped" && state.ExitRecorded {
+			if pendingStopReady(state) {
 				return copyPendingState(state), true, nil
 			}
 			return nil, false, errPendingHandoff
@@ -537,7 +553,7 @@ func (m *MemoryStreamManager) StopPendingInput(ctx context.Context, key interfac
 		m.pendingInputs = make(map[string]*pendingLifecycleReceipt)
 	}
 	m.pendingInputs[key.SessionID] = state
-	if state.ExitRecorded {
+	if pendingStopReady(state) {
 		if err := m.releasePendingTerminal(state); err != nil {
 			return nil, false, err
 		}
@@ -682,11 +698,17 @@ local function queue_awaiting(key)
   end
   return false
 end
+local function stop_ready(value,exited,persisted)
+  return value.phase == 'stopped' and persisted == true and
+    (exited == true or value.key.EventID ~= nil and value.key.EventID ~= '' and value.issued ~= true)
+end
 if mode == 'prepare' then
   if state and (same_source(state.key,cmd.key) or state.phase ~= 'complete' and state.phase ~= 'stopped') then
     return 0
   end
-  if state and state.phase == 'stopped' and state.issued and state.exit_recorded ~= true then return 0 end
+  if state and state.phase == 'stopped' and not stop_ready(state,state.exit_recorded,state.stop_persisted) then
+    return 0
+  end
   if not source_marker(cmd.key) then return 0 end
   local stop = stopped(KEYS[3])
   if stop == nil then return -1 end
@@ -706,20 +728,37 @@ local function same_receipt()
     and same_selection(state.selected,cmd.receiptSelected)
 end
 local function valid_exit()
-  return state.exit_recorded == nil or type(state.exit_recorded) == 'boolean'
+  return (state.exit_recorded == nil or type(state.exit_recorded) == 'boolean') and
+    (state.stop_persisted == nil or type(state.stop_persisted) == 'boolean')
 end
-local function stop_receipt(issued,exited)
-  if issued then
-    if exited then return cmd.stoppedIssuedExited else return cmd.stoppedIssuedUnknown end
-  end
-  if exited then return cmd.stoppedUnissuedExited else return cmd.stoppedUnissuedUnknown end
+local function stop_receipt(issued,exited,persisted)
+  local bits = 0
+  if issued == true then bits = bits+4 end
+  if exited == true then bits = bits+2 end
+  if persisted == true then bits = bits+1 end
+  return cmd['stopped'..bits]
+end
+if mode == 'confirm_stop' or mode == 'finish_source' then
+  if not same_receipt() or not valid_exit() then return -2 end
+  if state.phase == 'complete' and mode == 'confirm_stop' then return 1 end
+  if state.phase ~= 'stopped' then return 0 end
+  local exited,persisted = state.exit_recorded == true,state.stop_persisted == true
+  if mode == 'finish_source' then
+    if state.token ~= nil and state.token ~= '' or state.key.EventID ~= nil and state.key.EventID ~= '' then
+      return -2
+    end
+    exited = true
+  else persisted = true end
+  redis.call('SET',KEYS[1],stop_receipt(state.issued,exited,persisted),'PX',cmd.ttl)
+  if stop_ready(state,exited,persisted) then release_matching(state.key) end
+  return 1
 end
 if mode == 'finish' then
   if not same_receipt() or not valid_exit() then return -2 end
   local result = nil
   if state.phase == 'stopped' then
-    result = stop_receipt(state.issued,true)
-    release_matching(state.key)
+    result = stop_receipt(state.issued,true,state.stop_persisted)
+    if stop_ready(state,true,state.stop_persisted) then release_matching(state.key) end
   elseif state.phase == 'complete' then
     local awaiting = queue_awaiting(KEYS[6])
     if awaiting == nil then
@@ -774,17 +813,18 @@ elseif mode == 'stop' then
   if cmd.replace then
     if (raw or '') ~= cmd.previous then return -2 end
     if not state or state.phase ~= 'complete' and state.phase ~= 'stopped' then return -2 end
-    if state.phase == 'stopped' and state.issued and state.exit_recorded ~= true then return 0 end
+    if state.phase == 'stopped' and not stop_ready(state,state.exit_recorded,state.stop_persisted) then return 0 end
     if not source_marker(cmd.key) then return 0 end
     state = nil
   end
   if state then
     if not same_receipt() or not valid_exit() then return -2 end
+    if state.phase == 'complete' then return 1 end
     local conflict = marker and ((marker.assistant_message_id == state.key.SourceMessage
       and marker.request_id ~= state.key.SourceRun) or (marker.assistant_message_id == cmd.target
       and marker.request_id ~= cmd.targetRun))
     if conflict then
-      if state.phase == 'stopped' and state.exit_recorded == true then return 1 end
+      if stop_ready(state,state.exit_recorded,state.stop_persisted) then return 1 end
       return -2
     end
   elseif (raw or '') ~= cmd.previous and not cmd.replace then return -2 end
@@ -801,8 +841,9 @@ elseif mode == 'stop' then
   end
   local issued = state and state.issued == true
   local exited = state and state.exit_recorded == true
-  redis.call('SET',KEYS[1],stop_receipt(issued,exited),'PX',cmd.ttl)
-  if exited then release_matching(state.key) end
+  local persisted = state and state.phase == 'stopped' and state.stop_persisted == true
+  redis.call('SET',KEYS[1],stop_receipt(issued,exited,persisted),'PX',cmd.ttl)
+  if state and stop_ready(state,exited,persisted) then release_matching(state.key) end
   return 1
 else return -1 end
 redis.call('SET',KEYS[1],cmd.state,'PX',cmd.ttl)
@@ -883,13 +924,13 @@ func (r *RedisStreamManager) StartPendingInput(ctx context.Context, key interfac
 }
 
 func stoppedExitVariants(state *pendingLifecycleReceipt) map[string]any {
-	return map[string]any{
-		"receiptDigest": state.Digest, "receiptSelected": state.Selected,
-		"stoppedIssuedExited":    encodedExitReceipt(state, "stopped", true, true),
-		"stoppedIssuedUnknown":   encodedExitReceipt(state, "stopped", true, false),
-		"stoppedUnissuedExited":  encodedExitReceipt(state, "stopped", false, true),
-		"stoppedUnissuedUnknown": encodedExitReceipt(state, "stopped", false, false),
+	cmd := map[string]any{"receiptDigest": state.Digest, "receiptSelected": state.Selected}
+	for bits := 0; bits < 8; bits++ {
+		detached := *state
+		detached.StopPersisted = bits&1 != 0
+		cmd["stopped"+strconv.Itoa(bits)] = encodedExitReceipt(&detached, "stopped", bits&4 != 0, bits&2 != 0)
 	}
+	return cmd
 }
 
 // FinishPendingInput records trusted invocation exit on the exact receipt.
@@ -982,7 +1023,7 @@ func (r *RedisStreamManager) StopPendingInput(ctx context.Context, key interface
 				state.Phase != "complete" && state.Phase != "stopped" {
 				return nil, false, nil
 			}
-			if state.Phase == "stopped" && state.Issued && !state.ExitRecorded {
+			if state.Phase == "stopped" && !pendingStopReady(state) {
 				return nil, false, nil
 			}
 			state, replace = nil, true

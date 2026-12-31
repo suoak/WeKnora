@@ -298,6 +298,9 @@ func (m *MemoryStreamManager) ReleasePendingInputSource(ctx context.Context, ses
 		return err
 	}
 	marker := m.liveRuns[session]
+	if pendingStopBlocksRelease(m.pendingInputs[session], message, request) {
+		return nil
+	}
 	if request != "" && marker.assistantMessageID == message && marker.requestID == request {
 		delete(m.liveRuns, session)
 	}
@@ -310,6 +313,8 @@ if not raw then return 0 end
 local ok, live = pcall(cjson.decode, raw)
 if not ok or type(live) ~= 'table' then return -1 end
 if live.assistant_message_id ~= ARGV[1] or live.request_id ~= ARGV[2] then return 0 end
+if (redis.call('GET',KEYS[2]) or '') ~= ARGV[3] then return -1 end
+if ARGV[4] == 'blocked' then return 0 end
 return redis.call('DEL', KEYS[1])
 `)
 
@@ -318,8 +323,19 @@ func (r *RedisStreamManager) ReleasePendingInputSource(ctx context.Context, sess
 	if message == "" || request == "" {
 		return errPendingHandoff
 	}
+	state, err := r.lookupPendingReceipt(ctx, session)
+	if err != nil {
+		return err
+	}
+	raw, decision := "", "release"
+	if state != nil {
+		raw = state.StorageRaw
+		if pendingStopBlocksRelease(state, message, request) {
+			decision = "blocked"
+		}
+	}
 	result, err := pendingSourceReleaseCAS.Run(ctx, r.client,
-		[]string{r.buildLiveRunKey(session)}, message, request).Int()
+		[]string{r.buildLiveRunKey(session), r.pendingStateKey(session)}, message, request, raw, decision).Int()
 	if err != nil {
 		return err
 	}

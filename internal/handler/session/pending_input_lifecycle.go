@@ -154,3 +154,16 @@ func (h *Handler) finishPendingExit(ctx context.Context, req *qaRequestContext) 
 	}
 	return lifecycle.FinishPendingInput(ctx, key, req.pendingLifecycleToken, success) == nil && success
 }
+
+func (h *Handler) finishPendingSource(ctx context.Context, req *qaRequestContext) {
+	finisher, ok := h.streamManager.(interface {
+		FinishPendingInputSource(context.Context, string, string, string) error
+	})
+	if !ok || req.assistantMessage == nil {
+		return
+	}
+	if err := finisher.FinishPendingInputSource(
+		ctx, req.sessionID, req.assistantMessage.ID, req.requestID); err != nil {
+		logger.Warnf(ctx, "stopped source exit could not be recorded")
+	}
+}
