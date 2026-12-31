@@ -72,9 +72,33 @@ func (a *pendingLifecycleAgents) GetAgentByID(_ context.Context, id string) (*ty
 
 type pendingLifecycleMessages struct {
 	*pendingHandoffMessages
-	mode      string
-	pairCalls atomic.Int64
-	sqlFault  atomic.Bool
+	mode        string
+	pairCalls   atomic.Int64
+	sqlFault    atomic.Bool
+	indexCalls  atomic.Int64
+	indexTenant atomic.Uint64
+}
+
+func (m *pendingLifecycleMessages) IndexMessageToKB(ctx context.Context, _, _, _, _ string) {
+	if tenant, ok := types.TenantInfoFromContext(ctx); ok && tenant != nil {
+		m.indexTenant.Store(tenant.ID)
+	}
+	m.indexCalls.Add(1)
+}
+
+type pendingLifecycleTenants struct {
+	interfaces.TenantService
+}
+
+func (s *pendingLifecycleTenants) GetTenantByID(ctx context.Context, id uint64) (*types.Tenant, error) {
+	rows, err := s.TenantService.GetTenantsByIDs(ctx, []uint64{id})
+	if err != nil {
+		return nil, err
+	}
+	if row := rows[id]; row != nil {
+		return row, nil
+	}
+	return nil, access.ErrForbidden
 }
 
 func (m *pendingLifecycleMessages) PersistPendingInputPair(ctx context.Context, key interfaces.PendingInputKey,
@@ -286,6 +310,7 @@ func pendingLifecycleFixture(t *testing.T, mode string) (*Handler, context.Conte
 ) {
 	t.Helper()
 	h, root, s, messages, _, _, _ := scopedStreamFixture(t)
+	h.tenantService = &pendingLifecycleTenants{TenantService: h.tenantService}
 	store := &pendingLifecycleMessages{pendingHandoffMessages: &pendingHandoffMessages{
 		streamProofMessages: messages, created: &steerPersistingMessageStub{}, unknown: mode == "sql_unknown",
 	}, mode: mode}

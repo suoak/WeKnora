@@ -477,6 +477,8 @@ func TestPendingInputActiveOrdinaryStopUsesOriginalTeardown(t *testing.T) {
 		require.ErrorIs(t, live.Err(), context.Canceled)
 		require.True(t, req.streamCtx.userStopped.Load())
 		require.True(t, store.row.IsCompleted)
+		require.Positive(t, store.indexCalls.Load(), "ordinary completion reaches the index fixture")
+		require.Equal(t, uint64(1), store.indexTenant.Load(), "index context stays in the session owner's tenant")
 		rows, err = queue.ReadSteerEventsStrict(root, "s", "m")
 		require.NoError(t, err)
 		for _, row := range rows {
