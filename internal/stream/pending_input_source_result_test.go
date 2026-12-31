@@ -1,0 +1,86 @@
+package stream
+
+import (
+	"context"
+	"testing"
+
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/stretchr/testify/require"
+)
+
+func TestPendingInputRetainedSourceStoredResultIsMonotonic(t *testing.T) {
+	for _, backend := range []string{"memory", "redis"} {
+		for _, result := range []string{"success", "failure", "unknown_then_confirmed"} {
+			t.Run(backend+"/"+result, func(t *testing.T) {
+				a, b := pendingLifecycleStores(t, backend)
+				ctx := t.Context()
+				key := interfaces.PendingInputKey{
+					TenantID: 9007199254741027, OwnerID: "owner", SessionID: "s", SourceMessage: "m", SourceRun: "r",
+				}
+				require.NoError(t, a.SetLiveRun(ctx, "s", "m", "r"))
+				require.NoError(t, a.AppendEvent(ctx, "s", "m", interfaces.StreamEvent{
+					ID: "finished", Type: types.ResponseTypeComplete, Done: true,
+				}))
+				require.NoError(t, a.AppendSteerEvents(ctx, "s", "m", []interfaces.StreamEvent{{
+					ID: "next", Type: types.ResponseTypeSteer, Content: "retained task", Data: map[string]interface{}{},
+				}}))
+				writer, supported := a.(interface {
+					RetainPendingInputSourceResult(context.Context, interfaces.PendingInputKey, bool) error
+				})
+				require.True(t, supported)
+				require.NoError(t, writer.RetainPendingInputSourceResult(ctx, key, result == "success"))
+				reader := b.(interface {
+					PendingInputSourceCompleted(context.Context, interfaces.PendingInputKey, string) (bool, error)
+				})
+				completed, err := reader.PendingInputSourceCompleted(ctx, key, "")
+				require.NoError(t, err)
+				require.Equal(t, result == "success", completed)
+				if result == "unknown_then_confirmed" {
+					confirmer, ok := b.(interface {
+						ConfirmPendingInputSourceCompletion(context.Context, interfaces.PendingInputKey, string) (bool, error)
+					})
+					require.True(t, ok)
+					wrong := key
+					wrong.SourceRun = "wrong-run"
+					confirmed, err := confirmer.ConfirmPendingInputSourceCompletion(ctx, wrong, "")
+					require.Error(t, err)
+					require.False(t, confirmed)
+					confirmed, err = confirmer.ConfirmPendingInputSourceCompletion(ctx, key, "")
+					require.NoError(t, err)
+					require.True(t, confirmed)
+				}
+				// An exit-only replay cannot erase an already saved successful outcome.
+				require.NoError(t, writer.RetainPendingInputSourceResult(ctx, key, false))
+				completed, err = reader.PendingInputSourceCompleted(ctx, key, "")
+				require.NoError(t, err)
+				require.Equal(t, result != "failure", completed)
+				before, _, err := a.GetEvents(ctx, "s", "m", 0)
+				require.NoError(t, err)
+				gate := b.(interfaces.PendingInputLifecycle)
+				state, handled, err := gate.StopPendingInput(ctx, key, interfaces.StreamEvent{
+					ID: "stop", Type: types.ResponseType("stop"), Done: true,
+				})
+				require.NoError(t, err)
+				require.True(t, handled)
+				require.NotNil(t, state)
+				after, _, err := a.GetEvents(ctx, "s", "m", 0)
+				require.NoError(t, err)
+				if result != "failure" {
+					require.Equal(t, before, after)
+				} else {
+					require.Len(t, after, len(before)+1)
+				}
+				live, run, err := a.GetLiveRun(ctx, "s")
+				require.NoError(t, err)
+				require.Equal(t, "m", live, "saved success does not acknowledge a Stop's SQL persistence")
+				require.Equal(t, "r", run)
+				confirmPendingStop(t, b, key, "")
+				live, run, err = a.GetLiveRun(ctx, "s")
+				require.NoError(t, err)
+				require.Empty(t, live)
+				require.Empty(t, run)
+			})
+		}
+	}
+}
