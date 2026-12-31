@@ -56,6 +56,7 @@ func TestOrdinaryCoalesceSessionSameFrameFresh(t *testing.T) {
 				var proofReads []int
 				var order []string
 				firstProofQueue, appendReads, appendQueries, appendQueue := 0, 0, 0, 0
+				cutoffQueue := 0
 				output.beforeAppend = func() {
 					order = append(order, "append")
 					appendReads = messages.gets
@@ -92,6 +93,8 @@ func TestOrdinaryCoalesceSessionSameFrameFresh(t *testing.T) {
 								require.Zero(t, output.attempts)
 								time.Sleep(2 * time.Second)
 								require.Equal(t, start.Add(181*time.Second), time.Now())
+								synctest.Wait() // Settle the cutoff snapshot before observing a later Prepare.
+								cutoffQueue = queue
 								require.Zero(t, output.attempts,
 									"cutoff snapshot cannot authorize the first stale source append")
 							}
@@ -117,6 +120,8 @@ func TestOrdinaryCoalesceSessionSameFrameFresh(t *testing.T) {
 					require.Equal(t, 4, appendReads)
 					require.Greater(t, appendQueue, firstProofQueue,
 						"queue must be rechecked between the two full message-bound authorizations")
+					require.Greater(t, appendQueue, cutoffQueue,
+						"the next Prepare must read the queue after the cutoff snapshot has settled")
 					require.Equal(t, "synthetic same frame", handler.finalAnswer)
 				} else {
 					require.Error(t, err)
