@@ -80,6 +80,7 @@ type Window struct {
 	locked    bool
 	rejected  bool
 	first     time.Time
+	lastBody  time.Time
 	answerEnd time.Time
 	err       error
 	timer     *time.Timer
@@ -309,8 +310,11 @@ func (w *Window) failLocked(err error) error {
 	return w.err
 }
 
-// AuthorizedBody reserves only the first nonempty body after its synchronous
-// publication and full live authorization succeeded. It does not lock early.
+// AuthorizedBody observes a new nonempty body only after its synchronous write
+// and full live authorization succeed. The first candidate retains its original
+// time, including proof/write latency. Later successful bodies advance an idle
+// bound from their own candidate times, always within the original hard bound.
+// Duplicate candidates, expired windows and unsuccessful writes cannot renew it.
 func (w *Window) AuthorizedBody(firstAt time.Time) error {
 	if err := w.Check(); err != nil {
 		return err
@@ -318,15 +322,27 @@ func (w *Window) AuthorizedBody(firstAt time.Time) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	now := time.Now()
-	if !now.Before(w.cutoff) || !w.first.IsZero() || w.withdrawn || w.invalid.Load() || !w.eligible {
+	if w.withdrawn || w.invalid.Load() || !w.eligible {
 		return nil
 	}
-	if firstAt.After(now) || !firstAt.Before(w.cutoff) {
-		w.withdrawn = true
-		w.invalid.Store(true)
+	// Check again under the same lock used by the timer. A queued callback
+	// cannot kill a renewed window, and a delayed write cannot revive expiry.
+	if err := w.localLocked(false); err != nil {
+		return err
+	}
+	if w.first.IsZero() {
+		if !now.Before(w.cutoff) {
+			return nil
+		}
+		if firstAt.After(now) || !firstAt.Before(w.cutoff) {
+			w.withdrawn = true
+			w.invalid.Store(true)
+			return nil
+		}
+		w.first = firstAt
+	} else if firstAt.After(now) || !firstAt.After(w.lastBody) {
 		return nil
 	}
-	w.first = firstAt
 	end := firstAt.Add(w.budget)
 	if w.hard.Before(end) {
 		end = w.hard
@@ -336,17 +352,30 @@ func (w *Window) AuthorizedBody(firstAt time.Time) error {
 		w.invalid.Store(true)
 		return nil
 	}
+	if !end.After(w.answerEnd) {
+		return nil
+	}
+	w.lastBody = firstAt
 	w.answerEnd = end
 	w.reserved.Store(end.UnixNano())
-	// This independent cancellation also interrupts a blocked snapshot/query;
-	// it cannot be delayed by the controller mutex or snapshot completion.
+	if w.answer != nil {
+		w.answer.Stop()
+	}
+	// This cancellation also interrupts a blocked snapshot/query. The timer
+	// arbitrates only local state; no queue I/O holds the controller mutex.
 	w.answer = time.AfterFunc(time.Until(end), w.expireAnswer)
 	return nil
 }
 
 func (w *Window) expireAnswer() {
 	w.answerFired.Store(true)
-	w.cancel(context.DeadlineExceeded)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	// Stop can lose to a callback already scheduled by the runtime. Arbitrate
+	// against the latest absolute bound, rather than that callback's old time.
+	if !w.answerEnd.IsZero() && !time.Now().Before(w.answerEnd) {
+		w.cancel(context.DeadlineExceeded)
+	}
 }
 
 // Tools revokes a provisional candidate before the cutoff, or rejects tools

@@ -714,7 +714,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 				Done:    false,
 			},
 		})
-		if event.PublicationFailure(ctx) == nil {
+		if strings.TrimSpace(content) != "" && event.PublicationFailure(ctx) == nil {
 			if window := answerwindow.FromContext(ctx); window != nil {
 				if err := window.AuthorizedBody(candidateAt); err != nil {
 					window.Reject(err)

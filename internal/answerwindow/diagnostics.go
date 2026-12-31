@@ -40,10 +40,14 @@ func (w *Window) DiagnosticFields(now time.Time) map[string]interface{} {
 		"answer_window_answer_timer_observed": w.answerFired.Load(),
 		"answer_window_close_observed":        w.closed.Load(),
 		"answer_window_first_age_ms":          int64(-1),
+		"answer_window_last_body_age_ms":      int64(-1),
 		"answer_window_remaining_ms":          int64(-1),
 	}
 	if !w.first.IsZero() {
 		fields["answer_window_first_age_ms"] = now.Sub(w.first).Milliseconds()
+	}
+	if !w.lastBody.IsZero() {
+		fields["answer_window_last_body_age_ms"] = now.Sub(w.lastBody).Milliseconds()
 	}
 	if !w.answerEnd.IsZero() {
 		fields["answer_window_remaining_ms"] = w.answerEnd.Sub(now).Milliseconds()
