@@ -85,6 +85,7 @@ func TestPendingInputExitAndStopConvergeWithoutReplay(t *testing.T) {
 					require.NoError(t, owner.FinishPendingInput(ctx, key, "owner-nonce", false))
 					state, err := stopper.LookupPendingInput(ctx, "s")
 					require.NoError(t, err)
+					require.NotNil(t, state)
 					require.Equal(t, "failed", state.Phase)
 					require.True(t, receiptExitRecorded(t, b, state))
 					_, target, run := key.IDs()
@@ -145,12 +146,26 @@ func TestPendingInputExitAndStopConvergeWithoutReplay(t *testing.T) {
 						{key.SourceMessage, "new-source-run"}, {target, "new-target-run"},
 					} {
 						require.NoError(t, b.ClaimLiveRun(ctx, "s", binding[0], binding[1]))
+						require.NoError(t, b.AppendSteerEvents(ctx, "s", binding[0], []interfaces.StreamEvent{{
+							ID: "new-" + binding[1], Type: types.ResponseTypeSteer, Content: "new round input",
+							Data: map[string]interface{}{"delivery": "after"},
+						}}))
+						queueBefore, err := b.(strictSteerReader).ReadSteerEventsStrict(ctx, "s", binding[0])
+						require.NoError(t, err)
+						framesBefore, _, err := b.GetEvents(ctx, "s", binding[0], 0)
+						require.NoError(t, err)
 						require.NoError(t, owner.FinishPendingInput(ctx, key, "owner-nonce", false))
 						require.NoError(t, stopCall())
 						current, currentRun, err := a.GetLiveRun(ctx, "s")
 						require.NoError(t, err)
 						require.Equal(t, binding[0], current)
 						require.Equal(t, binding[1], currentRun)
+						queueAfter, err := b.(strictSteerReader).ReadSteerEventsStrict(ctx, "s", binding[0])
+						require.NoError(t, err)
+						require.Equal(t, queueBefore, queueAfter, "old stop cannot consume a rebound round's input")
+						framesAfter, _, err := b.GetEvents(ctx, "s", binding[0], 0)
+						require.NoError(t, err)
+						require.Equal(t, framesBefore, framesAfter, "old stop cannot append to a rebound round")
 					}
 				}
 				won, err := owner.StartPendingInput(ctx, key, "owner-nonce")
@@ -226,6 +241,7 @@ func TestPendingInputRedisExitStopMergesReadToCommitRaces(t *testing.T) {
 			require.NoError(t, hook.observed)
 			state, err := b.LookupPendingInput(ctx, "s")
 			require.NoError(t, err)
+			require.NotNil(t, state)
 			require.Equal(t, key, state.Key)
 			require.Equal(t, "stopped", state.Phase)
 			require.True(t, receiptExitRecorded(t, b, state))
