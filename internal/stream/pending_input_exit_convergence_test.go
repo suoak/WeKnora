@@ -66,7 +66,7 @@ func receiptExitRecorded(t *testing.T, manager interfaces.StreamManager, state *
 func TestPendingInputExitAndStopConvergeWithoutReplay(t *testing.T) {
 	for _, backend := range []string{"memory", "redis"} {
 		for _, order := range []string{
-			"exit_then_stop", "stop_then_exit", "concurrent", "stop_without_exit", "wrong_exit",
+			"exit_then_stop", "stop_then_exit", "concurrent", "stop_without_exit", "wrong_exit", "legacy_failed",
 		} {
 			t.Run(backend+"/"+order, func(t *testing.T) {
 				a, b, key := exitStopStream(t, backend)
@@ -114,6 +114,23 @@ func TestPendingInputExitAndStopConvergeWithoutReplay(t *testing.T) {
 					require.NoError(t, <-results)
 				case "stop_without_exit":
 					require.NoError(t, stopCall())
+				case "legacy_failed":
+					legacy, err := owner.LookupPendingInput(ctx, "s")
+					require.NoError(t, err)
+					require.NotNil(t, legacy)
+					legacy.Phase = "failed"
+					if memory, ok := a.(*MemoryStreamManager); ok {
+						memory.mu.Lock()
+						memory.pendingInputs["s"].Phase = "failed"
+						memory.mu.Unlock()
+					} else {
+						redisManager := a.(*RedisStreamManager)
+						raw, err := json.Marshal(legacy)
+						require.NoError(t, err)
+						require.NoError(t, redisManager.client.Set(ctx,
+							redisManager.pendingStateKey("s"), raw, redisManager.ttl).Err())
+					}
+					require.NoError(t, stopCall())
 				case "wrong_exit":
 					require.Error(t, owner.FinishPendingInput(ctx, key, "wrong-nonce", false))
 					wrong := key
@@ -127,7 +144,7 @@ func TestPendingInputExitAndStopConvergeWithoutReplay(t *testing.T) {
 				require.Equal(t, key, state.Key, "including the full-width tenant namespace")
 				require.Equal(t, "owner-nonce", state.Token)
 				require.Equal(t, "stopped", state.Phase)
-				unknown := order == "stop_without_exit" || order == "wrong_exit"
+				unknown := order == "stop_without_exit" || order == "wrong_exit" || order == "legacy_failed"
 				live, run, err := a.GetLiveRun(ctx, "s")
 				require.NoError(t, err)
 				if unknown {
