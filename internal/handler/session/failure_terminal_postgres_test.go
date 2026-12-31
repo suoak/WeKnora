@@ -88,6 +88,7 @@ func TestWebHandlerFailureTerminalPostgres(t *testing.T) {
 	ctx = context.WithValue(ctx, types.UserIDContextKey, "user-a")
 
 	session := &types.Session{ID: "pg-failure-session", TenantID: 1, UserID: "user-a", Title: "pg"}
+	require.Nil(t, ctx.Value(types.SessionTenantIDContextKey))
 	require.NoError(t, db.Create(session).Error)
 	messageRepo := repository.NewMessageRepository(db)
 	evidenceRepo := messageRepo.(interfaces.MessageStreamEvidenceRepository)
@@ -102,7 +103,7 @@ func TestWebHandlerFailureTerminalPostgres(t *testing.T) {
 	message := createSealedFailureMessage(ctx, t, db, session, "pg-request")
 	assistant := *message
 	assistant.Usage = &types.TokenUsage{PromptTokens: 120, CompletionTokens: 30, TotalTokens: 150}
-	streamCtx := &sseStreamContext{assistantMessage: &assistant}
+	streamCtx := &sseStreamContext{assistantMessage: &assistant, analyticsTenantID: session.TenantID}
 	streamCtx.setFailureTerminal(&types.MessageExecutionTerminal{
 		State: types.MessageExecutionTerminalStateFailed, Code: "deadline_exceeded",
 		Stage: "agent_execution", StopReason: "retrieval_deadline", DeadlineOrigin: "retrieval_child",
@@ -127,7 +128,7 @@ func TestWebHandlerFailureTerminalPostgres(t *testing.T) {
 	// zero-token analytics event.
 	unknown := createSealedFailureMessage(ctx, t, db, session, "pg-unknown-request")
 	unknownAssistant := *unknown
-	unknownStream := &sseStreamContext{assistantMessage: &unknownAssistant}
+	unknownStream := &sseStreamContext{assistantMessage: &unknownAssistant, analyticsTenantID: session.TenantID}
 	unknownStream.setFailureTerminal(&types.MessageExecutionTerminal{
 		State: types.MessageExecutionTerminalStateFailed, Code: "cancelled", Stage: "agent_execution",
 	})
@@ -146,7 +147,7 @@ func TestWebHandlerFailureTerminalPostgres(t *testing.T) {
 	wrongRequest := createSealedFailureMessage(ctx, t, db, session, "pg-request-bound")
 	wrongAssistant := *wrongRequest
 	wrongAssistant.RequestID = "pg-request-other"
-	wrongStream := &sseStreamContext{assistantMessage: &wrongAssistant}
+	wrongStream := &sseStreamContext{assistantMessage: &wrongAssistant, analyticsTenantID: session.TenantID}
 	wrongStream.setFailureTerminal(&types.MessageExecutionTerminal{
 		State: types.MessageExecutionTerminalStateFailed, Code: "execution_error", Stage: "agent_execution",
 		Usage: &types.TokenUsage{PromptTokens: 5, CompletionTokens: 2, TotalTokens: 7},

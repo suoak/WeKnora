@@ -791,6 +791,10 @@ func mergeKnowledgeTargets(requestKBIDs []string, requestKnowledgeIDs []string, 
 
 // sseStreamContext holds the context for SSE streaming
 type sseStreamContext struct {
+	// Frozen from the server-loaded owned session, independently of model
+	// execution tenant and request context hints. Used only for analytics.
+	analyticsTenantID uint64
+
 	eventBus         *event.EventBus
 	streamHandler    *AgentStreamHandler
 	asyncCtx         context.Context
@@ -1019,6 +1023,7 @@ func (h *Handler) setupSSEStream(reqCtx *qaRequestContext, generateTitle bool, m
 		cancel:           cancel,
 		assistantMessage: reqCtx.assistantMessage,
 	}
+	streamCtx.analyticsTenantID = reqCtx.session.TenantID
 	// Let buildQARequest bind the server evidence provider directly to this
 	// stream context before the async service call.
 	reqCtx.streamCtx = streamCtx
@@ -2463,7 +2468,7 @@ func (h *Handler) persistFailureTerminal(ctx context.Context, streamCtx *sseStre
 				return // Pending/unknown accounting never creates an analytics row.
 			}
 		}
-		h.recordFailureTurnAnalytics(persistCtx, streamCtx, message)
+		h.recordFailureTurnAnalytics(persistCtx, streamCtx.analyticsTenantID, streamCtx, message)
 		return
 	}
 	// Legacy adapters without the scoped failure capability retain their
@@ -2472,7 +2477,7 @@ func (h *Handler) persistFailureTerminal(ctx context.Context, streamCtx *sseStre
 		logger.Warnf(persistCtx, "persist failure terminal %s failed: %v", message.ID, err)
 		return
 	}
-	h.recordFailureTurnAnalytics(persistCtx, streamCtx, message)
+	h.recordFailureTurnAnalytics(persistCtx, streamCtx.analyticsTenantID, streamCtx, message)
 }
 
 // adoptStoredFailure projects only the exact sealed row's durable accounting
@@ -2606,15 +2611,19 @@ func applyFailureCauseFields(dst, src *types.MessageExecutionTerminal) {
 // rather than fabricating a zero-token event, and duplicate error/defer
 // finalization attempts cannot double-record the same stream.
 func (h *Handler) recordFailureTurnAnalytics(
-	ctx context.Context, streamCtx *sseStreamContext, message *types.Message,
+	ctx context.Context, tenantID uint64, streamCtx *sseStreamContext, message *types.Message,
 ) {
-	if h.usageAnalytics == nil || message == nil || types.NormalizeTerminalUsage(message.Usage) == nil {
+	if tenantID == 0 {
+		// Compatibility for internal callers predating setupSSEStream. Never
+		// use the request/execution TenantID as an accounting fallback.
+		tenantID, _ = types.SessionTenantIDFromContext(ctx)
+	}
+	if tenantID == 0 || h.usageAnalytics == nil || message == nil || types.NormalizeTerminalUsage(message.Usage) == nil {
 		return
 	}
 	if !streamCtx.claimFailureAnalytics() {
 		return
 	}
-	tenantID, _ := types.SessionTenantIDFromContext(ctx)
 	if err := h.usageAnalytics.RecordAssistantTurn(ctx, tenantID, message); err != nil {
 		streamCtx.releaseFailureAnalytics()
 		logger.WarnWithFields(ctx, logger.Fields{

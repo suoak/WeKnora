@@ -117,6 +117,45 @@ func TestWebPersistFailureTerminalRecordsKnownUsageOnceAfterFinalize(t *testing.
 	require.Equal(t, 7, recorder.message.Usage.TotalTokens)
 }
 
+func TestFailureAnalyticsUsesFrozenOwnedTenant(t *testing.T) {
+	for _, hint := range []uint64{0, 999} {
+		messages := &failureTerminalMessageService{}
+		recorder := &failureUsageRecorder{messageService: messages}
+		h := &Handler{messageService: messages, usageAnalytics: recorder}
+		ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(777))
+		if hint != 0 {
+			ctx = context.WithValue(ctx, types.SessionTenantIDContextKey, hint)
+		}
+		owned := &types.Session{ID: "s", TenantID: 42}
+		message := &types.Message{ID: "m", SessionID: owned.ID, RequestID: "r", Role: "assistant",
+			Usage: &types.TokenUsage{TotalTokens: 7}}
+		stream := &sseStreamContext{assistantMessage: message, analyticsTenantID: owned.TenantID}
+		stream.setFailureTerminal(&types.MessageExecutionTerminal{State: "failed", Code: "cancelled"})
+		h.completeStreamAssistantMessage(ctx, stream, "", "")
+		h.completeStreamAssistantMessage(ctx, stream, "", "")
+		require.Equal(t, owned.TenantID, recorder.tenantID, "execution/client context cannot replace the frozen owner")
+		require.Equal(t, 1, recorder.calls)
+		require.Equal(t, uint64(777), ctx.Value(types.TenantIDContextKey), "analytics does not rewrite authorization context")
+	}
+}
+
+func TestFailureAnalyticsMissingTenantDoesNotClaimSettlement(t *testing.T) {
+	messages := &failureTerminalMessageService{}
+	recorder := &failureUsageRecorder{messageService: messages}
+	h := &Handler{messageService: messages, usageAnalytics: recorder}
+	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(777))
+	message := &types.Message{ID: "m", SessionID: "s", RequestID: "r", Role: "assistant", Usage: &types.TokenUsage{TotalTokens: 7}}
+	stream := &sseStreamContext{assistantMessage: message}
+	stream.setFailureTerminal(&types.MessageExecutionTerminal{State: "failed", Code: "cancelled"})
+	h.completeStreamAssistantMessage(ctx, stream, "", "")
+	require.Zero(t, recorder.calls, "request TenantID alone is not trusted accounting identity")
+	require.False(t, stream.failureAnalyticsClaimed)
+	stream.analyticsTenantID = 42
+	h.completeStreamAssistantMessage(ctx, stream, "", "")
+	require.Equal(t, 1, recorder.calls, "later trusted owner can still settle")
+	require.EqualValues(t, 42, recorder.tenantID)
+}
+
 func TestWebPersistFailureTerminalUnknownUsageDoesNotFabricateAnalytics(t *testing.T) {
 	messages := &failureTerminalMessageService{}
 	recorder := &failureUsageRecorder{messageService: messages}
@@ -145,7 +184,7 @@ func TestWebPersistFailureTerminalAnalyticsWaitsForFinalizeSuccess(t *testing.T)
 		ID: "assistant-retry", SessionID: "session-1", RequestID: "request-1", Role: "assistant",
 		Usage: &types.TokenUsage{PromptTokens: 3, CompletionTokens: 4, TotalTokens: 7},
 	}
-	stream := &sseStreamContext{assistantMessage: message}
+	stream := &sseStreamContext{assistantMessage: message, analyticsTenantID: 42}
 	stream.setFailureTerminal(&types.MessageExecutionTerminal{
 		State: types.MessageExecutionTerminalStateFailed, Code: "execution_error", Stage: "agent_execution",
 	})
@@ -166,7 +205,7 @@ func TestWebPersistFailureTerminalRecordsKnownTerminalUsage(t *testing.T) {
 	message := &types.Message{
 		ID: "assistant-terminal-usage", SessionID: "session-1", RequestID: "request-1", Role: "assistant",
 	}
-	stream := &sseStreamContext{assistantMessage: message}
+	stream := &sseStreamContext{assistantMessage: message, analyticsTenantID: 42}
 	stream.setFailureTerminal(&types.MessageExecutionTerminal{
 		State: types.MessageExecutionTerminalStateFailed, Code: "deadline_exceeded", Stage: "agent_execution",
 		Usage: &types.TokenUsage{PromptTokens: 3, CompletionTokens: 4, TotalTokens: 7},

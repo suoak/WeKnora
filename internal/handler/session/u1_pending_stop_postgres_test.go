@@ -25,7 +25,7 @@ func TestU1PendingHTTPStopAndCutShareDurableUsage(t *testing.T) {
 			db := openFailureTerminalPostgres(t)
 			h, root, previous, source, _, queue, sessions := pendingLifecycleFixture(t, "stop_cut")
 			root = context.WithValue(root, types.RequestIDContextKey, previous.requestID)
-			root = context.WithValue(root, types.SessionTenantIDContextKey, uint64(1))
+			require.Nil(t, root.Value(types.SessionTenantIDContextKey))
 			follow := h.finishAgentQATurn(root, previous, source)
 			require.NotNil(t, follow)
 			defer follow.pendingHandoffCancel()
@@ -37,7 +37,7 @@ func TestU1PendingHTTPStopAndCutShareDurableUsage(t *testing.T) {
 			h.messageService = svc
 			h.usageAnalytics = service.NewUsageAnalyticsService(repository.NewUsageAnalyticsRepository(db))
 			msg := follow.assistantMessage
-			stream := &sseStreamContext{assistantMessage: msg, proofSealed: true}
+			stream := &sseStreamContext{assistantMessage: msg, proofSealed: true, analyticsTenantID: follow.session.TenantID}
 			frames := &capturingStreamManager{}
 			handler := NewAgentStreamHandler(follow.ctx, "s", msg.ID, msg.RequestID, 1, time.Now(), msg, frames, event.NewEventBus(), nil, nil, nil)
 			handler.streamContext, stream.streamHandler = stream, handler
@@ -98,7 +98,6 @@ func TestU1PendingHTTPStopAndCutShareDurableUsage(t *testing.T) {
 			api.PublishParsedUsage(parsed, types.TokenUsage{TotalTokens: 999}, true)
 			require.Equal(t, 7, book.Cut().Usage.TotalTokens, "late parser snapshots cannot change Cut")
 			h.persistFailureTerminal(root, stream)
-			require.NoError(t, handler.publishCompletion(root))
 			var history types.Message
 			require.NoError(t, db.First(&history, "id = ?", msg.ID).Error)
 			require.Equal(t, 7, history.Usage.TotalTokens)
@@ -118,18 +117,13 @@ func TestU1PendingHTTPStopAndCutShareDurableUsage(t *testing.T) {
 			require.NoError(t, db.First(&usage, "event_key = ?", "message:"+msg.ID).Error)
 			require.EqualValues(t, 7, usage.TotalTokens)
 			retryMessage := history
-			retryStream := &sseStreamContext{assistantMessage: &retryMessage}
+			retryStream := &sseStreamContext{assistantMessage: &retryMessage, analyticsTenantID: follow.session.TenantID}
 			retryStream.setFailureTerminal(history.ExecutionContext.ExecutionTerminal)
 			h.persistFailureTerminal(root, retryStream)
 			require.EqualValues(t, 1, countFailureAnalytics(t, db, msg.ID), "another stream retry cannot create another analytics row")
-			completions := 0
 			for _, frame := range frames.events {
-				if frame.Type == types.ResponseTypeComplete {
-					completions++
-					require.Equal(t, history.Usage, frame.Usage)
-				}
+				require.NotEqual(t, types.ResponseTypeComplete, frame.Type, "failed persistence path does not publish completion")
 			}
-			require.Equal(t, 1, completions)
 			before, err := json.Marshal(history)
 			require.NoError(t, err)
 			wrong := &types.AgentUsageSettlement{SessionID: "s", MessageID: msg.ID, RequestID: "A", TurnID: 99, Usage: &types.TokenUsage{TotalTokens: 999}}
