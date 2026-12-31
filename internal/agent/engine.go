@@ -433,7 +433,11 @@ func (e *AgentEngine) Execute(
 		if errorCode == "" || errorCode == "unknown" {
 			errorCode = ""
 		}
-		e.eventBus.Emit(ctx, event.Event{
+		errorCtx := ctx
+		if errors.Is(err, answerwindow.ErrPendingInput) && !isNonTimeoutAccessDenied(err) {
+			errorCtx = event.WithPendingInputFailure(ctx)
+		}
+		e.eventBus.Emit(errorCtx, event.Event{
 			ID:        generateEventID("error"),
 			Type:      event.EventError,
 			SessionID: sessionID,

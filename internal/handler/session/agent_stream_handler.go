@@ -710,6 +710,9 @@ func (h *AgentStreamHandler) handleError(ctx context.Context, evt event.Event) e
 	}
 	if s := h.streamContext; s != nil {
 		s.setFailureTerminal(h.failureTerminal)
+		if event.HasPendingInputFailure(ctx) && data.ErrorCode != "access_denied" {
+			s.pendingInputFailure.Store(true)
+		}
 	}
 
 	// Append error event to stream

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
@@ -819,6 +820,8 @@ type sseStreamContext struct {
 	// once per stream even if duplicate error/defer completion attempts run.
 	analyticsMu             sync.Mutex
 	failureAnalyticsClaimed bool
+	userStopped             atomic.Bool
+	pendingInputFailure     atomic.Bool
 }
 
 // claimFailureAnalytics reports whether this stream may record failed-turn
@@ -1062,7 +1065,8 @@ func (h *Handler) setupSSEStream(reqCtx *qaRequestContext, generateTitle bool, m
 	)
 
 	// Setup stop event handler
-	h.setupStopEventHandler(eventBus, reqCtx.sessionID, reqCtx.session.TenantID, reqCtx.assistantMessage, cancel)
+	h.setupStopEventHandler(eventBus, reqCtx.sessionID, reqCtx.session.TenantID,
+		reqCtx.assistantMessage, streamCtx.stopByUser)
 
 	// Watch for stop events independently of the client SSE connection so a
 	// user-requested stop reliably cancels generation even when the client
@@ -1694,34 +1698,8 @@ func (h *Handler) executeQA(reqCtx *qaRequestContext, mode qaMode, generateTitle
 				// treats a completed assistant as idle and would ClearLiveRun
 				// the old marker — exactly the new_run window. The follow-up
 				// SetLiveRun's first; this run's CAS ClearLiveRun then no-ops.
-				if streamCtx.asyncCtx.Err() != nil {
-					// The turn was cancelled — a user stop. Stopping means
-					// stopping: queued follow-ups are dropped rather than
-					// fired off as a brand-new run the user did not ask for.
-					injected := map[string]struct{}{}
-					if streamCtx.steerSink != nil {
-						injected = streamCtx.steerSink.InjectedIDs()
-					}
-					h.discardSteerBacklog(updateCtx, sessionID, streamCtx.assistantMessage.ID, injected)
-					h.completeStreamAssistantMessage(
-						updateCtx, streamCtx, reqCtx.query, reqCtx.userMessageID,
-					)
-				} else {
-					kicked := h.kickNextRunFromSteerBacklog(updateCtx, reqCtx, streamCtx)
-					h.completeStreamAssistantMessage(
-						updateCtx, streamCtx, reqCtx.query, reqCtx.userMessageID,
-					)
-					// A /steer that landed while we were completing still sits
-					// on this run. Claim it before ClearLiveRun so it is not
-					// stranded on a list nobody will drain.
-					if !kicked {
-						h.kickNextRunFromSteerBacklog(updateCtx, reqCtx, streamCtx)
-					}
-				}
-				if err := h.streamManager.ClearLiveRun(
-					updateCtx, sessionID, streamCtx.assistantMessage.ID,
-				); err != nil {
-					logger.Warnf(updateCtx, "live run cleanup failed for session %s: %v", sessionID, err)
+				if follow := h.finishAgentQATurn(updateCtx, reqCtx, streamCtx); follow != nil {
+					h.startSteerFollowUp(updateCtx, follow)
 				}
 				logger.Infof(streamCtx.asyncCtx, "Agent QA service completed for session: %s", sessionID)
 			}
@@ -1761,8 +1739,10 @@ func (h *Handler) executeQA(reqCtx *qaRequestContext, mode qaMode, generateTitle
 			// context cancellation. That is an expected outcome, not a failure:
 			// the stop event already notifies the client, so don't emit a
 			// spurious error event (which would otherwise show an error toast).
-			if streamCtx.asyncCtx.Err() != nil {
+			if streamCtx.userStopped.Load() {
 				logger.Infof(streamCtx.asyncCtx, "QA cancelled by user stop for session: %s", sessionID)
+			} else if streamCtx.asyncCtx.Err() != nil {
+				logger.Infof(streamCtx.asyncCtx, "QA ended after internal cancellation for session: %s", sessionID)
 			} else {
 				logger.ErrorWithFields(streamCtx.asyncCtx, serviceErr, nil)
 				streamCtx.eventBus.Emit(streamCtx.asyncCtx, event.Event{

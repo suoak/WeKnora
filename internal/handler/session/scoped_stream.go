@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/answerwindow"
+
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	eventbus "github.com/Tencent/WeKnora/internal/event"
@@ -421,6 +423,9 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 	for _, err := range cause {
 		denied = denied || errors.Is(err, access.ErrForbidden) || errors.Is(err, access.ErrUnauthorized) ||
 			access.IsNonTimeoutWebKnowledgeCoverageFailure(err)
+	}
+	if !denied && errors.Is(causes, answerwindow.ErrPendingInput) {
+		m.stream.pendingInputFailure.Store(true)
 	}
 	// Only a pending frame cancelled by its own verified phase timer can
 	// leave the authorization parent alive for the existing bounded finalizer.

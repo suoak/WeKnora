@@ -919,33 +919,8 @@ func (h *Handler) discardSteerBacklog(
 		len(backlog), sessionID)
 }
 
-// kickNextRunFromSteerBacklog drains steer messages that arrived after the
-// loop could no longer inject them (final answer already streaming, max
-// iterations reached, or a user stop) and starts a follow-up run with the
-// first message as its query. Remaining messages stay queued on the NEW run's
-// steer sub-list, so the follow-up run injects them at its own round
-// boundaries.
-//
-// The follow-up is published as the session's live run before this function
-// returns, so the finished run's subsequent ClearLiveRun cannot open a
-// window where POST /steer answers new_run. executeQA is started afterwards
-// and skips message creation that claimNextSteerFollowUp already did.
-//
-// Runs on the executeQA teardown path with a WithoutCancel context, so a
-// user-initiated stop doesn't cancel the follow-up run.
-func (h *Handler) kickNextRunFromSteerBacklog(
-	ctx context.Context,
-	prevReqCtx *qaRequestContext,
-	prevStreamCtx *sseStreamContext,
-) bool {
-	followUp, ok := h.claimNextSteerFollowUp(ctx, prevReqCtx, prevStreamCtx)
-	if !ok {
-		followUp, ok = h.claimNextSteerFollowUp(ctx, prevReqCtx, prevStreamCtx)
-	}
-	if !ok {
-		return false
-	}
-
+// Start only a follow-up already admitted and claimed by the QA teardown.
+func (h *Handler) startSteerFollowUp(ctx context.Context, followUp *qaRequestContext) {
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -954,7 +929,6 @@ func (h *Handler) kickNextRunFromSteerBacklog(
 		}()
 		h.executeQA(followUp, qaModeAgent, false)
 	}()
-	return true
 }
 
 // claimNextSteerFollowUp persists the follow-up turn and SetLiveRun's it so
