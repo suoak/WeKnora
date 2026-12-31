@@ -55,7 +55,9 @@ func ordinaryCoalesceFrames() (string, []types.StreamResponse) {
 	frames := make([]types.StreamResponse, 0, 25)
 	for i := 0; i < 24; i++ {
 		a, b := i*len(body)/24, (i+1)*len(body)/24
-		frames = append(frames, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: string(body[a:b])})
+		frames = append(frames, types.StreamResponse{
+			ResponseType: types.ResponseTypeAnswer, Content: string(body[a:b]),
+		})
 	}
 	frames = append(frames, types.StreamResponse{
 		ResponseType: types.ResponseTypeAnswer, Done: true, FinishReason: "stop",

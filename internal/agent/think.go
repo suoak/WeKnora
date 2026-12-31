@@ -687,7 +687,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 			thinkingOpen = false
 		}
 	}
-	emitAnswer := func(content string, candidateAt time.Time) {
+	emitAnswerNow := func(content string, candidateAt time.Time) {
 		if content == "" {
 			return
 		}
@@ -721,12 +721,34 @@ func (e *AgentEngine) streamThinkingToEventBus(
 			}
 		}
 	}
+	emitAnswer := emitAnswerNow
+	var ordinary *ordinaryAnswerCoalescer
+	var ordinaryWait *synthesisStreamWait
+	// Only an admitted ordinary answer window coalesces. Forced synthesis and
+	// legacy/non-window streams retain their original publication contracts.
+	if answerwindow.FromContext(ctx) != nil && event.HasPublicationCapture(ctx) {
+		ordinary = newOrdinaryAnswerCoalescer(ctx, emitAnswerNow)
+		defer ordinary.body.discard()
+		emitAnswer = ordinary.feed
+		ordinaryWait = ordinary.wait()
+	}
 
-	llmResult, err := e.streamLLMToEventBus(
+	llmResult, err := e.streamLLMToEventBusWithWait(
 		ctx,
 		messages,
 		opts,
 		func(chunk *types.StreamResponse, fullContent string) {
+			if ordinary != nil {
+				if ordinary.body.err != nil || ordinary.body.rejected {
+					return
+				}
+				boundary := chunk.ResponseType != types.ResponseTypeAnswer && chunk.ResponseType != ""
+				if boundary || len(chunk.ToolCalls) > 0 {
+					if !ordinary.boundary() {
+						return
+					}
+				}
+			}
 			if chunk.ResponseType == types.ResponseTypeToolCall && chunk.Data != nil {
 				toolCallID, _ := chunk.Data["tool_call_id"].(string)
 				toolName, _ := chunk.Data["tool_name"].(string)
@@ -816,12 +838,18 @@ func (e *AgentEngine) streamThinkingToEventBus(
 			// may block on live proof, so neither may move this candidate time.
 			candidateAt := time.Now()
 			if thinkPart != "" {
+				if ordinary != nil && !ordinary.boundary() {
+					return
+				}
 				thinkingOpen = true
 				emitThought(thinkPart, false)
 			}
 			emitAnswer(answerPart, candidateAt)
 			if chunk.Done {
 				if tailThought != "" {
+					if ordinary != nil && !ordinary.boundary() {
+						return
+					}
 					thinkingOpen = true
 					emitThought(tailThought, false)
 				}
@@ -829,10 +857,21 @@ func (e *AgentEngine) streamThinkingToEventBus(
 				closeThinking()
 			}
 		},
+		ordinaryWait,
 	)
+	if ordinary != nil && ordinary.body.err != nil {
+		return nil, ordinary.body.err
+	}
 	if err != nil {
 		logger.Errorf(ctx, "[Agent][Thinking] Iteration-%d failed: %v", iteration+1, err)
 		return nil, err
+	}
+	// EOF is not completion. Drain only after the original terminal/usage and
+	// error checks accepted the whole stream; all other exits discard the tail.
+	if ordinary != nil {
+		if err := ordinary.body.flush(); err != nil {
+			return nil, err
+		}
 	}
 
 	// Emit diagnostics: helps identify when answer content went to "thought" vs "final_answer" events
