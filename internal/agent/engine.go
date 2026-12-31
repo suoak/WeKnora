@@ -1279,16 +1279,18 @@ func (e *AgentEngine) runReActIteration(
 			streamCtx, timing = synthesistiming.Begin(streamCtx)
 			ctx = streamCtx
 			defer func() {
-				fields := timing.Close(retErr != nil, state.IsComplete)
-				for key, value := range window.DiagnosticFields(time.Now()) {
-					fields[key] = value
-				}
-				common.PipelineInfo(context.Background(), "Agent", "ordinary_window_timing", fields)
+				// Settle the existing opportunity and stop this window before
+				// synchronous diagnostic I/O can advance any deadline.
 				if window.NoFurtherRequests() {
 					turn := executionFromContext(ctx)
 					turn.finishSynthesis(retErr)
 				}
+				fields := timing.Close(retErr != nil, state.IsComplete)
+				for key, value := range window.DiagnosticFields(time.Now()) {
+					fields[key] = value
+				}
 				window.Close()
+				common.PipelineInfo(context.Background(), "Agent", "ordinary_window_timing", fields)
 			}()
 		}
 		resp, err = e.callLLMWithRetry(ctx, messagesPtr, tools, state, query, state.CurrentRound, sessionID)
