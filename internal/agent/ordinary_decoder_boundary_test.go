@@ -88,7 +88,8 @@ func TestOrdinaryProtocolAcrossDisplayBoundaries(t *testing.T) {
 							var token string
 							if protocol == "registered_reference" {
 								handle := e.modelContext.RegisterChunk(modelcontext.ChunkReference{
-									ChunkID: "synthetic-chunk", KnowledgeID: "synthetic-doc", KnowledgeBaseID: "synthetic-kb",
+									ChunkID: "synthetic-chunk", KnowledgeID: "synthetic-doc",
+									KnowledgeBaseID: "synthetic-kb",
 								})
 								token = `<ref id="` + handle + `"/>`
 							} else {
