@@ -799,7 +799,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 		ordinaryWait = ordinary.wait()
 	}
 
-	var sourceCandidateAt time.Time
+	var sourceCandidateAt, lastVisibleSourceAt time.Time
 	emitChunk := func(chunk *types.StreamResponse, fullContent string) {
 		if ordinary != nil {
 			if ordinary.body.err != nil {
@@ -895,6 +895,9 @@ func (e *AgentEngine) streamThinkingToEventBus(
 		// into the steps. Split out any inline <think> reasoning so it goes
 		// to the thought area instead.
 		var thinkPart, answerPart, tailThought, tailAnswer string
+		if strings.TrimSpace(chunk.Content) != "" {
+			lastVisibleSourceAt = sourceCandidateAt
+		}
 		if chunk.Content != "" {
 			thinkPart, answerPart = splitter.Feed(chunk.Content)
 		}
@@ -906,6 +909,9 @@ func (e *AgentEngine) streamThinkingToEventBus(
 		candidateAt := time.Now()
 		if !sourceCandidateAt.IsZero() {
 			candidateAt = sourceCandidateAt
+			if strings.TrimSpace(chunk.Content) == "" && !lastVisibleSourceAt.IsZero() {
+				candidateAt = lastVisibleSourceAt
+			}
 		}
 		if thinkPart != "" {
 			if ordinary != nil && !ordinary.boundary() {
@@ -951,19 +957,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 			ordinary.fail(err)
 			return err
 		}
-		timer, fire, abort := ordinaryWait.timer, ordinaryWait.fire, ordinaryWait.abort
-		ordinaryWait.timer = func() <-chan time.Time {
-			if display.blocked() {
-				return nil
-			}
-			return timer()
-		}
-		ordinaryWait.fire = func() error {
-			if display.blocked() {
-				return nil
-			}
-			return fire()
-		}
+		abort := ordinaryWait.abort
 		ordinaryWait.abort = func() { abort(); display.discard() }
 	}
 	llmResult, err := e.streamLLMToEventBusWithWait(ctx, messages, opts, emitChunk, ordinaryWait)

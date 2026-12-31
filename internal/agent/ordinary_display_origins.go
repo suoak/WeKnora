@@ -28,11 +28,12 @@ type ordinaryDisplayEvent struct {
 // frame, queue check, tool transition, terminal and usage record immediately.
 // Source parsing proceeds on this same goroutine; no callback runs in a worker.
 type ordinaryDisplayOrigins struct {
-	decoder *modelcontext.OriginStreamDecoder
-	emit    func(*types.StreamResponse, time.Time) error
-	times   map[uint64]time.Time
-	pending []ordinaryDisplayEvent
-	bytes   int
+	decoder  *modelcontext.OriginStreamDecoder
+	emit     func(*types.StreamResponse, time.Time) error
+	times    map[uint64]time.Time
+	pending  []ordinaryDisplayEvent
+	bytes    int
+	degraded bool
 }
 
 func (r *ordinaryDisplayOrigins) blockedBefore(origin uint64) bool {
@@ -42,10 +43,6 @@ func (r *ordinaryDisplayOrigins) blockedBefore(origin uint64) bool {
 		}
 	}
 	return false
-}
-
-func (r *ordinaryDisplayOrigins) blocked() bool {
-	return len(r.pending) > 0 && r.blockedBefore(r.pending[0].origin)
 }
 
 func (r *ordinaryDisplayOrigins) drain(origin uint64) error {
@@ -65,15 +62,23 @@ func (r *ordinaryDisplayOrigins) drain(origin uint64) error {
 }
 
 func (r *ordinaryDisplayOrigins) queue(chunk *types.StreamResponse, origin uint64, at time.Time) error {
-	if len(r.pending) >= ordinaryDisplayMaxEvents {
+	raw, err := json.Marshal(chunk)
+	if err != nil {
 		return errOrdinaryDisplayBoundary
 	}
-	// Deferred provider maps may otherwise be reused by a progressive emitter.
-	// Snapshot only a bounded display record; provenance is kept separately and
-	// is never placed in provider Data or serialized into an event.
-	raw, err := json.Marshal(chunk)
-	if err != nil || len(raw)+r.bytes > ordinaryDisplayMaxBytes {
-		return errOrdinaryDisplayBoundary
+	if r.degraded || len(r.pending) >= ordinaryDisplayMaxEvents || len(raw)+r.bytes > ordinaryDisplayMaxBytes {
+		// Only display order degrades: confirmed body flushes through the normal
+		// authorized callback, while undecided private parser bytes stay held.
+		// No raw-frame check, tool execution or terminal disposition is queued here.
+		r.degraded = true
+		for _, item := range r.pending {
+			if err := r.emit(&item.chunk, item.at); err != nil {
+				return err
+			}
+		}
+		r.pending = nil
+		r.bytes = 0
+		return r.emit(chunk, at)
 	}
 	copy := *chunk
 	copy.Data = cloneOrdinaryDisplayData(chunk.Data)
@@ -133,7 +138,18 @@ func (r *ordinaryDisplayOrigins) push(chunk *types.StreamResponse, spans []model
 			return err
 		}
 	}
+	// Parser stages can split one source frame into several adjacent spans.
+	// Reunite them before the first-visible-body decision so leading spaces
+	// of a visible original frame are not mistaken for a whitespace-only frame.
+	var grouped []modelcontext.OriginSpan
 	for _, span := range spans {
+		if len(grouped) > 0 && grouped[len(grouped)-1].Origin == span.Origin {
+			grouped[len(grouped)-1].Text += span.Text
+		} else {
+			grouped = append(grouped, span)
+		}
+	}
+	for _, span := range grouped {
 		if err := r.drain(span.Origin); err != nil {
 			return err
 		}
@@ -154,6 +170,9 @@ func (r *ordinaryDisplayOrigins) push(chunk *types.StreamResponse, spans []model
 		if err := r.emit(&copy, at); err != nil {
 			return err
 		}
+	}
+	if len(r.decoder.PendingOrigins()) == 0 {
+		r.degraded = false
 	}
 	keep := make(map[uint64]bool)
 	for _, source := range r.decoder.PendingOrigins() {
@@ -179,4 +198,5 @@ func (r *ordinaryDisplayOrigins) discard() {
 	r.times = nil
 	r.pending = nil
 	r.bytes = 0
+	r.degraded = false
 }
