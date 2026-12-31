@@ -350,7 +350,9 @@ func TestPendingInputHTTPStopSealedSourcePreventsQAHandoff(t *testing.T) {
 }
 
 func TestPendingInputUnknownHandoffRemainsHTTPVisibleWithoutGhostHistory(t *testing.T) {
-	for _, mode := range []string{"sql_failure", "sql_unknown", "cas_failure", "cas_unknown", "revoked_after_exchange"} {
+	for _, mode := range []string{
+		"sql_failure", "sql_unknown", "cas_failure", "cas_unknown", "revoked_after_exchange",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			h, root, previous, s, store, queue, session := pendingLifecycleFixture(t, mode)
 			follow := h.finishAgentQATurn(context.WithoutCancel(root), previous, s)
@@ -561,7 +563,8 @@ func TestPendingInputStartupUnknownNeverReplaysAndRemainsVisible(t *testing.T) {
 		}
 		row, readErr := store.GetMessage(root, "s", follow.assistantMessage.ID)
 		t.Logf("start_attempts=%d start_commits=%d unknown=%t QA_entries=%d GET_status=%d GET_ids=%v row_read=%t",
-			queue.starts.Load(), queue.startCommits.Load(), queue.fault.Load(), session.calls.Load(), response.Code, ids, readErr == nil)
+			queue.starts.Load(), queue.startCommits.Load(), queue.fault.Load(), session.calls.Load(),
+			response.Code, ids, readErr == nil)
 		require.Equal(t, int64(1), queue.starts.Load())
 		require.Equal(t, int64(1), queue.startCommits.Load())
 		require.True(t, queue.fault.Load())
@@ -573,7 +576,8 @@ func TestPendingInputStartupUnknownNeverReplaysAndRemainsVisible(t *testing.T) {
 		require.NotNil(t, row)
 		require.True(t, row.IsCompleted)
 		require.NotNil(t, row.ExecutionContext.ExecutionTerminal)
-		require.Nil(t, h.finishAgentQATurn(context.WithoutCancel(root), previous, s), "duplicate teardown cannot replay startup")
+		require.Nil(t, h.finishAgentQATurn(context.WithoutCancel(root), previous, s),
+			"duplicate teardown cannot replay startup")
 		require.Equal(t, int64(1), queue.startCommits.Load())
 	})
 }
