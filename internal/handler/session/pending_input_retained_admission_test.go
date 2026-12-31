@@ -66,7 +66,8 @@ func TestPendingInputExpiredRedisMarkerRetainsUnconfirmedStop(t *testing.T) {
 	response := pendingLifecycleHTTP(root, t, h, http.MethodPost, "/sessions/s/stop", `{"message_id":"m"}`)
 	require.Equal(t, http.StatusServiceUnavailable, response.Code)
 	require.EqualValues(t, 1, fault.hits.Load())
-	server.Del("pending-marker-expiry:s:live-run") // Expire only the independently retained marker key.
+	server.SetTTL("pending-marker-expiry:s:live-run", time.Second)
+	server.FastForward(time.Second) // Expire only the independently retained marker key.
 	live, run, err := manager.GetLiveRun(root, "s")
 	require.NoError(t, err)
 	require.Empty(t, live)
@@ -107,7 +108,9 @@ func TestPendingInputTrustedStopWatcherPreservesPersistedTerminalAndConfig(t *te
 		require.NotNil(t, follow)
 		allowExit := make(chan struct{})
 		var release sync.Once
-		qa := &pendingExitWaitingQA{pendingLifecycleSession: session, canceled: make(chan struct{}), allowExit: allowExit}
+		qa := &pendingExitWaitingQA{
+			pendingLifecycleSession: session, canceled: make(chan struct{}), allowExit: allowExit,
+		}
 		h.sessionService = qa
 		t.Cleanup(func() {
 			release.Do(func() { close(allowExit) })

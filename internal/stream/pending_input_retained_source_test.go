@@ -83,7 +83,8 @@ func TestPendingInputChainStopKeepsCompletedSourceFrames(t *testing.T) {
 					ID: "next", Type: types.ResponseTypeSteer, Content: "task B",
 					Data: map[string]interface{}{"delivery": "after"},
 				}}))
-				require.NoError(t, a.(interfaces.PendingInputLifecycle).FinishPendingInput(ctx, first, "owner-nonce", true))
+				require.NoError(t, a.(interfaces.PendingInputLifecycle).FinishPendingInput(
+					ctx, first, "owner-nonce", true))
 				key := first
 				key.SourceMessage, key.SourceRun, key.EventID = source, sourceRun, "next"
 				rows, err := a.(strictSteerReader).ReadSteerEventsStrict(ctx, "s", source)
