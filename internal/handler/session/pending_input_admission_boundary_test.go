@@ -163,12 +163,14 @@ func TestPendingInputOldStoppedReceiptDoesNotHideNewRunQueue(t *testing.T) {
 
 type pendingRedisStartACK struct {
 	*stream.RedisStreamManager
-	mode          string
-	committed     chan struct{}
-	release       chan struct{}
-	once          sync.Once
-	commits       atomic.Int64
-	confirmations atomic.Int64
+	mode               string
+	committed          chan struct{}
+	release            chan struct{}
+	once               sync.Once
+	commits            atomic.Int64
+	confirmations      atomic.Int64
+	confirmationFaults atomic.Int64
+	ackFaults          atomic.Int64
 }
 
 func (q *pendingRedisStartACK) StartPendingInput(ctx context.Context, key interfaces.PendingInputKey,
@@ -180,6 +182,7 @@ func (q *pendingRedisStartACK) StartPendingInput(ctx context.Context, key interf
 		close(q.committed)
 		<-q.release
 		if q.mode == "ack_unknown" {
+			q.ackFaults.Add(1)
 			return false, errors.New("fixture committed start acknowledgement lost")
 		}
 	}
@@ -191,6 +194,7 @@ func (q *pendingRedisStartACK) ConfirmPendingInputStartup(ctx context.Context, k
 ) (bool, error) {
 	q.confirmations.Add(1)
 	if q.mode == "confirmation_unknown" {
+		q.confirmationFaults.Add(1)
 		return false, errors.New("fixture persistent confirmation unavailable")
 	}
 	checker, ok := any(q.RedisStreamManager).(interface {
@@ -261,6 +265,13 @@ func TestPendingInputRedisHTTPStopDuringStartAcknowledgement(t *testing.T) {
 				state, err = b.LookupPendingInput(peerRoot, "s")
 				require.NoError(t, err)
 				require.Equal(t, "stopped", state.Phase)
+				_, target, targetRun := state.Key.IDs()
+				live, run, err := b.GetLiveRun(peerRoot, "s")
+				require.NoError(t, err)
+				require.Equal(t, target, live, "a blocked startup ACK is not an exit acknowledgement")
+				require.Equal(t, targetRun, run)
+				require.Error(t, peer.rejectIfOtherAgentRunLive(peerRoot, &qaRequestContext{sessionID: "s"}))
+				require.Contains(t, response.Body.String(), "Stop requested")
 			}
 			require.NoError(t, follow.ctx.Err(), "the second client shares no local cancellation chain")
 			release()
@@ -280,6 +291,16 @@ func TestPendingInputRedisHTTPStopDuringStartAcknowledgement(t *testing.T) {
 			if mode == "normal_ack" {
 				wantEntries = 1
 			}
+			if mode != "ack_unknown" {
+				require.Equal(t, int64(1), blocked.confirmations.Load(), "the entry hook was actually called once")
+			}
+			if mode == "confirmation_unknown" {
+				require.Equal(t, int64(1), blocked.confirmationFaults.Load(), "the failure was actually injected")
+			}
+			if mode == "ack_unknown" {
+				require.Equal(t, int64(1), blocked.ackFaults.Load())
+				require.Zero(t, blocked.confirmations.Load())
+			}
 			require.Equal(t, wantEntries, session.calls.Load(),
 				"known ACK grants one entry; Stop or unknown confirmation grants none")
 			if mode == "ack_unknown" || mode == "confirmation_unknown" {
@@ -296,10 +317,15 @@ func TestPendingInputRedisHTTPStopDuringStartAcknowledgement(t *testing.T) {
 				require.Equal(t, "second", body.Items[1].ID)
 				retained, err := b.LookupPendingInput(peerRoot, "s")
 				require.NoError(t, err)
+				require.NotNil(t, retained)
 				require.Equal(t, state.Key, retained.Key, "unknown entry retains the same stable identity")
-			}
-			if mode != "ack_unknown" {
-				require.Equal(t, int64(1), blocked.confirmations.Load())
+				require.Equal(t, state.Token, retained.Token)
+				won, err := b.StartPendingInput(peerRoot, state.Key, state.Token)
+				require.NoError(t, err)
+				require.False(t, won, "unknown acknowledgement cannot grant a second entry")
+				require.Nil(t, h.finishAgentQATurn(root, previous, s))
+				require.Equal(t, int64(1), blocked.commits.Load())
+				require.Equal(t, 2, store.created.n)
 			}
 		})
 	}
@@ -365,6 +391,32 @@ func TestPendingInputActiveOrdinaryStopUsesOriginalTeardown(t *testing.T) {
 		h.messageService, h.streamManager = wrapped, tracked
 		session.waitForStop = true
 		finished := make(chan struct{})
+		defer func() {
+			select {
+			case <-finished:
+				if req.streamCtx == nil {
+					return
+				}
+				select {
+				case <-req.streamCtx.stopWatcherDone:
+					return
+				default:
+				}
+			default:
+			}
+			// Only cleanup after observations/fatal assertions: never use this
+			// cancellation to establish the successful-stop assertions below.
+			_ = queue.AppendEvent(root, "s", "m", interfaces.StreamEvent{
+				ID: "fixture-cleanup", Type: types.ResponseType(event.EventStop), Done: true,
+			})
+			select {
+			case <-finished:
+			case <-time.After(2 * time.Second):
+				if req.streamCtx != nil && req.streamCtx.cancel != nil {
+					req.streamCtx.cancel()
+				}
+			}
+		}()
 		go func() { h.executeQA(req, qaModeAgent, false); close(finished) }()
 		synctest.Wait()
 		var live context.Context
@@ -431,6 +483,18 @@ func TestPendingInputScopedStopMissingCapabilityRetainsQueue(t *testing.T) {
 			defer follow.pendingHandoffCancel()
 			before, err := queue.ReadSteerEventsStrict(root, "s", "m")
 			require.NoError(t, err)
+			tracked := &pendingOrdinaryQueue{pendingLifecycleQueue: queue}
+			h.streamManager = tracked
+			sourceBefore, _, err := queue.GetEvents(root, "s", "m", 0)
+			require.NoError(t, err)
+			targetBefore, _, err := queue.GetEvents(root, "s", follow.assistantMessage.ID, 0)
+			require.NoError(t, err)
+			rowBefore, err := store.GetMessageStreamAuth(root, "s", follow.assistantMessage.ID)
+			require.NoError(t, err)
+			clearsBefore, finalizesBefore := store.clears, store.finalizeCalls
+			updatesBefore := store.messageUpdates
+			sourceRowBefore, err := store.GetMessageStreamAuth(root, "s", "m")
+			require.NoError(t, err)
 			if sealOnly {
 				h.messageService = &pendingMissingFailureTerminal{
 					MessageService: store, MessageStreamEvidenceService: store,
@@ -440,9 +504,25 @@ func TestPendingInputScopedStopMissingCapabilityRetainsQueue(t *testing.T) {
 			}
 			response := pendingLifecycleHTTP(root, t, h, http.MethodPost, "/sessions/s/stop", `{"message_id":"m"}`)
 			require.Equal(t, http.StatusServiceUnavailable, response.Code)
+			require.Zero(t, tracked.lifecycleStops.Load())
 			after, err := queue.ReadSteerEventsStrict(root, "s", "m")
 			require.NoError(t, err)
 			require.Equal(t, before, after, "missing capability cannot consume the prepared input")
+			sourceAfter, _, err := queue.GetEvents(root, "s", "m", 0)
+			require.NoError(t, err)
+			targetAfter, _, err := queue.GetEvents(root, "s", follow.assistantMessage.ID, 0)
+			require.NoError(t, err)
+			require.Equal(t, sourceBefore, sourceAfter, "no source Stop was appended")
+			require.Equal(t, targetBefore, targetAfter, "no target Stop was appended")
+			rowAfter, err := store.GetMessageStreamAuth(root, "s", follow.assistantMessage.ID)
+			require.NoError(t, err)
+			require.Equal(t, rowBefore, rowAfter)
+			require.Equal(t, clearsBefore, store.clears)
+			require.Equal(t, finalizesBefore, store.finalizeCalls)
+			require.Equal(t, updatesBefore, store.messageUpdates)
+			sourceRowAfter, err := store.GetMessageStreamAuth(root, "s", "m")
+			require.NoError(t, err)
+			require.Equal(t, sourceRowBefore, sourceRowAfter)
 			state, err := queue.LookupPendingInput(root, "s")
 			require.NoError(t, err)
 			require.Equal(t, "prepared", state.Phase)
