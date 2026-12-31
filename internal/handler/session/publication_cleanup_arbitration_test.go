@@ -75,7 +75,21 @@ func TestPublicationCleanupReadbackArbitratesDenialWithoutLosingStateProtection(
 				}
 				work, done := event.PublicationContext(phase, parent)
 				defer done()
+				deadline, bounded := work.Deadline()
+				require.True(t, bounded)
+				require.Equal(t, start.Add(12*time.Second), deadline)
+				require.NoError(t, work.Err())
 				time.Sleep(3 * time.Second)
+				// Reaching the clock boundary does not order the deadline callback
+				// before this goroutine. Observe the read only after real cancellation.
+				<-work.Done()
+				require.Equal(t, deadline, time.Now())
+				winner := window.OverallDeadlineCause()
+				require.NotNil(t, winner)
+				require.Same(t, winner, context.Cause(phase))
+				require.Same(t, winner, context.Cause(work))
+				require.ErrorIs(t, winner, context.DeadlineExceeded)
+				require.NoError(t, parent.Err())
 				read := event.ObservePublicationRead(work, context.Canceled)
 				cause := event.BindOverallPublicationReadDeadline(work, read, time.Now())
 				require.True(t, event.IsOverallPublicationReadDeadline(work, cause))

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Tencent/WeKnora/internal/answerwindow"
 	"github.com/Tencent/WeKnora/internal/application/access"
@@ -168,28 +169,50 @@ func TestOrdinaryAnswerCoalesceSegmentOrderAndUTF8(t *testing.T) {
 		defer window.Close()
 		var body strings.Builder
 		var order []string
+		var publications []string
+		var answerID string
+		lastAnswer := false
 		e.eventBus.On(event.EventAgentFinalAnswer, func(_ context.Context, evt event.Event) error {
 			data := evt.Data.(event.AgentFinalAnswerData)
 			require.LessOrEqual(t, len(data.Content), 2048)
+			require.True(t, utf8.ValidString(data.Content))
+			if answerID == "" {
+				answerID = evt.ID
+			}
+			require.Equal(t, answerID, evt.ID)
+			publications = append(publications, data.Content)
 			body.WriteString(data.Content)
-			order = append(order, data.Content)
+			// A decoder-held res:// prefix can split a source's prose into
+			// several writes. Compare complete body segments between displays,
+			// while keeping every actual publication's bounds checked above.
+			if lastAnswer {
+				order[len(order)-1] += data.Content
+			} else {
+				order = append(order, data.Content)
+			}
+			lastAnswer = true
 			return nil
 		})
 		e.eventBus.On(event.EventAgentThought, func(_ context.Context, evt event.Event) error {
 			if evt.Data.(event.AgentThoughtData).Content != "" {
 				order = append(order, "thought")
+				lastAnswer = false
 			}
 			return nil
 		})
 		e.eventBus.On(event.EventAgentToolCall, func(context.Context, event.Event) error {
 			order = append(order, "tool")
+			lastAnswer = false
 			return nil
 		})
 		response, err := e.streamThinkingToEventBus(ctx, emptyMessages(), nil, 0, "s")
 		require.NoError(t, err)
 		require.Equal(t, "firstbeforeafter"+large, body.String())
 		require.Equal(t, body.String(), response.Content)
-		require.Equal(t, []string{"first", "before", "thought", "after", "tool"}, order[:5])
+		require.Equal(t, answerID, response.AnswerEventID)
+		require.GreaterOrEqual(t, len(publications), 2)
+		require.Equal(t, []string{"first", "before"}, publications[:2])
+		require.Equal(t, []string{"firstbefore", "thought", "after", "tool", large}, order)
 	})
 }
 
