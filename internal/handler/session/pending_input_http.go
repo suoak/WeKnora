@@ -1,0 +1,178 @@
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+func (h *Handler) listRetainedPending(ctx context.Context, c *gin.Context, owned *types.Session) bool {
+	lifecycle, ok := h.streamManager.(interfaces.PendingInputLifecycle)
+	if !ok {
+		return false
+	}
+	state, err := lifecycle.LookupPendingInput(ctx, owned.ID)
+	if err != nil {
+		pendingHTTPUnknown(c)
+		return true
+	}
+	reader, strict := h.streamManager.(interface {
+		ReadSteerEventsStrict(context.Context, string, string) ([]interfaces.StreamEvent, error)
+	})
+	source, phase := "", "pending"
+	if state != nil {
+		if state.Key.TenantID != owned.TenantID || state.Key.OwnerID != owned.UserID ||
+			state.Key.SessionID != owned.ID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Pending input is unavailable"})
+			return true
+		}
+		source, phase = state.Key.SourceMessage, state.Phase
+	} else {
+		live, _, lookupErr := h.streamManager.GetLiveRun(ctx, owned.ID)
+		if lookupErr != nil {
+			pendingHTTPUnknown(c)
+			return true
+		}
+		if live == "" {
+			return false
+		}
+		row, lookupErr := h.messageService.GetMessage(ctx, owned.ID, live)
+		if lookupErr != nil {
+			pendingHTTPUnknown(c)
+			return true
+		}
+		if row == nil || !row.IsCompleted || row.ExecutionContext.KnowledgeEvidenceVerified ||
+			row.ExecutionContext.KnowledgeScope == nil {
+			return false
+		}
+		source = live
+	}
+	if !strict {
+		pendingHTTPUnknown(c)
+		return true
+	}
+	rows, err := reader.ReadSteerEventsStrict(ctx, owned.ID, source)
+	if err != nil {
+		pendingHTTPUnknown(c)
+		return true
+	}
+	if state == nil && len(rows) == 0 {
+		return false
+	}
+	if state != nil && state.Issued {
+		_, target, _ := state.Key.IDs()
+		more, readErr := reader.ReadSteerEventsStrict(ctx, owned.ID, target)
+		if readErr != nil {
+			pendingHTTPUnknown(c)
+			return true
+		}
+		seen := make(map[string]bool)
+		for _, row := range rows {
+			if !steerEventConsumed(row) {
+				seen[row.ID] = true
+			}
+		}
+		for _, row := range more {
+			if !seen[row.ID] {
+				rows = append(rows, row)
+				seen[row.ID] = true
+			}
+		}
+	}
+	if state != nil {
+		after, readErr := lifecycle.LookupPendingInput(ctx, owned.ID)
+		if readErr != nil || after == nil || after.Key != state.Key || after.Token != state.Token ||
+			after.Phase != state.Phase || after.Issued != state.Issued {
+			pendingHTTPUnknown(c)
+			return true
+		}
+	}
+	items := pendingSteerQueueItems(rows, nil)
+	if state != nil && state.Phase == "complete" && len(items) == 0 {
+		return false
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true, "assistant_message_id": source,
+		"items": items, "pending_input_state": phase, "next_action": "stop_then_resubmit",
+	})
+	return true
+}
+
+func pendingHTTPUnknown(c *gin.Context) {
+	c.JSON(http.StatusServiceUnavailable, gin.H{
+		"error": "Pending input could not be verified; reload before continuing",
+	})
+}
+
+func (h *Handler) stopRetainedPending(ctx context.Context, c *gin.Context, owned *types.Session,
+	message *types.Message, stop interfaces.StreamEvent,
+) bool {
+	lifecycle, ok := h.streamManager.(interfaces.PendingInputLifecycle)
+	if !ok {
+		return false
+	}
+	key := interfaces.PendingInputKey{
+		TenantID: owned.TenantID, OwnerID: owned.UserID, SessionID: owned.ID,
+		SourceMessage: message.ID, SourceRun: message.RequestID,
+	}
+	state, handled, err := lifecycle.StopPendingInput(ctx, key, stop)
+	if err != nil {
+		pendingHTTPUnknown(c)
+		return true
+	}
+	if !handled {
+		return false
+	}
+	proofs, ok := h.messageService.(interfaces.MessageStreamEvidenceService)
+	if !ok {
+		pendingHTTPUnknown(c)
+		return true
+	}
+	bindings := [][2]string{{state.Key.SourceMessage, state.Key.SourceRun}}
+	if state.Key.Valid() {
+		_, target, run := state.Key.IDs()
+		bindings = append(bindings, [2]string{target, run})
+	}
+	for _, binding := range bindings {
+		row, readErr := proofs.GetMessageStreamAuth(ctx, owned.ID, binding[0])
+		if errors.Is(readErr, gorm.ErrRecordNotFound) {
+			continue
+		}
+		if readErr != nil || row == nil || row.ID != binding[0] || row.SessionID != owned.ID ||
+			row.RequestID != binding[1] || row.Role != "assistant" {
+			pendingHTTPUnknown(c)
+			return true
+		}
+		if row.IsCompleted && row.ExecutionContext.KnowledgeEvidenceVerified {
+			continue
+		}
+		if err := proofs.ClearMessageEvidence(ctx, owned.ID, binding[0]); err != nil {
+			pendingHTTPUnknown(c)
+			return true
+		}
+		payload, marshalErr := json.Marshal(&types.MessageExecutionTerminal{
+			State: types.MessageExecutionTerminalStateFailed, Code: "cancelled", Stage: "agent_execution",
+			StopReason: "parent_cancelled", RequestID: binding[1],
+		})
+		if marshalErr != nil || proofs.FinalizeMessageFailure(ctx, owned.ID, binding[0], binding[1], payload) != nil {
+			pendingHTTPUnknown(c)
+			return true
+		}
+	}
+	if release, ok := h.streamManager.(interfaces.PendingInputClaimer); ok {
+		for _, binding := range bindings {
+			if err := release.ReleasePendingInputSource(ctx, owned.ID, binding[0], binding[1]); err != nil {
+				pendingHTTPUnknown(c)
+				return true
+			}
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Generation stopped"})
+	return true
+}

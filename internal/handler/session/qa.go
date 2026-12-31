@@ -120,7 +120,9 @@ type qaRequestContext struct {
 	turnLeaseHeld bool
 	// Installed only for a definite pending-input handoff winner. An explicit
 	// stop on its original round cancels startup and the successor as well.
-	pendingHandoffCancel context.CancelFunc
+	pendingHandoffCancel  context.CancelFunc
+	pendingLifecycleKey   *interfaces.PendingInputKey
+	pendingLifecycleToken string
 }
 
 // buildQARequest converts the qaRequestContext into a types.QARequest for service invocation.
@@ -828,6 +830,7 @@ type sseStreamContext struct {
 	pendingInputDenied      atomic.Bool
 	pendingHandoffMu        sync.Mutex
 	pendingHandoffCancel    context.CancelFunc
+	stopWatcherDone         <-chan struct{}
 }
 
 // claimFailureAnalytics reports whether this stream may record failed-turn
@@ -1045,10 +1048,7 @@ func (h *Handler) setupSSEStream(reqCtx *qaRequestContext, generateTitle bool, m
 		)
 		reqCtx.steerSink = streamCtx.steerSink
 
-		if err := h.streamManager.SetLiveRun(
-			logger.CloneContext(baseCtx), reqCtx.sessionID,
-			reqCtx.assistantMessage.ID, reqCtx.requestID,
-		); err != nil {
+		if err := h.publishPendingOrLiveRun(baseCtx, reqCtx); err != nil {
 			logger.ErrorWithFields(reqCtx.ctx, err, map[string]interface{}{
 				"session_id": reqCtx.sessionID,
 			})
@@ -1083,7 +1083,14 @@ func (h *Handler) setupSSEStream(reqCtx *qaRequestContext, generateTitle bool, m
 	// background goroutine, whereas AgentQA blocks until done). Use a
 	// connection-independent context derived from baseCtx so it survives the
 	// client disconnect.
-	h.startStopWatcher(logger.CloneContext(baseCtx), reqCtx.sessionID, reqCtx.assistantMessage.ID, eventBus)
+	watchCtx := logger.CloneContext(baseCtx)
+	if reqCtx.pendingLifecycleKey != nil {
+		// The trusted handoff already owns a connection-independent lifetime.
+		// Its AgentQA is blocking, so the existing exit defer cancels this
+		// watcher even when no terminal append could be acknowledged.
+		watchCtx = asyncCtx
+	}
+	streamCtx.stopWatcherDone = h.startStopWatcher(watchCtx, reqCtx.sessionID, reqCtx.assistantMessage.ID, eventBus)
 
 	// Setup stream handler
 	streamCtx.streamHandler = h.setupStreamHandler(asyncCtx, reqCtx.sessionID, reqCtx.assistantMessage.ID,
@@ -1421,6 +1428,18 @@ func (h *Handler) rollbackTurnMessages(ctx context.Context, reqCtx *qaRequestCon
 }
 
 func (h *Handler) rejectIfOtherAgentRunLive(ctx context.Context, reqCtx *qaRequestContext) error {
+	if reqCtx.pendingLifecycleKey != nil {
+		return h.checkPendingStartup(ctx, reqCtx)
+	}
+	if lifecycle, ok := h.streamManager.(interfaces.PendingInputLifecycle); ok {
+		state, err := lifecycle.LookupPendingInput(ctx, reqCtx.sessionID)
+		if err != nil {
+			return errors.NewServiceUnavailableError("Pending input could not be verified")
+		}
+		if state != nil && state.Phase != "complete" && state.Phase != "stopped" {
+			return errors.NewConflictError("Pending input needs review; stop it before submitting another task")
+		}
+	}
 	liveID, _, err := h.streamManager.GetLiveRun(ctx, reqCtx.sessionID)
 	if err != nil {
 		return errors.NewServiceUnavailableError("Failed to look up running turn")
@@ -1734,7 +1753,9 @@ func (h *Handler) executeQA(reqCtx *qaRequestContext, mode qaMode, generateTitle
 			serviceErr = h.sessionService.KnowledgeQA(streamCtx.asyncCtx, qaReq, streamCtx.eventBus)
 		} else {
 			stageName = "agent_execution"
-			serviceErr = h.sessionService.AgentQA(streamCtx.asyncCtx, qaReq, streamCtx.eventBus)
+			if serviceErr = h.issuePendingStartup(streamCtx.asyncCtx, reqCtx, qaReq); serviceErr == nil {
+				serviceErr = h.sessionService.AgentQA(streamCtx.asyncCtx, qaReq, streamCtx.eventBus)
+			}
 		}
 
 		if serviceErr != nil {

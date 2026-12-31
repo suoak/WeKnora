@@ -92,12 +92,24 @@ func (h *Handler) finishAgentQATurn(ctx context.Context,
 			h.discardSteerBacklog(ctx, req.sessionID, s.assistantMessage.ID, injected)
 		}
 		h.completeStreamAssistantMessage(ctx, s, req.query, req.userMessageID)
-		// Clear only the original marker. An uncertain claim may already point
-		// at its stable destination and must never be rolled back or replayed.
-		if claim, ok := h.streamManager.(interfaces.PendingInputClaimer); ok {
-			_ = claim.ReleasePendingInputSource(ctx, req.sessionID, s.assistantMessage.ID, req.requestID)
-		}
+		// Keep the source and its retained receipt reachable until an explicit
+		// stop or verified completion resolves the pending input.
 		return follow
+	}
+	if req.pendingLifecycleKey != nil {
+		// A legacy overwrite claim must not consume the next task before this
+		// trusted successor's completed proof is actually persisted.
+		h.completeStreamAssistantMessage(ctx, s, req.query, req.userMessageID)
+		if !h.finishPendingExit(ctx, req) {
+			return nil
+		}
+		switch h.steerExitMode(ctx, req, s) {
+		case steerExitDiscard:
+			h.discardSteerBacklog(ctx, req.sessionID, s.assistantMessage.ID, nil)
+		case steerExitFollowUp:
+			return h.claimPendingInputFollowUp(ctx, req, s)
+		}
+		return nil
 	}
 	var follow *qaRequestContext
 	claim := func() *qaRequestContext {

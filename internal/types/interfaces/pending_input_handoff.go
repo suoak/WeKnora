@@ -48,3 +48,25 @@ type PendingInputClaimer interface {
 	PendingInputStopped(context.Context, string, string) (bool, error)
 	ReleasePendingInputSource(context.Context, string, string, string) error
 }
+
+// PendingInputState is a retained control receipt, never an authorization grant
+// or proof that a provider request succeeded. Issued includes an unknown start.
+type PendingInputState struct {
+	Key        PendingInputKey `json:"key"`
+	Token      string          `json:"token"`
+	Phase      string          `json:"phase"`
+	Issued     bool            `json:"issued"`
+	Digest     string          `json:"digest"`
+	Selected   []string        `json:"selected"`
+	StorageRaw string          `json:"-"`
+}
+
+// PendingInputLifecycle keeps preparation, single issuance and HTTP stop on one
+// backend gate. A failed/unknown operation never grants another issuance.
+type PendingInputLifecycle interface {
+	PreparePendingInput(context.Context, PendingInputKey, string, []StreamEvent, []StreamEvent) (bool, error)
+	StartPendingInput(context.Context, PendingInputKey, string) (bool, error)
+	FinishPendingInput(context.Context, PendingInputKey, string, bool) error
+	LookupPendingInput(context.Context, string) (*PendingInputState, error)
+	StopPendingInput(context.Context, PendingInputKey, StreamEvent) (*PendingInputState, bool, error)
+}

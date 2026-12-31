@@ -1,0 +1,118 @@
+package session
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/Tencent/WeKnora/internal/application/access"
+	apperrors "github.com/Tencent/WeKnora/internal/errors"
+	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+)
+
+func (h *Handler) checkPendingStartup(ctx context.Context, req *qaRequestContext) error {
+	lifecycle, ok := h.streamManager.(interfaces.PendingInputLifecycle)
+	if !ok || req.pendingLifecycleKey == nil {
+		return access.ErrForbidden
+	}
+	key := *req.pendingLifecycleKey
+	state, err := lifecycle.LookupPendingInput(ctx, req.sessionID)
+	if err != nil {
+		return err
+	}
+	_, target, run := key.IDs()
+	if state == nil || state.Key != key || state.Token != req.pendingLifecycleToken || state.Phase != "prepared" ||
+		req.assistantMessage == nil || req.assistantMessage.ID != target || req.requestID != run ||
+		req.assistantMessage.RequestID != run || req.assistantMessage.SessionID != key.SessionID {
+		return apperrors.NewConflictError("Pending input was stopped or needs review")
+	}
+	return ctx.Err()
+}
+
+func (h *Handler) publishPendingOrLiveRun(ctx context.Context, req *qaRequestContext) error {
+	if req.pendingLifecycleKey != nil {
+		return h.checkPendingStartup(ctx, req)
+	}
+	return h.streamManager.SetLiveRun(logger.CloneContext(ctx), req.sessionID, req.assistantMessage.ID, req.requestID)
+}
+
+func (h *Handler) issuePendingStartup(ctx context.Context, req *qaRequestContext, qa *types.QARequest) error {
+	if req.pendingLifecycleKey == nil {
+		return nil
+	}
+	if err := h.checkPendingStartup(ctx, req); err != nil {
+		return err
+	}
+	// Do not mutate req while the existing UI memo goroutine reads it.
+	fresh := *req
+	if err := h.refreshSteerKnowledgeScope(ctx, &fresh, nil); err != nil {
+		return err
+	}
+	if !knowledgeScopesEquivalent(req.knowledgeScope, fresh.knowledgeScope) {
+		return access.ErrForbidden
+	}
+	lifecycle := h.streamManager.(interfaces.PendingInputLifecycle)
+	won, err := lifecycle.StartPendingInput(ctx, *req.pendingLifecycleKey, req.pendingLifecycleToken)
+	if err != nil {
+		return err
+	} // Lost acknowledgement is not permission to enter QA.
+	if !won {
+		return apperrors.NewConflictError("Pending input was stopped or needs review")
+	}
+	qa.CustomAgent, qa.KnowledgeScope = fresh.customAgent, fresh.knowledgeScope.Clone()
+	qa.KnowledgeScopeAdmitted = fresh.knowledgeScopeAdmitted
+	return ctx.Err()
+}
+
+// A never-issued draft can be sealed even when its create acknowledgement was
+// lost. Exact stable IDs, owner-scoped service checks and the original seal /
+// terminal methods are reused; a successful verified row is never touched.
+func (h *Handler) sealUnstartedPending(ctx context.Context, req *qaRequestContext) {
+	proofs, ok := h.messageService.(interfaces.MessageStreamEvidenceService)
+	if !ok || req.pendingLifecycleKey == nil {
+		return
+	}
+	key := *req.pendingLifecycleKey
+	_, id, run := key.IDs()
+	row, err := proofs.GetMessageStreamAuth(ctx, key.SessionID, id)
+	if err != nil || row == nil || row.ID != id || row.RequestID != run || row.Role != "assistant" ||
+		row.SessionID != key.SessionID || row.IsCompleted && row.ExecutionContext.KnowledgeEvidenceVerified {
+		return
+	}
+	if err := proofs.ClearMessageEvidence(ctx, key.SessionID, id); err != nil {
+		return
+	}
+	payload, err := json.Marshal(&types.MessageExecutionTerminal{
+		State: types.MessageExecutionTerminalStateFailed, Code: "execution_error",
+		Stage: "agent_execution", RequestID: run,
+	})
+	if err != nil {
+		return
+	}
+	_ = proofs.FinalizeMessageFailure(ctx, key.SessionID, id, run, payload)
+}
+
+func (h *Handler) finishPendingExit(ctx context.Context, req *qaRequestContext) bool {
+	if req.pendingLifecycleKey == nil {
+		return false
+	}
+	lifecycle, ok := h.streamManager.(interfaces.PendingInputLifecycle)
+	if !ok {
+		return false
+	}
+	proofs, ok := h.messageService.(interfaces.MessageStreamEvidenceService)
+	if !ok {
+		return false
+	}
+	key := *req.pendingLifecycleKey
+	_, id, run := key.IDs()
+	row, err := proofs.GetMessageStreamAuth(ctx, key.SessionID, id)
+	success := err == nil && row != nil && row.ID == id && row.RequestID == run && row.SessionID == key.SessionID &&
+		row.Role == "assistant" && row.IsCompleted && row.ExecutionContext.KnowledgeEvidenceVerified &&
+		row.ExecutionContext.ExecutionTerminal == nil
+	if !success {
+		h.sealUnstartedPending(ctx, req)
+	}
+	return lifecycle.FinishPendingInput(ctx, key, req.pendingLifecycleToken, success) == nil && success
+}

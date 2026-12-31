@@ -780,9 +780,14 @@ func (h *Handler) ListSteerMessages(c *gin.Context) {
 		return
 	}
 
-	if _, err := h.sessionService.GetOwnedSession(ctx, sessionID); err != nil {
+	owned, err := h.sessionService.GetOwnedSession(ctx, sessionID)
+	if err != nil {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{"session_id": sessionID})
 		_ = c.Error(errors.NewNotFoundError("Session not found"))
+		return
+	}
+
+	if h.listRetainedPending(ctx, c, owned) {
 		return
 	}
 
@@ -924,6 +929,7 @@ func (h *Handler) startSteerFollowUp(ctx context.Context, followUp *qaRequestCon
 	go func() {
 		if followUp.pendingHandoffCancel != nil {
 			defer followUp.pendingHandoffCancel()
+			defer h.finishPendingExit(context.WithoutCancel(followUp.ctx), followUp)
 			if followUp.ctx.Err() != nil {
 				return
 			}
@@ -977,6 +983,7 @@ func (h *Handler) claimNextSteerFollowUp(
 	followUp := *prevReqCtx
 	followUp.ctx = ctx
 	followUp.pendingHandoffCancel = nil // Only a fresh trusted atomic handoff may install this capability.
+	followUp.pendingLifecycleKey, followUp.pendingLifecycleToken = nil, ""
 	followUp.query = first.Content
 	followUp.userInput = first.Content
 	followUp.requestID = uuid.New().String()

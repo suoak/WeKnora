@@ -8,6 +8,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/google/uuid"
 )
 
 // The normal SSE clone intentionally outlives a disconnected HTTP request.
@@ -27,7 +28,7 @@ func (h *Handler) claimPendingInputFollowUp(ctx context.Context,
 	previous *qaRequestContext, s *sseStreamContext,
 ) (ret *qaRequestContext) {
 	store, supported := h.messageService.(interfaces.PendingInputMessageStore)
-	claim, canClaim := h.streamManager.(interfaces.PendingInputClaimer)
+	lifecycle, canClaim := h.streamManager.(interfaces.PendingInputLifecycle)
 	reader, strict := h.streamManager.(interface {
 		ReadSteerEventsStrict(context.Context, string, string) ([]interfaces.StreamEvent, error)
 	})
@@ -70,12 +71,21 @@ func (h *Handler) claimPendingInputFollowUp(ctx context.Context,
 		return nil
 	}
 	child, cancel := context.WithCancel(ctx)
+	token := uuid.NewString()
+	var follow qaRequestContext
+	attempted, persisted := false, false
 	defer func() {
 		if ret == nil {
+			if persisted {
+				h.sealUnstartedPending(ctx, &follow)
+			}
+			if attempted {
+				_ = lifecycle.FinishPendingInput(ctx, key, token, false)
+			}
 			cancel()
 		}
 	}()
-	follow := *previous
+	follow = *previous
 	follow.ctx = child
 	follow.pendingHandoffCancel = cancel
 	follow.query, follow.userInput = backlog[0].Content, backlog[0].Content
@@ -122,6 +132,17 @@ func (h *Handler) claimPendingInputFollowUp(ctx context.Context,
 				child.Value(types.WebKnowledgeAccessContextKey) != nil,
 		},
 	}
+	follow.pendingLifecycleKey, follow.pendingLifecycleToken = &key, token
+	attempted = true
+	winner, err := lifecycle.PreparePendingInput(follow.ctx, key, token, all, backlog)
+	if err != nil || !winner {
+		return nil
+	}
+	// Reserve before touching history, then recheck the full explicit scope.
+	if err := h.refreshSteerKnowledgeScope(follow.ctx, &follow, backlog[0].Data); err != nil {
+		return nil
+	}
+	persisted = true
 	savedUser, savedAssistant, err := store.PersistPendingInputPair(follow.ctx, key, user, follow.assistantMessage)
 	if err != nil || savedUser == nil || savedAssistant == nil || savedUser.ID != userID ||
 		savedAssistant.ID != assistantID || savedUser.SessionID != key.SessionID ||
@@ -135,10 +156,6 @@ func (h *Handler) claimPendingInputFollowUp(ctx context.Context,
 	follow.userCreatedAt, follow.assistantMessage = savedUser.CreatedAt, savedAssistant
 	if h.steerExitMode(ctx, previous, s) != steerExitFollowUp {
 		return nil
-	}
-	winner, err := claim.ClaimPendingInput(follow.ctx, key, all, backlog)
-	if err != nil || !winner {
-		return nil // Unknown may have changed the marker. Leave it and its reserved first event for reconciliation.
 	}
 	s.pendingHandoffMu.Lock()
 	stopped := s.userStopped.Load() || s.pendingHandoffCancel != nil

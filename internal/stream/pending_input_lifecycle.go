@@ -1,0 +1,732 @@
+package stream
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"slices"
+
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/redis/go-redis/v9"
+)
+
+var (
+	_ interfaces.PendingInputLifecycle = (*MemoryStreamManager)(nil)
+	_ interfaces.PendingInputLifecycle = (*RedisStreamManager)(nil)
+)
+
+func pendingDigest(raw []string) string {
+	encoded, _ := json.Marshal(raw)
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:])
+}
+
+func copyPendingState(state *interfaces.PendingInputState) *interfaces.PendingInputState {
+	if state == nil {
+		return nil
+	}
+	out := *state
+	out.Selected = slices.Clone(state.Selected)
+	return &out
+}
+
+func preparedState(key interfaces.PendingInputKey, token string, snapshot, backlog []interfaces.StreamEvent) (
+	*interfaces.PendingInputState, []string, error,
+) {
+	_, target, _ := key.IDs()
+	if token == "" || target == key.SourceMessage {
+		return nil, nil, errPendingHandoff
+	}
+	raw, _, _, err := pendingTransfer(key, snapshot, backlog)
+	if err != nil {
+		return nil, nil, err
+	}
+	state := &interfaces.PendingInputState{Key: key, Token: token, Phase: "prepared", Digest: pendingDigest(raw)}
+	for _, row := range backlog {
+		state.Selected = append(state.Selected, row.ID)
+	}
+	return state, raw, nil
+}
+
+func pendingRows(raw []string) ([]interfaces.StreamEvent, error) {
+	rows := make([]interfaces.StreamEvent, 0, len(raw))
+	for _, item := range raw {
+		row, err := strictSteerRecord([]byte(item))
+		if err != nil {
+			return nil, err
+		}
+		row.SteerSnapshotRaw = item
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
+
+func pendingStartPayload(state *interfaces.PendingInputState, raw []string) ([]string, []string, error) {
+	if pendingDigest(raw) != state.Digest {
+		return nil, nil, errPendingHandoff
+	}
+	rows, err := pendingRows(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	selected := make([]interfaces.StreamEvent, 0, len(state.Selected))
+	for _, id := range state.Selected {
+		found := false
+		for _, row := range rows {
+			if row.ID == id {
+				selected = append(selected, row)
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, nil, errPendingHandoff
+		}
+	}
+	_, source, destination, err := pendingTransfer(state.Key, rows, selected)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Keep the unacknowledged first task visible on its source. It is already
+	// the successor's user input, and is never also injected on its queue.
+	for i, row := range rows {
+		if row.ID == state.Key.EventID {
+			source[i] = raw[i]
+		}
+	}
+	return source, destination[1:], nil
+}
+
+func pendingStopPayload(raw []string, request string) []string {
+	out := slices.Clone(raw)
+	for i, item := range raw {
+		if marked, err := markPendingTransfer(item, request, false); err == nil {
+			out[i] = marked
+		}
+	}
+	return out
+}
+
+func memorySteerRaw(stream *memoryStreamData) ([]string, error) {
+	raw := make([]string, 0, len(stream.steerEvents))
+	for _, row := range stream.steerEvents {
+		encoded, err := json.Marshal(row)
+		if err != nil {
+			return nil, errPendingHandoff
+		}
+		raw = append(raw, string(encoded))
+	}
+	return raw, nil
+}
+
+func memoryPendingStopped(stream *memoryStreamData) (bool, error) {
+	for _, row := range stream.events {
+		if _, err := json.Marshal(row); err != nil || row.Type == "" {
+			return false, errPendingHandoff
+		}
+		if row.Type == types.ResponseType("stop") {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func samePendingSource(a, b interfaces.PendingInputKey) bool {
+	return a.TenantID == b.TenantID && a.OwnerID == b.OwnerID && a.SessionID == b.SessionID &&
+		a.SourceMessage == b.SourceMessage && a.SourceRun == b.SourceRun
+}
+
+func validPendingState(state *interfaces.PendingInputState, session string) bool {
+	key := state.Key
+	if key.SessionID != session || key.TenantID == 0 || key.SourceMessage == "" || key.SourceRun == "" {
+		return false
+	}
+	switch state.Phase {
+	case "stopped":
+		// An owner stop may fence the source before any task is prepared.
+		if key.EventID == "" {
+			return !state.Issued && state.Token == "" && len(state.Selected) == 0
+		}
+	case "prepared", "issued", "failed", "complete":
+	default:
+		return false
+	}
+	if !key.Valid() || state.Token == "" || len(state.Selected) == 0 || state.Selected[0] != key.EventID {
+		return false
+	}
+	digest, err := hex.DecodeString(state.Digest)
+	if err != nil || len(digest) != sha256.Size {
+		return false
+	}
+	seen := make(map[string]bool, len(state.Selected))
+	for _, id := range state.Selected {
+		if id == "" || seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	return (state.Phase != "issued" && state.Phase != "complete" || state.Issued) &&
+		(state.Phase != "prepared" || !state.Issued)
+}
+
+// LookupPendingInput is a detached, read-only retained receipt.
+func (m *MemoryStreamManager) LookupPendingInput(ctx context.Context, session string) (
+	*interfaces.PendingInputState, error,
+) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return copyPendingState(m.pendingInputs[session]), nil
+}
+
+// PreparePendingInput only reserves the inspected source; it writes no history,
+// consumes no task, and does not publish a destination as a running model.
+func (m *MemoryStreamManager) PreparePendingInput(ctx context.Context, key interfaces.PendingInputKey, token string,
+	snapshot, backlog []interfaces.StreamEvent,
+) (bool, error) {
+	state, expected, err := preparedState(key, token, snapshot, backlog)
+	if err != nil {
+		return false, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if previous := m.pendingInputs[key.SessionID]; previous != nil {
+		if samePendingSource(previous.Key, key) || previous.Phase != "complete" && previous.Phase != "stopped" {
+			return false, nil
+		}
+	}
+	marker := m.liveRuns[key.SessionID]
+	if marker.assistantMessageID != key.SourceMessage || marker.requestID != key.SourceRun {
+		return false, nil
+	}
+	source := m.streams[key.SessionID][key.SourceMessage]
+	if source == nil {
+		return false, nil
+	}
+	source.mu.Lock()
+	defer source.mu.Unlock()
+	if stopped, err := memoryPendingStopped(source); err != nil || stopped {
+		return false, err
+	}
+	actual, err := memorySteerRaw(source)
+	if err != nil {
+		return false, err
+	}
+	if !slices.Equal(actual, expected) {
+		return false, nil
+	}
+	if m.pendingInputs == nil {
+		m.pendingInputs = make(map[string]*interfaces.PendingInputState)
+	}
+	m.pendingInputs[key.SessionID] = state
+	return true, nil
+}
+
+// StartPendingInput shares the state lock with StopPendingInput. Only a definite
+// winner may enter QA; an issued receipt is not proof the provider was reached.
+func (m *MemoryStreamManager) StartPendingInput(ctx context.Context, key interfaces.PendingInputKey,
+	token string,
+) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	state := m.pendingInputs[key.SessionID]
+	if state == nil || state.Key != key || state.Token != token || state.Phase != "prepared" {
+		return false, nil
+	}
+	marker := m.liveRuns[key.SessionID]
+	if marker.assistantMessageID != key.SourceMessage || marker.requestID != key.SourceRun {
+		return false, nil
+	}
+	source := m.streams[key.SessionID][key.SourceMessage]
+	if source == nil {
+		return false, errPendingHandoff
+	}
+	source.mu.Lock()
+	defer source.mu.Unlock()
+	_, target, run := key.IDs()
+	dest := m.streams[key.SessionID][target]
+	if dest == nil {
+		dest = &memoryStreamData{}
+	}
+	dest.mu.Lock()
+	defer dest.mu.Unlock()
+	for _, stream := range []*memoryStreamData{source, dest} {
+		if stopped, err := memoryPendingStopped(stream); err != nil || stopped {
+			return false, err
+		}
+	}
+	if len(dest.steerEvents) != 0 {
+		return false, errPendingHandoff
+	}
+	raw, err := memorySteerRaw(source)
+	if err != nil {
+		return false, err
+	}
+	updated, moved, err := pendingStartPayload(state, raw)
+	if err != nil {
+		return false, err
+	}
+	sourceRows, err := pendingRows(updated)
+	if err != nil {
+		return false, err
+	}
+	destRows, err := pendingRows(moved)
+	if err != nil {
+		return false, err
+	}
+	source.steerEvents, dest.steerEvents = sourceRows, destRows
+	m.streams[key.SessionID][target] = dest
+	m.liveRuns[key.SessionID] = liveRunMarker{assistantMessageID: target, requestID: run}
+	state.Phase, state.Issued = "issued", true
+	return true, nil
+}
+
+// FinishPendingInput retains a failed/unknown task for an explicit owner action.
+// Only a verified successful completion acknowledges its first source event.
+func (m *MemoryStreamManager) FinishPendingInput(ctx context.Context, key interfaces.PendingInputKey,
+	token string, success bool,
+) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	state := m.pendingInputs[key.SessionID]
+	if state == nil || state.Key != key || state.Token != token {
+		return errPendingHandoff
+	}
+	if state.Phase == "stopped" || state.Phase == "complete" {
+		return nil
+	}
+	if success {
+		if !state.Issued {
+			return errPendingHandoff
+		}
+		source := m.streams[key.SessionID][key.SourceMessage]
+		if source == nil {
+			return errPendingHandoff
+		}
+		source.mu.Lock()
+		defer source.mu.Unlock()
+		for i, row := range source.steerEvents {
+			if row.ID == key.EventID {
+				raw, err := json.Marshal(row)
+				if err != nil {
+					return errPendingHandoff
+				}
+				marked, err := markPendingTransfer(string(raw), key.SourceRun, false)
+				if err != nil {
+					return err
+				}
+				rows, err := pendingRows([]string{marked})
+				if err != nil {
+					return err
+				}
+				source.steerEvents[i] = rows[0]
+				state.Phase = "complete"
+				return nil
+			}
+		}
+		return errPendingHandoff
+	}
+	state.Phase = "failed"
+	return nil
+}
+
+// StopPendingInput also handles a sealed source whose queued task has not yet
+// been prepared. Both source and target stops are durable before it returns.
+func (m *MemoryStreamManager) StopPendingInput(ctx context.Context, key interfaces.PendingInputKey,
+	stop interfaces.StreamEvent,
+) (*interfaces.PendingInputState, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	state := m.pendingInputs[key.SessionID]
+	if state != nil {
+		_, target, run := state.Key.IDs()
+		owns := state.Key.TenantID == key.TenantID && state.Key.OwnerID == key.OwnerID
+		related := samePendingSource(state.Key, key) || key.SourceMessage == target && key.SourceRun == run
+		if !owns || !related {
+			if !owns || state.Phase != "complete" && state.Phase != "stopped" {
+				return nil, false, nil
+			}
+			state = nil
+		}
+	}
+	newSource := state == nil
+	if newSource {
+		marker := m.liveRuns[key.SessionID]
+		if marker.assistantMessageID != key.SourceMessage || marker.requestID != key.SourceRun {
+			return nil, false, nil
+		}
+		state = &interfaces.PendingInputState{Key: key, Phase: "stopped"}
+	}
+	source := m.streams[key.SessionID][state.Key.SourceMessage]
+	if source == nil {
+		return nil, false, nil
+	}
+	source.mu.Lock()
+	defer source.mu.Unlock()
+	if len(source.steerEvents) == 0 && newSource {
+		return nil, false, nil
+	}
+	streams := []*memoryStreamData{source}
+	if state.Key.Valid() {
+		_, target, _ := state.Key.IDs()
+		dest := m.streams[key.SessionID][target]
+		if dest != nil {
+			dest.mu.Lock()
+			defer dest.mu.Unlock()
+			streams = append(streams, dest)
+		}
+	}
+	for _, stream := range streams {
+		for i, row := range stream.steerEvents {
+			raw, err := json.Marshal(row)
+			if err != nil {
+				continue
+			} // The stop fence is still installed for unreadable input.
+			marked, err := markPendingTransfer(string(raw), state.Key.SourceRun, false)
+			if err != nil {
+				continue
+			}
+			rows, err := pendingRows([]string{marked})
+			if err == nil {
+				stream.steerEvents[i] = rows[0]
+			}
+		}
+		stream.events = append(stream.events, stop)
+	}
+	state.Phase = "stopped"
+	if m.pendingInputs == nil {
+		m.pendingInputs = make(map[string]*interfaces.PendingInputState)
+	}
+	m.pendingInputs[key.SessionID] = state
+	return copyPendingState(state), true, nil
+}
+
+func (r *RedisStreamManager) pendingStateKey(session string) string {
+	return r.buildLiveRunKey(session) + ":pending-input"
+}
+
+var dropPendingReceiptCAS = redis.NewScript(`
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+redis.call('DEL', KEYS[1])
+return 1
+`)
+
+func (r *RedisStreamManager) dropPendingReceipt(ctx context.Context, session string,
+	deleted map[string]struct{},
+) error {
+	state, err := r.LookupPendingInput(ctx, session)
+	if err != nil || state == nil {
+		return err
+	}
+	_, target, _ := state.Key.IDs()
+	_, sourceDeleted := deleted[state.Key.SourceMessage]
+	_, targetDeleted := deleted[target]
+	if !sourceDeleted && !targetDeleted {
+		return nil
+	}
+	return dropPendingReceiptCAS.Run(ctx, r.client, []string{r.pendingStateKey(session)}, state.StorageRaw).Err()
+}
+
+// LookupPendingInput never extends retention or changes queue delivery.
+func (r *RedisStreamManager) LookupPendingInput(ctx context.Context, session string) (
+	*interfaces.PendingInputState, error,
+) {
+	raw, err := r.client.Get(ctx, r.pendingStateKey(session)).Result()
+	if err == redis.Nil {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var state interfaces.PendingInputState
+	if json.Unmarshal([]byte(raw), &state) != nil || !validPendingState(&state, session) {
+		return nil, errPendingHandoff
+	}
+	state.StorageRaw = raw
+	return &state, nil
+}
+
+var pendingLifecycleCAS = redis.NewScript(`
+local mode = ARGV[1]
+local cmd = cjson.decode(ARGV[2])
+local raw = redis.call('GET', KEYS[1])
+local state = nil
+if raw then
+  local ok, value = pcall(cjson.decode, raw)
+  if not ok or type(value) ~= 'table' or type(value.key) ~= 'table' then return -1 end
+  state = value
+end
+local function same_source(a,b)
+  return a.TenantID == b.TenantID and a.OwnerID == b.OwnerID and a.SessionID == b.SessionID
+    and a.SourceMessage == b.SourceMessage and a.SourceRun == b.SourceRun
+end
+local function exact(key, expected)
+  local rows = redis.call('LRANGE', key, 0, -1)
+  if #rows ~= #expected then return false end
+  for i,v in ipairs(rows) do if v ~= expected[i] then return false end end
+  return true
+end
+local function stopped(key)
+  for _,v in ipairs(redis.call('LRANGE',key,0,-1)) do
+    local ok,e = pcall(cjson.decode,v)
+    if not ok or type(e) ~= 'table' or type(e.type) ~= 'string' then return nil end
+    if e.type == 'stop' then return true end
+  end
+  return false
+end
+local markerRaw = redis.call('GET',KEYS[2])
+local marker = nil
+if markerRaw then
+  local ok,value = pcall(cjson.decode,markerRaw)
+  if not ok or type(value) ~= 'table' then return -1 end
+  marker = value
+end
+local function source_marker(key)
+  return marker and marker.assistant_message_id == key.SourceMessage and marker.request_id == key.SourceRun
+end
+if mode == 'prepare' then
+  if state and (same_source(state.key,cmd.key) or state.phase ~= 'complete' and state.phase ~= 'stopped') then
+    return 0
+  end
+  if not source_marker(cmd.key) then return 0 end
+  local stop = stopped(KEYS[3])
+  if stop == nil then return -1 end
+  if stop or not exact(KEYS[4],cmd.expected) then return 0 end
+  redis.call('SET',KEYS[1],cmd.state,'PX',cmd.ttl)
+  return 1
+end
+if (raw or '') ~= cmd.previous then return -2 end
+if mode == 'start' then
+  if not state or state.phase ~= 'prepared' or state.token ~= cmd.token then return 0 end
+  if not source_marker(state.key) then return 0 end
+  local s,t = stopped(KEYS[3]), stopped(KEYS[5])
+  if s == nil or t == nil then return -1 end
+  if s or t then return 0 end
+  if not exact(KEYS[4],cmd.expected) or redis.call('LLEN',KEYS[6]) ~= 0 then return -2 end
+  for i,v in ipairs(cmd.source) do redis.call('LSET',KEYS[4],i-1,v) end
+  for _,v in ipairs(cmd.destination) do redis.call('RPUSH',KEYS[6],v) end
+  redis.call('PEXPIRE',KEYS[4],cmd.ttl)
+  redis.call('PEXPIRE',KEYS[6],cmd.ttl)
+  redis.call('SET',KEYS[2],cmd.marker,'PX',cmd.ttl)
+elseif mode == 'finish' then
+  if not state or state.token ~= cmd.token then return -2 end
+  if state.phase == 'stopped' or state.phase == 'complete' then return 1 end
+  if cmd.success then
+    if not state.issued or not exact(KEYS[4],cmd.expected) then return -2 end
+    for i,v in ipairs(cmd.source) do redis.call('LSET',KEYS[4],i-1,v) end
+  end
+elseif mode == 'stop' then
+  if cmd.replace then
+    if not state or state.phase ~= 'complete' and state.phase ~= 'stopped' then return -2 end
+    if not source_marker(cmd.key) then return 0 end
+    state = nil
+  end
+  if not state and (not source_marker(cmd.key) or redis.call('LLEN',KEYS[4]) == 0) then return 0 end
+  if not exact(KEYS[4],cmd.expected) or not exact(KEYS[6],cmd.targetExpected) then return -2 end
+  for i,v in ipairs(cmd.source) do redis.call('LSET',KEYS[4],i-1,v) end
+  for i,v in ipairs(cmd.destination) do redis.call('LSET',KEYS[6],i-1,v) end
+  redis.call('RPUSH',KEYS[3],cmd.stop)
+  redis.call('PEXPIRE',KEYS[3],cmd.ttl)
+  if cmd.hasTarget then
+    redis.call('RPUSH',KEYS[5],cmd.stop)
+    redis.call('PEXPIRE',KEYS[5],cmd.ttl)
+  end
+else return -1 end
+redis.call('SET',KEYS[1],cmd.state,'PX',cmd.ttl)
+return 1
+`)
+
+func (r *RedisStreamManager) pendingAction(ctx context.Context, key interfaces.PendingInputKey,
+	mode string, cmd map[string]any,
+) (bool, error) {
+	_, target, _ := key.IDs()
+	cmd["ttl"] = r.ttl.Milliseconds()
+	raw, err := json.Marshal(cmd)
+	if err != nil {
+		return false, errPendingHandoff
+	}
+	result, err := pendingLifecycleCAS.Run(ctx, r.client, []string{
+		r.pendingStateKey(key.SessionID), r.buildLiveRunKey(key.SessionID),
+		r.buildKey(key.SessionID, key.SourceMessage), r.buildSteerKey(key.SessionID, key.SourceMessage),
+		r.buildKey(key.SessionID, target), r.buildSteerKey(key.SessionID, target),
+	}, mode, string(raw)).Int()
+	if err != nil {
+		return false, err
+	}
+	if result < 0 {
+		return false, errPendingHandoff
+	}
+	return result == 1, nil
+}
+
+func encodedPendingState(state *interfaces.PendingInputState) string {
+	raw, _ := json.Marshal(state)
+	return string(raw)
+}
+
+// PreparePendingInput preserves the exact authorized raw snapshot comparison.
+func (r *RedisStreamManager) PreparePendingInput(ctx context.Context, key interfaces.PendingInputKey, token string,
+	snapshot, backlog []interfaces.StreamEvent,
+) (bool, error) {
+	state, raw, err := preparedState(key, token, snapshot, backlog)
+	if err != nil {
+		return false, err
+	}
+	return r.pendingAction(ctx, key, "prepare", map[string]any{
+		"key": key, "expected": raw, "state": encodedPendingState(state),
+	})
+}
+
+// StartPendingInput issues at most once and never infers success from an error.
+func (r *RedisStreamManager) StartPendingInput(ctx context.Context, key interfaces.PendingInputKey,
+	token string,
+) (bool, error) {
+	state, err := r.LookupPendingInput(ctx, key.SessionID)
+	if err != nil {
+		return false, err
+	}
+	if state == nil || state.Key != key || state.Token != token || state.Phase != "prepared" {
+		return false, nil
+	}
+	raw, err := r.client.LRange(ctx, r.buildSteerKey(key.SessionID, key.SourceMessage), 0, -1).Result()
+	if err != nil {
+		return false, err
+	}
+	source, dest, err := pendingStartPayload(state, raw)
+	if err != nil {
+		return false, err
+	}
+	previous := state.StorageRaw
+	state.Phase, state.Issued = "issued", true
+	_, target, run := key.IDs()
+	marker, err := r.marshalLiveRun(target, run)
+	if err != nil {
+		return false, err
+	}
+	return r.pendingAction(ctx, key, "start", map[string]any{
+		"previous": previous, "token": token, "expected": raw,
+		"source": source, "destination": dest, "state": encodedPendingState(state), "marker": string(marker),
+	})
+}
+
+// FinishPendingInput retains failed/unknown receipts for visible reconciliation.
+func (r *RedisStreamManager) FinishPendingInput(ctx context.Context, key interfaces.PendingInputKey,
+	token string, success bool,
+) error {
+	state, err := r.LookupPendingInput(ctx, key.SessionID)
+	if err != nil {
+		return err
+	}
+	if state == nil || state.Key != key || state.Token != token {
+		return errPendingHandoff
+	}
+	if state.Phase == "stopped" || state.Phase == "complete" {
+		return nil
+	}
+	previous := state.StorageRaw
+	raw, source := []string{}, []string{}
+	if success {
+		raw, err = r.client.LRange(ctx, r.buildSteerKey(key.SessionID, key.SourceMessage), 0, -1).Result()
+		if err != nil {
+			return err
+		}
+		source = slices.Clone(raw)
+		found := false
+		for i, item := range raw {
+			row, e := strictSteerRecord([]byte(item))
+			if e != nil {
+				return e
+			}
+			if row.ID == key.EventID {
+				source[i], err = markPendingTransfer(item, key.SourceRun, false)
+				if err != nil {
+					return err
+				}
+				found = true
+			}
+		}
+		if !found {
+			return errPendingHandoff
+		}
+		state.Phase = "complete"
+	} else {
+		state.Phase = "failed"
+	}
+	_, err = r.pendingAction(ctx, key, "finish", map[string]any{
+		"previous": previous, "token": token,
+		"success": success, "expected": raw, "source": source, "state": encodedPendingState(state),
+	})
+	return err
+}
+
+// StopPendingInput atomically fences issuance and locates the possible target.
+func (r *RedisStreamManager) StopPendingInput(ctx context.Context, key interfaces.PendingInputKey,
+	stop interfaces.StreamEvent,
+) (*interfaces.PendingInputState, bool, error) {
+	state, err := r.LookupPendingInput(ctx, key.SessionID)
+	if err != nil {
+		return nil, false, err
+	}
+	previous := ""
+	hasTarget := false
+	replace := false
+	if state != nil {
+		previous = state.StorageRaw
+		_, target, run := state.Key.IDs()
+		if state.Key.TenantID != key.TenantID || state.Key.OwnerID != key.OwnerID ||
+			!samePendingSource(state.Key, key) && (key.SourceMessage != target || key.SourceRun != run) {
+			if state.Key.TenantID != key.TenantID || state.Key.OwnerID != key.OwnerID ||
+				state.Phase != "complete" && state.Phase != "stopped" {
+				return nil, false, nil
+			}
+			state, replace = nil, true
+		}
+		if state != nil {
+			hasTarget = state.Key.Valid()
+			key = state.Key
+		}
+	}
+	if state == nil {
+		state = &interfaces.PendingInputState{Key: key}
+	}
+	source, err := r.client.LRange(ctx, r.buildSteerKey(key.SessionID, key.SourceMessage), 0, -1).Result()
+	if err != nil {
+		return nil, false, err
+	}
+	_, target, _ := key.IDs()
+	dest := []string{}
+	if hasTarget {
+		dest, err = r.client.LRange(ctx, r.buildSteerKey(key.SessionID, target), 0, -1).Result()
+		if err != nil {
+			return nil, false, err
+		}
+	}
+	state.Phase = "stopped"
+	eventRaw, err := json.Marshal(stop)
+	if err != nil {
+		return nil, false, err
+	}
+	won, err := r.pendingAction(ctx, key, "stop", map[string]any{
+		"previous": previous, "key": key, "replace": replace,
+		"expected": source, "source": pendingStopPayload(source, key.SourceRun), "targetExpected": dest,
+		"destination": pendingStopPayload(dest, key.SourceRun), "hasTarget": hasTarget, "stop": string(eventRaw),
+		"state": encodedPendingState(state),
+	})
+	return state, won, err
+}

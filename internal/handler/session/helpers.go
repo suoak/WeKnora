@@ -377,8 +377,10 @@ func (h *Handler) startStopWatcher(
 	ctx context.Context,
 	sessionID, assistantMessageID string,
 	eventBus *event.EventBus,
-) {
+) <-chan struct{} {
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		watchCtx, cancel := context.WithTimeout(ctx, stopWatcherMaxDuration)
 		defer cancel()
 
@@ -424,6 +426,7 @@ func (h *Handler) startStopWatcher(
 			}
 		}
 	}()
+	return done
 }
 
 // writeAgentQueryEvent writes an agent query event to the stream manager
