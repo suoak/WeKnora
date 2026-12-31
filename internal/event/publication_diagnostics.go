@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/Tencent/WeKnora/internal/answerwindow"
 )
 
 func publicationContextError(err error) string {
@@ -44,6 +46,11 @@ func PublicationContextDiagnostics(ctx context.Context, now time.Time) map[strin
 		}
 	}
 	fields["phase_context_error"] = publicationContextError(phase.Err())
+	if window := answerwindow.FromContext(phase); window != nil {
+		for key, value := range window.DiagnosticFields(now) {
+			fields[key] = value
+		}
+	}
 	if deadline, bounded := phase.Deadline(); bounded {
 		fields["phase_deadline_remaining_ms"] = deadline.Sub(now).Milliseconds()
 		fields["phase_deadline_reached"] = !now.Before(deadline)

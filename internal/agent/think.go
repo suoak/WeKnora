@@ -330,6 +330,7 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 			}
 		}
 		if !open {
+			synthesistiming.Observe(ctx, synthesistiming.StreamInputClosed)
 			break
 		}
 		if window := answerwindow.FromContext(ctx); window != nil {
@@ -577,6 +578,7 @@ func watchStreamStall(
 					"[Agent][Stream] No output for %s (stall timeout %s); cancelling LLM stream",
 					idle.Truncate(time.Second), stallTimeout)
 				stalled.Store(true)
+				synthesistiming.Observe(ctx, synthesistiming.StreamStalled)
 				cancel()
 				return
 			}

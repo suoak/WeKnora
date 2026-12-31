@@ -115,6 +115,7 @@ func (c *webKnowledgeGuardedChat) ChatStream(ctx context.Context, messages []cha
 			case chunk, ok := <-stream:
 				receive.End(nil)
 				if !ok {
+					synthesistiming.Observe(ctx, synthesistiming.GuardInputClosed)
 					streamErr = ctx.Err()
 					return
 				}
@@ -139,6 +140,7 @@ func (c *webKnowledgeGuardedChat) ChatStream(ctx context.Context, messages []cha
 				}
 				for {
 					if err := validateWebModelEvidenceAt(providerCtx, synthesistiming.GuardValidateFrame); err != nil {
+						synthesistiming.Observe(ctx, synthesistiming.GuardRejected)
 						streamErr = err
 						if window := answerwindow.FromContext(ctx); window != nil {
 							window.Reject(err)

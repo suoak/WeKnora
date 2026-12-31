@@ -88,6 +88,10 @@ type Window struct {
 	confirmed time.Time
 	reserved  atomic.Int64
 	invalid   atomic.Bool
+	// Diagnostic observations only; none participates in admission or errors.
+	cutoffFired atomic.Bool
+	answerFired atomic.Bool
+	closed      atomic.Bool
 }
 
 // New keeps the original request's cancellation and values, with a fixed hard
@@ -107,6 +111,7 @@ func New(parent, values context.Context, cutoff, hard time.Time, budget time.Dur
 	}
 	w.ctx = context.WithValue(ctx, contextKey{}, w)
 	w.timer = time.AfterFunc(time.Until(cutoff), func() {
+		w.cutoffFired.Store(true)
 		// Stop an unqualified provider and its pending snapshot at retrieval
 		// expiry. No lock may keep either caller alive past that boundary.
 		if w.reserved.Load() <= cutoff.UnixNano() || w.invalid.Load() {
@@ -335,7 +340,10 @@ func (w *Window) AuthorizedBody(firstAt time.Time) error {
 	w.reserved.Store(end.UnixNano())
 	// This independent cancellation also interrupts a blocked snapshot/query;
 	// it cannot be delayed by the controller mutex or snapshot completion.
-	w.answer = time.AfterFunc(time.Until(end), func() { w.cancel(context.DeadlineExceeded) })
+	w.answer = time.AfterFunc(time.Until(end), func() {
+		w.answerFired.Store(true)
+		w.cancel(context.DeadlineExceeded)
+	})
 	return nil
 }
 
@@ -405,6 +413,7 @@ func (w *Window) Locked() bool {
 
 // Close releases all per-round timers and cancels its provider context.
 func (w *Window) Close() {
+	w.closed.Store(true)
 	w.cancel(context.Canceled)
 	w.stopHard()
 	w.mu.Lock()

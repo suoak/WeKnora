@@ -124,10 +124,17 @@ const (
 	FirstGuardFrame Mark = iota
 	FirstGuardContent
 	FirstPublicationReturned
+	GuardInputClosed
+	GuardRejected
+	StreamInputClosed
+	StreamStalled
 	markCount
 )
 
-var markNames = [...]string{"first_guard_frame_ns", "first_guard_content_ns", "first_publication_return_ns"}
+var markNames = [...]string{
+	"first_guard_frame_ns", "first_guard_content_ns", "first_publication_return_ns",
+	"guard_input_closed_ns", "guard_rejected_ns", "stream_input_closed_ns", "stream_stalled_ns",
+}
 
 // Observe records only an elapsed time, never the content that caused a mark.
 func Observe(ctx context.Context, mark Mark) {
