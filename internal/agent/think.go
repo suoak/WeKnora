@@ -753,24 +753,18 @@ func (e *AgentEngine) streamThinkingToEventBus(
 			thinkingOpen = false
 		}
 	}
+	var publishedAnswer strings.Builder
+	var answerPublishErr error
 	emitAnswerNow := func(content string, candidateAt time.Time) {
-		if content == "" {
-			return
-		}
-		// Suppress whitespace-only content emitted before the real answer has
-		// started. OpenAI-compatible models frequently prepend a stray newline
-		// (e.g. "\n\n") to the plain content channel in the same chunk where
-		// they request tool calls. Routing that to the final-answer area leaks
-		// spurious empty "answer" events interleaved with tool_call events.
-		// Once genuine answer text has streamed (answerStreamed), preserve all
-		// whitespace so the answer's own formatting stays intact.
-		if !answerStreamed && strings.TrimSpace(content) == "" {
+		if content == "" || answerPublishErr != nil || event.PublicationFailure(ctx) != nil {
 			return
 		}
 		closeThinking()
-		answerStreamed = true
+		if event.PublicationFailure(ctx) != nil {
+			return
+		}
 		emittedEventTypes["final_answer_chunk"]++
-		e.eventBus.Emit(ctx, event.Event{
+		answerPublishErr = e.eventBus.Emit(ctx, event.Event{
 			ID:        answerID,
 			Type:      event.EventAgentFinalAnswer,
 			SessionID: sessionID,
@@ -779,7 +773,12 @@ func (e *AgentEngine) streamThinkingToEventBus(
 				Done:    false,
 			},
 		})
-		if strings.TrimSpace(content) != "" && event.PublicationFailure(ctx) == nil {
+		if answerPublishErr != nil || event.PublicationFailure(ctx) != nil {
+			return
+		}
+		publishedAnswer.WriteString(content)
+		answerStreamed = true
+		if strings.TrimSpace(content) != "" {
 			if window := answerwindow.FromContext(ctx); window != nil {
 				if err := window.AuthorizedBody(candidateAt); err != nil {
 					window.Reject(err)
@@ -799,20 +798,20 @@ func (e *AgentEngine) streamThinkingToEventBus(
 		ordinaryWait = ordinary.wait()
 	}
 
-	var projectedAnswer strings.Builder
-	// Consider only this Feed's decoded visible answer. A reasoning marker or
-	// a later Feed cannot lend visibility or candidate time to these bytes.
+	var answerGuard streamAnswerGuard
+	// Admit leading whitespace only alongside visible text from this Feed.
+	// The bounded writer may split an admitted indent into whitespace frames.
 	emitFeedAnswers := func(parts []agenttools.ThinkAnswerSource) {
-		visible := false
-		for _, part := range parts {
-			if strings.TrimSpace(part.Content) != "" {
-				visible = true
-				break
-			}
-		}
-		if answerStreamed || visible {
+		if !answerStreamed {
+			visible := false
 			for _, part := range parts {
-				projectedAnswer.WriteString(part.Content)
+				if strings.TrimSpace(part.Content) != "" {
+					visible = true
+					break
+				}
+			}
+			if !visible {
+				return
 			}
 		}
 		var prefix strings.Builder
@@ -951,7 +950,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 			thinkingOpen = true
 			emitThought(thinkPart, false)
 		}
-		emitFeedAnswers(answerParts)
+		emitFeedAnswers(answerGuard.feed(answerParts))
 		if chunk.Done {
 			if tailThought != "" {
 				if ordinary != nil && !ordinary.boundary() {
@@ -960,7 +959,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 				thinkingOpen = true
 				emitThought(tailThought, false)
 			}
-			emitFeedAnswers(tailAnswers)
+			emitFeedAnswers(answerGuard.feed(tailAnswers))
 			closeThinking()
 		}
 	}
@@ -1001,19 +1000,24 @@ func (e *AgentEngine) streamThinkingToEventBus(
 	}
 	// EOF is not completion. Drain only after the original terminal/usage and
 	// error checks accepted the whole stream; all other exits discard the tail.
+	// A provider Done can be invalidated by later content, so it is too early
+	// to release the guard's ambiguous suffix in the frame callback.
+	emitFeedAnswers(answerGuard.finish())
 	if ordinary != nil {
 		if err := ordinary.body.flush(); err != nil {
 			return nil, err
 		}
 	}
 
+	if answerPublishErr != nil {
+		return nil, answerPublishErr
+	}
+
 	// Emit diagnostics: helps identify when answer content went to "thought" vs "final_answer" events
 	logger.Infof(ctx, "[Agent][Thinking] Iteration-%d completed: content=%d chars, tool_calls=%d, emitted_events=%v",
 		iteration+1, len(llmResult.Content), len(llmResult.ToolCalls), emittedEventTypes)
 
-	// Success has drained the same authorized visible segments that were sent
-	// live. Re-trimming the raw model content here would lose their formatting.
-	fullContent := projectedAnswer.String()
+	fullContent := terminalAnswerText(publishedAnswer.String(), answerStreamed)
 
 	// Use actual finish_reason from LLM stream instead of hardcoding "stop".
 	// Fallback to "stop" when the stream did not report a finish_reason
