@@ -89,7 +89,8 @@ func TestPublicationLaterDocumentReadPreservesOnlyBoundPureInterruption(t *testi
 					_, docs := publicationTraceServices(t, kbRepo, docRepo)
 					lookup := &laterDocumentRead{
 						KnowledgeService: docs, fallback: h.knowledgeService.(streamProofDocuments),
-						nth: stage.nth, mode: mode, started: make(chan context.Context, 1), raw: make(chan error, 1),
+						nth: stage.nth, mode: mode,
+						started: make(chan context.Context, 1), raw: make(chan error, 1),
 					}
 					h.knowledgeService = lookup
 					storeMessages := &renewedAuthorityMessages{ordinaryProgressMessages: ordinaryProgressMessages{messages}}
