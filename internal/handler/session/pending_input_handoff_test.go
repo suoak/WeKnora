@@ -180,6 +180,19 @@ func (q *pendingHandoffQueue) ClaimPendingInput(ctx context.Context, key interfa
 	return won, err
 }
 
+func (q *pendingHandoffQueue) PreparePendingInput(ctx context.Context, key interfaces.PendingInputKey,
+	token string, snapshot, backlog []interfaces.StreamEvent,
+) (bool, error) {
+	won, err := q.MemoryStreamManager.PreparePendingInput(ctx, key, token, snapshot, backlog)
+	if won && q.afterClaim != nil {
+		q.afterClaim()
+	}
+	if q.mode == "claim_unknown" && won {
+		return false, errors.New("fixture claim acknowledgement unknown")
+	}
+	return won, err
+}
+
 func TestPendingInputUsesRealQATeardownAndAuthorizedSingleHandoff(t *testing.T) {
 	for _, mode := range []string{
 		"pending", "user_stop", "unknown_cancel", "forged_data", "revoked", "revoked_after_claim",
@@ -287,17 +300,21 @@ func TestPendingInputUsesRealQATeardownAndAuthorizedSingleHandoff(t *testing.T) 
 				require.NoError(t, grant.Revalidate(follow.ctx))
 				require.False(t, follow.assistantMessage.ExecutionContext.KnowledgeEvidenceVerified)
 				require.Empty(t, follow.assistantMessage.ExecutionContext.KnowledgeEvidence)
-				live, _, err := queue.GetLiveRun(root, "s")
+				live, run, err := queue.GetLiveRun(root, "s")
 				require.NoError(t, err)
-				require.Equal(t, follow.assistantMessage.ID, live)
-				next, _, err := queue.MemoryStreamManager.GetSteerEvents(root, "s", live, 0)
+				require.Equal(t, "m", live, "preparation does not advertise an unstarted model")
+				require.Equal(t, "r", run)
+				state, err := queue.LookupPendingInput(root, "s")
 				require.NoError(t, err)
-				require.Len(t, next, 2)
-				require.Equal(t, "first", next[0].ID,
-					"reserved first event remains addressable for reconciliation")
-				require.True(t, steerEventConsumed(next[0]), "the successor cannot inject its own task twice")
-				require.Equal(t, "second", next[1].ID)
-				require.False(t, steerEventConsumed(next[1]))
+				require.NotNil(t, state)
+				require.Equal(t, "prepared", state.Phase)
+				require.False(t, state.Issued)
+				_, target, targetRun := state.Key.IDs()
+				require.Equal(t, follow.assistantMessage.ID, target)
+				require.Equal(t, follow.requestID, targetRun)
+				next, _, err := queue.MemoryStreamManager.GetSteerEvents(root, "s", target, 0)
+				require.NoError(t, err)
+				require.Empty(t, next, "no instruction is moved before a definite startup issuance")
 				require.Equal(t, 2, store.created.n, "one new user row and one new assistant row")
 				require.Nil(t, h.finishAgentQATurn(context.WithoutCancel(root), previous, s))
 				require.Equal(t, 2, store.created.n, "duplicate teardown cannot create another task")
@@ -306,30 +323,36 @@ func TestPendingInputUsesRealQATeardownAndAuthorizedSingleHandoff(t *testing.T) 
 					"an explicit stop on the original source also cancels the admitted successor")
 			} else {
 				require.Nil(t, follow)
-				if mode == "pair_unknown" || mode == "claim_unknown" ||
-					mode == "revoked_after_claim" || mode == "final_stop_unknown" {
+				if mode == "pair_unknown" || mode == "final_stop_unknown" {
 					require.Equal(t, 2, store.created.n)
 				} else {
 					require.Zero(t, store.created.n)
 				}
 			}
 			for _, row := range old {
-				wantConsumed := mode == "pending" || mode == "user_stop" || mode == "consume_failure" ||
-					mode == "claim_unknown" || mode == "revoked_after_claim" || mode == "final_stop_unknown"
+				wantConsumed := mode == "user_stop"
 				require.Equal(t, wantConsumed, steerEventConsumed(row))
 			}
 			if mode != "user_stop" {
 				require.Zero(t, compatibilityReads, "pending-input handoff never falls back to the lenient reader")
 				require.Zero(t, queue.marks,
-					"atomic consumption has no separate marker failure or duplicate late sweep")
+					"preparation cannot separately consume or duplicate a pending task")
 			}
 			if mode == "claim_unknown" || mode == "final_stop_unknown" || mode == "revoked_after_claim" {
 				live, _, err := queue.GetLiveRun(root, "s")
 				require.NoError(t, err)
-				require.NotEmpty(t, live, "do not roll back an already exchanged destination marker")
-				require.NotEqual(t, "m", live)
+				require.Equal(t, "m", live, "failed preparation retains its inspectable original source")
+				state, err := queue.LookupPendingInput(root, "s")
+				require.NoError(t, err)
+				require.NotNil(t, state)
+				require.Equal(t, "failed", state.Phase)
+				require.False(t, state.Issued)
 				require.Nil(t, h.finishAgentQATurn(context.WithoutCancel(root), previous, s))
-				require.Equal(t, 2, store.created.n, "reconciliation cannot change IDs, resend or create another pair")
+				wantRows := 0
+				if mode == "final_stop_unknown" {
+					wantRows = 2
+				}
+				require.Equal(t, wantRows, store.created.n, "reconciliation cannot resend or create another pair")
 			}
 			if mode == "old_source" || mode == "old_request" {
 				live, run, err := queue.GetLiveRun(root, "s")

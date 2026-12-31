@@ -20,6 +20,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // The HTTP and QA handlers are real. Only the owned-session service, persistence
@@ -103,7 +104,15 @@ func (m *pendingLifecycleMessages) GetMessageStreamAuth(ctx context.Context,
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.created.GetMessage(ctx, session, id)
+	row := m.created.byID[id]
+	if row == nil {
+		return nil, gorm.ErrRecordNotFound
+	}
+	if row.SessionID != session {
+		return nil, access.ErrForbidden
+	}
+	copyRow := *row
+	return &copyRow, nil
 }
 
 func (m *pendingLifecycleMessages) ClearMessageEvidence(ctx context.Context, session, id string) error {
@@ -129,6 +138,12 @@ func (m *pendingLifecycleMessages) FinalizeMessageFailure(ctx context.Context,
 ) error {
 	if id == m.row.ID {
 		if !m.row.IsCompleted || m.row.ExecutionContext.KnowledgeEvidenceVerified {
+			return access.ErrForbidden
+		}
+		if existing := m.row.ExecutionContext.ExecutionTerminal; existing != nil {
+			if existing.State == types.MessageExecutionTerminalStateFailed && existing.RequestID == request {
+				return nil
+			}
 			return access.ErrForbidden
 		}
 		return m.streamProofMessages.FinalizeMessageFailure(ctx, session, id, request, payload)
