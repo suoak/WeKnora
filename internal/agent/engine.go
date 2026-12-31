@@ -21,6 +21,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/modelcontext"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/sandbox"
+	"github.com/Tencent/WeKnora/internal/synthesistiming"
 	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
 	"github.com/Tencent/WeKnora/internal/types"
 )
@@ -762,6 +763,8 @@ func (e *AgentEngine) executeLoop(
 	sessionID string,
 	messageID string,
 ) (retState *types.AgentState, retErr error) {
+	ctx, flushOrdinaryReports := synthesistiming.DeferOrdinaryReports(ctx)
+	defer flushOrdinaryReports() // Registered before completion: neither loop decisions nor subscribers wait for logs.
 	startTime := time.Now()
 	common.PipelineInfo(ctx, "Agent", "loop_start", map[string]interface{}{
 		"max_iterations": e.config.MaxIterations,
@@ -1274,13 +1277,22 @@ func (e *AgentEngine) runReActIteration(
 		streamCtx, window := e.ordinaryAnswerContext(ctx, parentCtx, &guards.retrieval,
 			sessionID, assistantMessageID)
 		if window != nil {
+			var timing *synthesistiming.Collector
+			streamCtx, timing = synthesistiming.Begin(streamCtx)
 			ctx = streamCtx
 			defer func() {
+				// Settle the existing opportunity and stop this window before
+				// synchronous diagnostic I/O can advance any deadline.
 				if window.NoFurtherRequests() {
 					turn := executionFromContext(ctx)
 					turn.finishSynthesis(retErr)
 				}
+				fields := timing.Close(retErr != nil, state.IsComplete)
+				for key, value := range window.DiagnosticFields(time.Now()) {
+					fields[key] = value
+				}
 				window.Close()
+				synthesistiming.RecordOrdinaryReport(streamCtx, fields)
 			}()
 		}
 		resp, err = e.callLLMWithRetry(ctx, messagesPtr, tools, state, query, state.CurrentRound, sessionID)

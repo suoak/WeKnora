@@ -330,6 +330,7 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 			}
 		}
 		if !open {
+			synthesistiming.Observe(ctx, synthesistiming.StreamInputClosed)
 			break
 		}
 		if window := answerwindow.FromContext(ctx); window != nil {
@@ -577,6 +578,7 @@ func watchStreamStall(
 					"[Agent][Stream] No output for %s (stall timeout %s); cancelling LLM stream",
 					idle.Truncate(time.Second), stallTimeout)
 				stalled.Store(true)
+				synthesistiming.Observe(ctx, synthesistiming.StreamStalled)
 				cancel()
 				return
 			}
@@ -685,7 +687,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 			thinkingOpen = false
 		}
 	}
-	emitAnswer := func(content string) {
+	emitAnswer := func(content string, candidateAt time.Time) {
 		if content == "" {
 			return
 		}
@@ -702,7 +704,6 @@ func (e *AgentEngine) streamThinkingToEventBus(
 		closeThinking()
 		answerStreamed = true
 		emittedEventTypes["final_answer_chunk"]++
-		candidateAt := time.Now()
 		e.eventBus.Emit(ctx, event.Event{
 			ID:        answerID,
 			Type:      event.EventAgentFinalAnswer,
@@ -712,7 +713,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 				Done:    false,
 			},
 		})
-		if event.PublicationFailure(ctx) == nil {
+		if strings.TrimSpace(content) != "" && event.PublicationFailure(ctx) == nil {
 			if window := answerwindow.FromContext(ctx); window != nil {
 				if err := window.AuthorizedBody(candidateAt); err != nil {
 					window.Reject(err)
@@ -804,21 +805,27 @@ func (e *AgentEngine) streamThinkingToEventBus(
 			// events let the UI retract it from the answer area and relocate it
 			// into the steps. Split out any inline <think> reasoning so it goes
 			// to the thought area instead.
+			var thinkPart, answerPart, tailThought, tailAnswer string
 			if chunk.Content != "" {
-				thinkPart, answerPart := splitter.Feed(chunk.Content)
-				if thinkPart != "" {
-					thinkingOpen = true
-					emitThought(thinkPart, false)
-				}
-				emitAnswer(answerPart)
+				thinkPart, answerPart = splitter.Feed(chunk.Content)
 			}
 			if chunk.Done {
-				thinkPart, answerPart := splitter.Flush()
-				if thinkPart != "" {
+				tailThought, tailAnswer = splitter.Flush()
+			}
+			// Both body segments are now known. Associated thought/Done writes
+			// may block on live proof, so neither may move this candidate time.
+			candidateAt := time.Now()
+			if thinkPart != "" {
+				thinkingOpen = true
+				emitThought(thinkPart, false)
+			}
+			emitAnswer(answerPart, candidateAt)
+			if chunk.Done {
+				if tailThought != "" {
 					thinkingOpen = true
-					emitThought(thinkPart, false)
+					emitThought(tailThought, false)
 				}
-				emitAnswer(answerPart)
+				emitAnswer(tailAnswer, candidateAt)
 				closeThinking()
 			}
 		},

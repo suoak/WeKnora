@@ -1,4 +1,4 @@
-// Package synthesistiming observes one final synthesis without owning any
+// Package synthesistiming observes one synthesis or qualified ordinary stream without owning any
 // deadline, authorization, error, publication state, or goroutine.
 package synthesistiming
 
@@ -51,8 +51,8 @@ type Collector struct {
 	marked  [markCount]bool
 }
 
-// Begin always creates an isolated final-synthesis observation, including when
-// the caller happens to carry an observation from an earlier synthesis.
+// Begin always creates an isolated observation, including when the caller
+// happens to carry an observation from an earlier stream.
 func Begin(ctx context.Context) (context.Context, *Collector) {
 	return begin(ctx, time.Now)
 }
@@ -69,7 +69,7 @@ func (c *Collector) Attach(ctx context.Context) context.Context {
 }
 
 // Span is used on the same stack that performs the measured operation.
-// End must be called once. A zero Span is a no-op for all ordinary rounds.
+// End must be called once. A zero Span is a no-op for unobserved rounds.
 type Span struct {
 	collector *Collector
 	stage     Stage
@@ -116,7 +116,7 @@ func (s Span) End(err error) {
 	v.max = max(v.max, elapsed)
 }
 
-// Mark identifies a fixed first-observation boundary within one synthesis.
+// Mark identifies a fixed first-observation boundary within one observation.
 type Mark uint8
 
 // FirstGuardFrame and the following marks name the observed first boundaries.
@@ -124,10 +124,17 @@ const (
 	FirstGuardFrame Mark = iota
 	FirstGuardContent
 	FirstPublicationReturned
+	GuardInputClosed
+	GuardRejected
+	StreamInputClosed
+	StreamStalled
 	markCount
 )
 
-var markNames = [...]string{"first_guard_frame_ns", "first_guard_content_ns", "first_publication_return_ns"}
+var markNames = [...]string{
+	"first_guard_frame_ns", "first_guard_content_ns", "first_publication_return_ns",
+	"guard_input_closed_ns", "guard_rejected_ns", "stream_input_closed_ns", "stream_stalled_ns",
+}
 
 // Observe records only an elapsed time, never the content that caused a mark.
 func Observe(ctx context.Context, mark Mark) {

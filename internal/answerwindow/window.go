@@ -80,6 +80,7 @@ type Window struct {
 	locked    bool
 	rejected  bool
 	first     time.Time
+	lastBody  time.Time
 	answerEnd time.Time
 	err       error
 	timer     *time.Timer
@@ -88,6 +89,10 @@ type Window struct {
 	confirmed time.Time
 	reserved  atomic.Int64
 	invalid   atomic.Bool
+	// Diagnostic observations only; none participates in admission or errors.
+	cutoffFired atomic.Bool
+	answerFired atomic.Bool
+	closed      atomic.Bool
 }
 
 // New keeps the original request's cancellation and values, with a fixed hard
@@ -107,6 +112,7 @@ func New(parent, values context.Context, cutoff, hard time.Time, budget time.Dur
 	}
 	w.ctx = context.WithValue(ctx, contextKey{}, w)
 	w.timer = time.AfterFunc(time.Until(cutoff), func() {
+		w.cutoffFired.Store(true)
 		// Stop an unqualified provider and its pending snapshot at retrieval
 		// expiry. No lock may keep either caller alive past that boundary.
 		if w.reserved.Load() <= cutoff.UnixNano() || w.invalid.Load() {
@@ -304,8 +310,11 @@ func (w *Window) failLocked(err error) error {
 	return w.err
 }
 
-// AuthorizedBody reserves only the first nonempty body after its synchronous
-// publication and full live authorization succeeded. It does not lock early.
+// AuthorizedBody observes a new nonempty body only after its synchronous write
+// and full live authorization succeed. The first candidate retains its original
+// time, including proof/write latency. Later successful bodies advance an idle
+// bound from their own candidate times, always within the original hard bound.
+// Duplicate candidates, expired windows and unsuccessful writes cannot renew it.
 func (w *Window) AuthorizedBody(firstAt time.Time) error {
 	if err := w.Check(); err != nil {
 		return err
@@ -313,15 +322,27 @@ func (w *Window) AuthorizedBody(firstAt time.Time) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	now := time.Now()
-	if !now.Before(w.cutoff) || !w.first.IsZero() || w.withdrawn || w.invalid.Load() || !w.eligible {
+	if w.withdrawn || w.invalid.Load() || !w.eligible {
 		return nil
 	}
-	if firstAt.After(now) || !firstAt.Before(w.cutoff) {
-		w.withdrawn = true
-		w.invalid.Store(true)
+	// Check again under the same lock used by the timer. A queued callback
+	// cannot kill a renewed window, and a delayed write cannot revive expiry.
+	if err := w.localLocked(false); err != nil {
+		return err
+	}
+	if w.first.IsZero() {
+		if !now.Before(w.cutoff) {
+			return nil
+		}
+		if firstAt.After(now) || !firstAt.Before(w.cutoff) {
+			w.withdrawn = true
+			w.invalid.Store(true)
+			return nil
+		}
+		w.first = firstAt
+	} else if firstAt.After(now) || !firstAt.After(w.lastBody) {
 		return nil
 	}
-	w.first = firstAt
 	end := firstAt.Add(w.budget)
 	if w.hard.Before(end) {
 		end = w.hard
@@ -331,12 +352,30 @@ func (w *Window) AuthorizedBody(firstAt time.Time) error {
 		w.invalid.Store(true)
 		return nil
 	}
+	w.lastBody = firstAt
+	if !end.After(w.answerEnd) {
+		return nil
+	}
 	w.answerEnd = end
 	w.reserved.Store(end.UnixNano())
-	// This independent cancellation also interrupts a blocked snapshot/query;
-	// it cannot be delayed by the controller mutex or snapshot completion.
-	w.answer = time.AfterFunc(time.Until(end), func() { w.cancel(context.DeadlineExceeded) })
+	if w.answer != nil {
+		w.answer.Stop()
+	}
+	// This cancellation also interrupts a blocked snapshot/query. The timer
+	// arbitrates only local state; no queue I/O holds the controller mutex.
+	w.answer = time.AfterFunc(time.Until(end), w.expireAnswer)
 	return nil
+}
+
+func (w *Window) expireAnswer() {
+	w.answerFired.Store(true)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	// Stop can lose to a callback already scheduled by the runtime. Arbitrate
+	// against the latest absolute bound, rather than that callback's old time.
+	if !w.answerEnd.IsZero() && !time.Now().Before(w.answerEnd) {
+		w.cancel(context.DeadlineExceeded)
+	}
 }
 
 // Tools revokes a provisional candidate before the cutoff, or rejects tools
@@ -405,6 +444,7 @@ func (w *Window) Locked() bool {
 
 // Close releases all per-round timers and cancels its provider context.
 func (w *Window) Close() {
+	w.closed.Store(true)
 	w.cancel(context.Canceled)
 	w.stopHard()
 	w.mu.Lock()

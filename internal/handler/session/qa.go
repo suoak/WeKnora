@@ -24,6 +24,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/sandbox"
 	"github.com/Tencent/WeKnora/internal/storageurl"
 	"github.com/Tencent/WeKnora/internal/stream"
+	"github.com/Tencent/WeKnora/internal/synthesistiming"
 	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -1692,8 +1693,16 @@ func (h *Handler) executeQA(reqCtx *qaRequestContext, mode qaMode, generateTitle
 	}
 
 	// Execute QA asynchronously
+	executionCtx := streamCtx.asyncCtx
+	var ordinaryReports *synthesistiming.OrdinaryReports
+	if mode == qaModeAgent {
+		executionCtx, ordinaryReports = synthesistiming.BeginOrdinaryReports(executionCtx)
+	}
 	asyncDone := make(chan struct{})
 	go func() {
+		// Existing persistence/follow-up teardown and asyncDone precede the
+		// nonblocking diagnostic submission. No log sink owns this QA task.
+		defer ordinaryReports.SubmitOrdinaryReports()
 		defer close(asyncDone)
 		defer func() {
 			if r := recover(); r != nil {
@@ -1769,7 +1778,7 @@ func (h *Handler) executeQA(reqCtx *qaRequestContext, mode qaMode, generateTitle
 		} else {
 			stageName = "agent_execution"
 			if serviceErr = h.issuePendingStartup(streamCtx.asyncCtx, reqCtx, qaReq); serviceErr == nil {
-				serviceErr = h.sessionService.AgentQA(streamCtx.asyncCtx, qaReq, streamCtx.eventBus)
+				serviceErr = h.sessionService.AgentQA(executionCtx, qaReq, streamCtx.eventBus)
 			}
 		}
 
