@@ -159,6 +159,10 @@ func (h *Handler) stopRetainedPending(ctx context.Context, c *gin.Context, owned
 		pendingHTTPUnknown(c)
 		return true
 	}
+	if err := h.confirmStoredRetainedSource(ctx, owned, message, proofs); err != nil {
+		pendingHTTPUnknown(c)
+		return true
+	}
 	key := interfaces.PendingInputKey{
 		TenantID: owned.TenantID, OwnerID: owned.UserID, SessionID: owned.ID,
 		SourceMessage: message.ID, SourceRun: message.RequestID,
@@ -241,4 +245,45 @@ func (h *Handler) stopRetainedPending(ctx context.Context, c *gin.Context, owned
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": messageText})
 	return true
+}
+
+// Reconcile a stored successful result before a Stop can append a source frame.
+// Only an exact, already exited, unprepared receipt can acquire this fact. A
+// Stop that already won is never reclassified from a later success-style write.
+func (h *Handler) confirmStoredRetainedSource(ctx context.Context, owned *types.Session,
+	message *types.Message, proofs interfaces.MessageStreamEvidenceService,
+) error {
+	gate := h.streamManager.(interfaces.PendingInputLifecycle)
+	state, err := gate.LookupPendingInput(ctx, owned.ID)
+	if err != nil {
+		return err
+	}
+	if state == nil || state.Key.Valid() || state.Phase != "failed" ||
+		state.Key.SourceMessage != message.ID || state.Key.SourceRun != message.RequestID {
+		return nil
+	}
+	if state.Key.TenantID != owned.TenantID || state.Key.OwnerID != owned.UserID || state.Key.SessionID != owned.ID {
+		return access.ErrForbidden
+	}
+	row, err := proofs.GetMessageStreamAuth(ctx, owned.ID, message.ID)
+	if err != nil {
+		return err
+	}
+	if !pendingStoredSourceSuccess(row, owned.ID, state.Key.SourceMessage, state.Key.SourceRun) {
+		return nil
+	}
+	confirmer, ok := h.streamManager.(interface {
+		ConfirmPendingInputSourceCompletion(context.Context, interfaces.PendingInputKey, string) (bool, error)
+	})
+	if !ok {
+		return errors.New("pending source completion could not be verified")
+	}
+	confirmed, err := confirmer.ConfirmPendingInputSourceCompletion(ctx, state.Key, state.Token)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return errors.New("pending source completion changed before stop")
+	}
+	return nil
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/Tencent/WeKnora/internal/event"
-	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
@@ -75,13 +74,18 @@ func (h *Handler) steerExitMode(ctx context.Context, req *qaRequestContext, s *s
 // persistence and live-run claim. It never restarts the canceled old engine.
 func (h *Handler) finishAgentQATurn(ctx context.Context,
 	req *qaRequestContext, s *sseStreamContext,
-) *qaRequestContext {
+) (next *qaRequestContext) {
+	// Classify retention at the actual exit. A FollowUp decision can fail its
+	// first fresh authorization before it ever creates a receipt or a child.
+	defer func() {
+		if next == nil {
+			if req.pendingLifecycleKey != nil {
+				h.finishPendingExit(ctx, req)
+			}
+			h.finishPendingSource(ctx, req, s)
+		}
+	}()
 	mode := h.steerExitMode(ctx, req, s)
-	if req.pendingLifecycleKey == nil {
-		// Only the owning QA teardown can acknowledge a source exit. Generic
-		// marker cleanup and HTTP retries cannot substitute for this fact.
-		defer h.finishPendingSource(ctx, req, mode == steerExitRetain)
-	}
 	if s.pendingInputFailure.Load() || s.pendingInputDenied.Load() || s.asyncCtx.Err() != nil {
 		var follow *qaRequestContext
 		switch mode {
@@ -105,26 +109,6 @@ func (h *Handler) finishAgentQATurn(ctx context.Context,
 			}
 		} else {
 			h.completeStreamAssistantMessage(ctx, s, req.query, req.userMessageID)
-		}
-		if mode == steerExitDiscard {
-			if req.pendingLifecycleKey != nil {
-				// This call has returned, but its marker may be released only by
-				// the same atomic transition that persists its trusted exit fact.
-				h.finishPendingExit(ctx, req)
-			} else {
-				if err := h.releaseAgentMarker(ctx, req.sessionID, s.assistantMessage.ID, req.requestID); err != nil {
-					logger.Warnf(ctx, "stopped turn marker release failed")
-				}
-			}
-		} else if follow == nil {
-			row, err := h.messageService.GetMessage(ctx, req.sessionID, s.assistantMessage.ID)
-			if err == nil && row != nil && row.IsCompleted && row.ID == s.assistantMessage.ID &&
-				row.SessionID == req.sessionID && row.RequestID == req.requestID && row.Role == "assistant" &&
-				h.retainPendingSource(ctx, req.sessionID, row.ID, req.requestID, row) == nil {
-				if err := h.releaseAgentMarker(ctx, req.sessionID, row.ID, req.requestID); err != nil {
-					logger.Warnf(ctx, "completed turn marker release failed")
-				}
-			}
 		}
 		// Keep the source and its retained receipt reachable until an explicit
 		// stop or verified completion resolves the pending input.
@@ -181,9 +165,6 @@ func (h *Handler) finishAgentQATurn(ctx context.Context,
 			// legacy overwrite claim. Preserve its rows/queue; never auto-start.
 			follow = nil
 		}
-	}
-	if err := h.releaseAgentMarker(ctx, req.sessionID, s.assistantMessage.ID, req.requestID); err != nil {
-		logger.Warnf(ctx, "live run cleanup failed for session %s: %v", req.sessionID, err)
 	}
 	return follow
 }

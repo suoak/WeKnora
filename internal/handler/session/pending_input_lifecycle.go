@@ -164,30 +164,74 @@ func (h *Handler) finishPendingExit(ctx context.Context, req *qaRequestContext) 
 	return lifecycle.FinishPendingInput(ctx, key, req.pendingLifecycleToken, success) == nil && success
 }
 
-func (h *Handler) finishPendingSource(ctx context.Context, req *qaRequestContext, retain bool) {
+func pendingStoredSourceSuccess(row *types.Message, session, message, request string) bool {
+	return row != nil && row.ID == message && row.SessionID == session && row.RequestID == request &&
+		row.Role == "assistant" &&
+		row.IsCompleted && row.ExecutionContext.ExecutionTerminal == nil &&
+		(!access.IsScopedMessage(row) || row.ExecutionContext.KnowledgeEvidenceVerified)
+}
+
+func (h *Handler) finishPendingSource(ctx context.Context, req *qaRequestContext, s *sseStreamContext) {
 	if req.assistantMessage == nil || req.session == nil {
 		return
 	}
 	if retainer, ok := h.streamManager.(interface {
-		RetainPendingInputSourceExit(context.Context, interfaces.PendingInputKey) error
-	}); ok && retain {
+		RetainPendingInputSourceResult(context.Context, interfaces.PendingInputKey, bool) error
+	}); ok && !s.userStopped.Load() {
 		key := interfaces.PendingInputKey{
 			TenantID: req.session.TenantID, OwnerID: req.session.UserID, SessionID: req.sessionID,
 			SourceMessage: req.assistantMessage.ID, SourceRun: req.requestID,
 		}
-		if err := retainer.RetainPendingInputSourceExit(ctx, key); err != nil {
+		// AgentComplete is still only a draft. Read the bound stored row after
+		// completion persistence, independently of the earlier Stop observation.
+		completed := false
+		var stored *types.Message
+		proofs, hasProjection := h.messageService.(interfaces.MessageStreamEvidenceService)
+		if hasProjection {
+			row, err := proofs.GetMessageStreamAuth(ctx, req.sessionID, req.assistantMessage.ID)
+			if err == nil && row != nil && row.ID == req.assistantMessage.ID && row.SessionID == req.sessionID &&
+				row.RequestID == req.requestID && row.Role == "assistant" {
+				stored = row
+			}
+			completed = err == nil &&
+				pendingStoredSourceSuccess(row, req.sessionID, req.assistantMessage.ID, req.requestID) &&
+				s.getFailureTerminal() == nil && (s.asyncCtx == nil || s.asyncCtx.Err() == nil)
+		}
+		if err := retainer.RetainPendingInputSourceResult(ctx, key, completed); err != nil {
 			logger.Warnf(ctx, "retained source exit could not be recorded")
+			return // Unknown exit persistence cannot release the source marker.
+		}
+		if gate, supported := h.streamManager.(interfaces.PendingInputLifecycle); supported {
+			state, err := gate.LookupPendingInput(ctx, req.sessionID)
+			if err != nil || state != nil && pendingMarkerMatches(state.Key, req.assistantMessage.ID, req.requestID) {
+				return // Retained input owns its marker until an explicit bound Stop is confirmed.
+			}
+		}
+		if !hasProjection || stored != nil && stored.IsCompleted {
+			if err := h.releaseAgentMarker(ctx, req.sessionID, req.assistantMessage.ID, req.requestID); err != nil {
+				logger.Warnf(ctx, "finished source marker release failed")
+			}
 		}
 		return
 	}
 	finisher, ok := h.streamManager.(interface {
 		FinishPendingInputSource(context.Context, string, string, string) error
 	})
-	if !ok || req.assistantMessage == nil {
+	if ok {
+		if err := finisher.FinishPendingInputSource(
+			ctx, req.sessionID, req.assistantMessage.ID, req.requestID); err != nil {
+			logger.Warnf(ctx, "stopped source exit could not be recorded")
+			return
+		}
+	}
+	if req.pendingLifecycleKey != nil {
 		return
 	}
-	if err := finisher.FinishPendingInputSource(
-		ctx, req.sessionID, req.assistantMessage.ID, req.requestID); err != nil {
-		logger.Warnf(ctx, "stopped source exit could not be recorded")
+	if !s.userStopped.Load() && h.retainPendingSource(
+		ctx, req.sessionID, req.assistantMessage.ID, req.requestID, req.assistantMessage) != nil {
+		return
+	}
+	if err := h.releaseAgentMarker(ctx, req.sessionID, req.assistantMessage.ID, req.requestID); err != nil {
+		logger.Warnf(ctx, "finished source marker release failed")
 	}
 }

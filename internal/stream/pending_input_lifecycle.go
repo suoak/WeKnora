@@ -747,11 +747,12 @@ local function valid_exit()
   return (state.exit_recorded == nil or type(state.exit_recorded) == 'boolean') and
     (state.stop_persisted == nil or type(state.stop_persisted) == 'boolean')
 end
-local function stop_receipt(issued,exited,persisted)
+local function stop_receipt(issued,exited,persisted,completed)
   local bits = 0
   if issued == true then bits = bits+4 end
   if exited == true then bits = bits+2 end
   if persisted == true then bits = bits+1 end
+  if completed == true then bits = bits+8 end
   return cmd['stopped'..bits]
 end
 if mode == 'retain_source_exit' then
@@ -760,10 +761,15 @@ if mode == 'retain_source_exit' then
   if state and same_source(state.key,cmd.key) and state.key.EventID == '' and state.token == '' then
     if not valid_exit() then return -2 end
     if state.phase == 'stopped' then
-      redis.call('SET',KEYS[1],stop_receipt(false,true,state.stop_persisted),'PX',cmd.ttl)
+      redis.call('SET',KEYS[1],stop_receipt(false,true,state.stop_persisted,state.source_completed),'PX',cmd.ttl)
       if stop_ready(state,true,state.stop_persisted) then release_matching(state.key) end
       return 1
-    elseif state.phase == 'failed' and state.exit_recorded == true then return 1 end
+    elseif state.phase == 'failed' and state.exit_recorded == true then
+      local result = cmd.retained
+      if state.source_completed == true or cmd.completed == true then result = cmd.retainedCompleted end
+      redis.call('SET',KEYS[1],result,'PX',cmd.ttl)
+      return 1
+    end
     return -2
   end
   if (raw or '') ~= cmd.previous then return -2 end
@@ -774,7 +780,17 @@ if mode == 'retain_source_exit' then
   local awaiting = queue_awaiting(KEYS[4])
   if awaiting == nil then return -1 end
   if not awaiting then return 0 end
-  redis.call('SET',KEYS[1],cmd.retained,'PX',cmd.ttl)
+  local result = cmd.retained
+  if cmd.completed == true then result = cmd.retainedCompleted end
+  redis.call('SET',KEYS[1],result,'PX',cmd.ttl)
+  return 1
+end
+if mode == 'confirm_source_complete' then
+  if not same_receipt() or not valid_exit() or state.exit_recorded ~= true
+      or state.key.EventID ~= '' or state.token ~= '' then return -2 end
+  if state.source_completed == true then return 1 end
+  if state.phase ~= 'failed' then return 0 end
+  redis.call('SET',KEYS[1],cmd.retainedCompleted,'PX',cmd.ttl)
   return 1
 end
 if mode == 'confirm_stop' or mode == 'finish_source' then
@@ -788,7 +804,7 @@ if mode == 'confirm_stop' or mode == 'finish_source' then
     end
     exited = true
   else persisted = true end
-  redis.call('SET',KEYS[1],stop_receipt(state.issued,exited,persisted),'PX',cmd.ttl)
+  redis.call('SET',KEYS[1],stop_receipt(state.issued,exited,persisted,state.source_completed),'PX',cmd.ttl)
   if stop_ready(state,exited,persisted) then release_matching(state.key) end
   return 1
 end
@@ -796,7 +812,7 @@ if mode == 'finish' then
   if not same_receipt() or not valid_exit() then return -2 end
   local result = nil
   if state.phase == 'stopped' then
-    result = stop_receipt(state.issued,true,state.stop_persisted)
+    result = stop_receipt(state.issued,true,state.stop_persisted,state.source_completed)
     if stop_ready(state,true,state.stop_persisted) then release_matching(state.key) end
   elseif state.phase == 'complete' then
     local awaiting = queue_awaiting(KEYS[6])
@@ -883,7 +899,8 @@ elseif mode == 'stop' then
   local issued = state and state.issued == true
   local exited = state and state.exit_recorded == true
   local persisted = state and state.phase == 'stopped' and state.stop_persisted == true
-  redis.call('SET',KEYS[1],stop_receipt(issued,exited,persisted),'PX',cmd.ttl)
+  local completed = state and state.source_completed == true
+  redis.call('SET',KEYS[1],stop_receipt(issued,exited,persisted,completed),'PX',cmd.ttl)
   if state and stop_ready(state,exited,persisted) then release_matching(state.key) end
   return 1
 else return -1 end
@@ -975,9 +992,10 @@ func (r *RedisStreamManager) StartPendingInput(ctx context.Context, key interfac
 
 func stoppedExitVariants(state *pendingLifecycleReceipt) map[string]any {
 	cmd := map[string]any{"receiptDigest": state.Digest, "receiptSelected": state.Selected}
-	for bits := 0; bits < 8; bits++ {
+	for bits := 0; bits < 16; bits++ {
 		detached := *state
 		detached.StopPersisted = bits&1 != 0
+		detached.SourceCompleted = bits&8 != 0
 		cmd["stopped"+strconv.Itoa(bits)] = encodedExitReceipt(&detached, "stopped", bits&4 != 0, bits&2 != 0)
 	}
 	return cmd

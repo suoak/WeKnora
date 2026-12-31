@@ -71,6 +71,14 @@ func (r *RedisStreamManager) PendingInputSourceCompleted(ctx context.Context, ke
 // existing receipt slot before Stop exists. It consumes nothing and starts no
 // child. The source queue and both marker IDs still have to match.
 func (m *MemoryStreamManager) RetainPendingInputSourceExit(ctx context.Context, key interfaces.PendingInputKey) error {
+	return m.RetainPendingInputSourceResult(ctx, key, false)
+}
+
+// RetainPendingInputSourceResult records exit separately from a bound SQL
+// success observed by the owning teardown. False never erases a known success.
+func (m *MemoryStreamManager) RetainPendingInputSourceResult(ctx context.Context,
+	key interfaces.PendingInputKey, completed bool,
+) error {
 	if key.TenantID == 0 || key.SessionID == "" || key.SourceMessage == "" || key.SourceRun == "" || key.EventID != "" {
 		return errPendingHandoff
 	}
@@ -89,6 +97,7 @@ func (m *MemoryStreamManager) RetainPendingInputSourceExit(ctx context.Context, 
 		if previous.Phase == "stopped" {
 			return m.releasePendingTerminal(previous)
 		}
+		previous.SourceCompleted = previous.SourceCompleted || completed
 		return nil
 	}
 	if previous != nil && previous.Phase != "complete" && !pendingStopReady(previous) {
@@ -118,6 +127,7 @@ func (m *MemoryStreamManager) RetainPendingInputSourceExit(ctx context.Context, 
 	}
 	m.pendingInputs[key.SessionID] = &pendingLifecycleReceipt{
 		PendingInputState: interfaces.PendingInputState{Key: key, Phase: "failed"}, ExitRecorded: true,
+		SourceCompleted: completed || pendingCompletedSource(previous, key),
 	}
 	return nil
 }
@@ -125,6 +135,14 @@ func (m *MemoryStreamManager) RetainPendingInputSourceExit(ctx context.Context, 
 // RetainPendingInputSourceExit atomically merges an unprepared source exit with
 // a concurrent Stop. Unrelated active receipts and rebound markers are retained.
 func (r *RedisStreamManager) RetainPendingInputSourceExit(ctx context.Context, key interfaces.PendingInputKey) error {
+	return r.RetainPendingInputSourceResult(ctx, key, false)
+}
+
+// RetainPendingInputSourceResult merges only the matching source's exit and
+// stored completion; a Stop that already won cannot be changed into success.
+func (r *RedisStreamManager) RetainPendingInputSourceResult(ctx context.Context,
+	key interfaces.PendingInputKey, completed bool,
+) error {
 	if key.TenantID == 0 || key.SessionID == "" || key.SourceMessage == "" || key.SourceRun == "" || key.EventID != "" {
 		return errPendingHandoff
 	}
@@ -141,12 +159,58 @@ func (r *RedisStreamManager) RetainPendingInputSourceExit(ctx context.Context, k
 	}
 	cmd := stoppedExitVariants(state)
 	cmd["previous"], cmd["key"] = "", key
+	cmd["completed"] = completed || pendingCompletedSource(previous, key)
 	if previous != nil {
 		cmd["previous"] = previous.StorageRaw
 	}
 	cmd["retained"] = encodedPendingState(state)
+	state.SourceCompleted = true
+	cmd["retainedCompleted"] = encodedPendingState(state)
 	_, err = r.pendingAction(ctx, key, "retain_source_exit", cmd)
 	return err
+}
+
+// ConfirmPendingInputSourceCompletion reconciles a fresh SQL success only with
+// an already recorded unprepared exit. It grants neither exit nor Stop release.
+func (m *MemoryStreamManager) ConfirmPendingInputSourceCompletion(ctx context.Context,
+	key interfaces.PendingInputKey, token string,
+) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	state := m.pendingInputs[key.SessionID]
+	if state == nil || state.Key != key || state.Token != token || key.Valid() || !state.ExitRecorded {
+		return false, errPendingHandoff
+	}
+	if state.SourceCompleted {
+		return true, nil
+	}
+	if state.Phase != "failed" {
+		return false, nil
+	}
+	state.SourceCompleted = true
+	return true, nil
+}
+
+// ConfirmPendingInputSourceCompletion preserves the same exact Redis receipt
+// and refuses a later Stop or any other binding that won before reconciliation.
+func (r *RedisStreamManager) ConfirmPendingInputSourceCompletion(ctx context.Context,
+	key interfaces.PendingInputKey, token string,
+) (bool, error) {
+	state, err := r.lookupPendingReceipt(ctx, key.SessionID)
+	if err != nil {
+		return false, err
+	}
+	if state == nil || state.Key != key || state.Token != token || key.Valid() || !state.ExitRecorded {
+		return false, errPendingHandoff
+	}
+	cmd := stoppedExitVariants(state)
+	cmd["key"], cmd["token"] = key, token
+	state.SourceCompleted = true
+	cmd["retainedCompleted"] = encodedPendingState(state)
+	return r.pendingAction(ctx, key, "confirm_source_complete", cmd)
 }
 
 // ConfirmPendingInputStop acknowledges only successful SQL sealing and failure
