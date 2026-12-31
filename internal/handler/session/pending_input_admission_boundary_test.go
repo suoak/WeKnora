@@ -272,6 +272,13 @@ func TestPendingInputRedisHTTPStopDuringStartAcknowledgement(t *testing.T) {
 				require.Equal(t, targetRun, run)
 				require.Error(t, peer.rejectIfOtherAgentRunLive(peerRoot, &qaRequestContext{sessionID: "s"}))
 				require.Contains(t, response.Body.String(), "Stop requested")
+				mutation := pendingBoundaryHTTP(peerRoot, t, peer, http.MethodPost,
+					"/sessions/s/steer", `{"query":"must not clear pending stop"}`)
+				require.Equal(t, http.StatusConflict, mutation.Code)
+				live, run, err = b.GetLiveRun(peerRoot, "s")
+				require.NoError(t, err)
+				require.Equal(t, target, live)
+				require.Equal(t, targetRun, run)
 			}
 			require.NoError(t, follow.ctx.Err(), "the second client shares no local cancellation chain")
 			release()
