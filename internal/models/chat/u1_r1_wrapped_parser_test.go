@@ -21,6 +21,7 @@ func (*u1r1Wire) GetModelID() string   { return "u1-test" }
 func (*u1r1Wire) GetModelName() string { return "u1-test" }
 
 func TestU1R1WrappedParserPublicationVersusCut(t *testing.T) {
+	t.Setenv("SSRF_WHITELIST", "127.0.0.1")
 	// Loopback telemetry, no configured production endpoint or credentials.
 	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)

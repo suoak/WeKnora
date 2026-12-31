@@ -56,6 +56,7 @@ func (c *u1ObservedWire) ChatStream(ctx context.Context, messages []chat.Message
 }
 
 func TestU1RealParserCancelAndTurnCutRetainFourRounds(t *testing.T) {
+	t.Setenv("SSRF_WHITELIST", "127.0.0.1")
 	rows := []types.TokenUsage{
 		{PromptTokens: 24814, CompletionTokens: 284, TotalTokens: 25098, CacheReadTokens: 0},
 		{PromptTokens: 34151, CompletionTokens: 225, TotalTokens: 34376, CacheReadTokens: 24576},
