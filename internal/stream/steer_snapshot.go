@@ -40,6 +40,7 @@ func (r *RedisStreamManager) ReadSteerEventsStrict(ctx context.Context,
 		if err != nil {
 			return nil, err
 		}
+		evt.SteerSnapshotRaw = record
 		events = append(events, evt)
 	}
 	return events, ctx.Err()
@@ -69,6 +70,7 @@ func (m *MemoryStreamManager) ReadSteerEventsStrict(ctx context.Context,
 		if err != nil {
 			return nil, err
 		}
+		evt.SteerSnapshotRaw = string(raw)
 		events = append(events, evt)
 	}
 	return events, ctx.Err()

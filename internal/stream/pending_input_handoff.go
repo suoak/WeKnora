@@ -25,73 +25,95 @@ func pendingTransfer(key interfaces.PendingInputKey, snapshot, backlog []interfa
 	if !key.Valid() || len(backlog) == 0 || backlog[0].ID != key.EventID {
 		return nil, nil, nil, errPendingHandoff
 	}
-	selected := make(map[string]interfaces.StreamEvent, len(backlog))
-	for _, row := range backlog {
+	selected := make(map[string]int, len(backlog))
+	for i, row := range backlog {
 		if _, exists := selected[row.ID]; exists || row.ID == "" {
 			return nil, nil, nil, errPendingHandoff
 		}
-		selected[row.ID] = row
+		selected[row.ID] = i
 	}
 	_, _, request := key.IDs()
 	original, source := make([]string, 0, len(snapshot)), make([]string, 0, len(snapshot))
+	destination := make([]string, len(backlog))
 	seen := make(map[string]bool, len(snapshot))
 	for _, row := range snapshot {
-		raw, err := json.Marshal(row)
+		raw := row.SteerSnapshotRaw
+		detached, err := strictSteerRecord([]byte(raw))
+		if err != nil || seen[row.ID] {
+			return nil, nil, nil, errPendingHandoff
+		}
+		// Compare decoded views only to bind the inspected event to the stored
+		// bytes. The storage comparison itself uses the exact original record.
+		decodedView, err := json.Marshal(detached)
 		if err != nil {
 			return nil, nil, nil, errPendingHandoff
 		}
-		detached, err := strictSteerRecord(raw)
-		if err != nil || seen[row.ID] {
+		view, err := json.Marshal(row)
+		if err != nil || string(view) != string(decodedView) {
 			return nil, nil, nil, errPendingHandoff
 		}
 		delivery, validDelivery := detached.Data["delivery"].(string)
 		_, hasConsumed := detached.Data["consumed"]
-		_, validConsumed := detached.Data["consumed"].(bool)
+		consumed, validConsumed := detached.Data["consumed"].(bool)
 		if !validDelivery || delivery != "inject" && delivery != "after" ||
 			hasConsumed && !validConsumed || strings.TrimSpace(detached.Content) == "" {
 			return nil, nil, nil, errPendingHandoff
 		}
 		seen[row.ID] = true
-		original = append(original, string(raw))
-		if wanted, ok := selected[row.ID]; ok {
-			wantedRaw, err := json.Marshal(wanted)
-			consumed, valid := detached.Data["consumed"].(bool)
-			_, marked := detached.Data["consumed"]
-			if err != nil || string(wantedRaw) != string(raw) || consumed || marked && !valid {
+		original = append(original, raw)
+		if index, ok := selected[row.ID]; ok {
+			wanted := backlog[index]
+			wantedView, err := json.Marshal(wanted)
+			if err != nil || wanted.SteerSnapshotRaw != raw || string(wantedView) != string(view) || consumed {
 				return nil, nil, nil, errPendingHandoff
 			}
-			detached.Data["consumed"], detached.Data["pending_handoff"] = true, request
-			encoded, err := json.Marshal(detached)
+			consumedRecord, err := markPendingTransfer(raw, request, false)
 			if err != nil {
-				return nil, nil, nil, errPendingHandoff
+				return nil, nil, nil, err
 			}
-			source = append(source, string(encoded))
+			source = append(source, consumedRecord)
+			destination[index] = raw
+			if index == 0 {
+				destination[index], err = markPendingTransfer(raw, request, true)
+				if err != nil {
+					return nil, nil, nil, err
+				}
+			}
 			delete(selected, row.ID)
 		} else {
-			source = append(source, string(raw))
+			source = append(source, raw)
 		}
 	}
 	if len(selected) != 0 {
 		return nil, nil, nil, errPendingHandoff
 	}
-	destination := make([]string, 0, len(backlog))
-	for i, row := range backlog {
-		raw, _ := json.Marshal(row)
-		detached, err := strictSteerRecord(raw)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		if i == 0 {
-			detached.Data["consumed"], detached.Data["pending_handoff"] = true, request
-			detached.Data["pending_handoff_first"] = true
-		}
-		encoded, err := json.Marshal(detached)
-		if err != nil {
-			return nil, nil, nil, errPendingHandoff
-		}
-		destination = append(destination, string(encoded))
-	}
 	return original, source, destination, nil
+}
+
+// Change only delivery metadata, leaving the original nested payload intact.
+func markPendingTransfer(raw, request string, first bool) (string, error) {
+	var record map[string]json.RawMessage
+	var data map[string]json.RawMessage
+	if json.Unmarshal([]byte(raw), &record) != nil || json.Unmarshal(record["data"], &data) != nil || data == nil {
+		return "", errPendingHandoff
+	}
+	encodedRequest, err := json.Marshal(request)
+	if err != nil {
+		return "", errPendingHandoff
+	}
+	data["consumed"], data["pending_handoff"] = json.RawMessage("true"), encodedRequest
+	if first {
+		data["pending_handoff_first"] = json.RawMessage("true")
+	}
+	record["data"], err = json.Marshal(data)
+	if err != nil {
+		return "", errPendingHandoff
+	}
+	encoded, err := json.Marshal(record)
+	if err != nil {
+		return "", errPendingHandoff
+	}
+	return string(encoded), nil
 }
 
 // ClaimPendingInput compares and transfers the source under the existing locks.
