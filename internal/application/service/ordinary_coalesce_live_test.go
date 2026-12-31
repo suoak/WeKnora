@@ -265,17 +265,10 @@ func TestOrdinaryCoalesceLiveSingleSlotGuard(t *testing.T) {
 				})
 				ack := errors.New("synthetic unknown acknowledgement")
 				publish := func(phase context.Context, appendFrame func() error) error {
-					work, stop := event.PublicationContext(phase, root)
-					defer stop()
-					if err := event.PreparePublication(work); err != nil {
-						return err
-					}
-					proofs++
-					if err := scope.ValidateOutput(work); err != nil {
-						return err
-					}
-					time.Sleep(tc.downstream)
-					return event.CommitPublication(work, appendFrame)
+					return ordinaryLivePublication(phase, root, tc.downstream, func(work context.Context) error {
+						proofs++
+						return scope.ValidateOutput(work)
+					}, appendFrame)
 				}
 				bus.On(event.EventAgentFinalAnswer, func(ctx context.Context, evt event.Event) error {
 					data := evt.Data.(event.AgentFinalAnswerData)
