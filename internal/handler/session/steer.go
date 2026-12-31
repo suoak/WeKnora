@@ -922,6 +922,12 @@ func (h *Handler) discardSteerBacklog(
 // Start only a follow-up already admitted and claimed by the QA teardown.
 func (h *Handler) startSteerFollowUp(ctx context.Context, followUp *qaRequestContext) {
 	go func() {
+		if followUp.pendingHandoffCancel != nil {
+			defer followUp.pendingHandoffCancel()
+			if followUp.ctx.Err() != nil {
+				return
+			}
+		}
 		defer func() {
 			if r := recover(); r != nil {
 				logger.Errorf(ctx, "steer follow-up run panicked: %v", r)
@@ -970,6 +976,7 @@ func (h *Handler) claimNextSteerFollowUp(
 
 	followUp := *prevReqCtx
 	followUp.ctx = ctx
+	followUp.pendingHandoffCancel = nil // Only a fresh trusted atomic handoff may install this capability.
 	followUp.query = first.Content
 	followUp.userInput = first.Content
 	followUp.requestID = uuid.New().String()

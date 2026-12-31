@@ -6,10 +6,17 @@ import (
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
 
 func (s *sseStreamContext) stopByUser() {
 	s.userStopped.Store(true)
+	s.pendingHandoffMu.Lock()
+	stopHandoff := s.pendingHandoffCancel
+	s.pendingHandoffMu.Unlock()
+	if stopHandoff != nil {
+		stopHandoff()
+	}
 	if s.cancel != nil {
 		s.cancel()
 	}
@@ -26,6 +33,24 @@ const (
 func (h *Handler) steerExitMode(ctx context.Context, req *qaRequestContext, s *sseStreamContext) steerExitDisposition {
 	if s.userStopped.Load() {
 		return steerExitDiscard
+	}
+	if s.pendingInputDenied.Load() {
+		return steerExitRetain
+	}
+	if s.pendingInputFailure.Load() {
+		reader, ok := h.streamManager.(interfaces.PendingInputClaimer)
+		if !ok {
+			return steerExitRetain
+		}
+		stopped, err := reader.PendingInputStopped(ctx, req.sessionID, s.assistantMessage.ID)
+		if err != nil {
+			return steerExitRetain
+		}
+		if stopped {
+			s.stopByUser()
+			return steerExitDiscard
+		}
+		return steerExitFollowUp
 	}
 	events, _, err := h.streamManager.GetEvents(ctx, req.sessionID, s.assistantMessage.ID, 0)
 	if err != nil {
@@ -52,6 +77,25 @@ func (h *Handler) finishAgentQATurn(ctx context.Context,
 	req *qaRequestContext, s *sseStreamContext,
 ) *qaRequestContext {
 	mode := h.steerExitMode(ctx, req, s)
+	if s.pendingInputFailure.Load() || s.pendingInputDenied.Load() || s.asyncCtx.Err() != nil {
+		var follow *qaRequestContext
+		if mode == steerExitFollowUp && s.pendingInputFailure.Load() && !s.pendingInputDenied.Load() {
+			follow = h.claimPendingInputFollowUp(ctx, req, s)
+		} else if mode == steerExitDiscard {
+			injected := map[string]struct{}{}
+			if s.steerSink != nil {
+				injected = s.steerSink.InjectedIDs()
+			}
+			h.discardSteerBacklog(ctx, req.sessionID, s.assistantMessage.ID, injected)
+		}
+		h.completeStreamAssistantMessage(ctx, s, req.query, req.userMessageID)
+		// Clear only the original marker. An uncertain claim may already point
+		// at its stable destination and must never be rolled back or replayed.
+		if claim, ok := h.streamManager.(interfaces.PendingInputClaimer); ok {
+			_ = claim.ReleasePendingInputSource(ctx, req.sessionID, s.assistantMessage.ID, req.requestID)
+		}
+		return follow
+	}
 	var follow *qaRequestContext
 	claim := func() *qaRequestContext {
 		follow, ok := h.claimNextSteerFollowUp(ctx, req, s)
@@ -73,13 +117,20 @@ func (h *Handler) finishAgentQATurn(ctx context.Context,
 	if follow == nil && mode == steerExitFollowUp && h.steerExitMode(ctx, req, s) == steerExitFollowUp {
 		follow = claim() // Preserve the original late-arrival sweep.
 	}
-	if follow != nil && h.steerExitMode(ctx, req, s) == steerExitDiscard {
-		// A real stop observed while claim/persistence ran still wins before
-		// the new engine starts. No possibly-created model request is replayed.
-		h.discardSteerBacklog(ctx, follow.sessionID, follow.assistantMessage.ID, nil)
-		_ = h.streamManager.ClearLiveRun(ctx, follow.sessionID, follow.assistantMessage.ID)
-		h.rollbackTurnMessages(ctx, follow, true, true)
-		follow = nil
+	if follow != nil {
+		last := h.steerExitMode(ctx, req, s)
+		if last == steerExitDiscard {
+			// A confirmed stop still wins before a new engine starts.
+			h.discardSteerBacklog(ctx, follow.sessionID, follow.assistantMessage.ID, nil)
+			_ = h.streamManager.ClearLiveRun(ctx, follow.sessionID, follow.assistantMessage.ID)
+			h.rollbackTurnMessages(ctx, follow, true, true)
+			follow = nil
+		} else if last != steerExitFollowUp || s.asyncCtx.Err() != nil ||
+			s.pendingInputFailure.Load() || s.pendingInputDenied.Load() {
+			// Unknown observation or an internal cancellation cannot approve a
+			// legacy overwrite claim. Preserve its rows/queue; never auto-start.
+			follow = nil
+		}
 	}
 	if err := h.streamManager.ClearLiveRun(ctx, req.sessionID, s.assistantMessage.ID); err != nil {
 		logger.Warnf(ctx, "live run cleanup failed for session %s: %v", req.sessionID, err)

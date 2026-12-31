@@ -118,6 +118,9 @@ type qaRequestContext struct {
 	// turnLeaseHeld records that executeQA already took the send-side turn
 	// lease for this request, so the QA service does not take a second one.
 	turnLeaseHeld bool
+	// Installed only for a definite pending-input handoff winner. An explicit
+	// stop on its original round cancels startup and the successor as well.
+	pendingHandoffCancel context.CancelFunc
 }
 
 // buildQARequest converts the qaRequestContext into a types.QARequest for service invocation.
@@ -822,6 +825,9 @@ type sseStreamContext struct {
 	failureAnalyticsClaimed bool
 	userStopped             atomic.Bool
 	pendingInputFailure     atomic.Bool
+	pendingInputDenied      atomic.Bool
+	pendingHandoffMu        sync.Mutex
+	pendingHandoffCancel    context.CancelFunc
 }
 
 // claimFailureAnalytics reports whether this stream may record failed-turn
@@ -1001,7 +1007,7 @@ func (h *Handler) setupSSEStream(reqCtx *qaRequestContext, generateTitle bool, m
 	}
 
 	eventBus := event.NewEventBus()
-	asyncCtx, cancel := context.WithCancel(logger.CloneContext(baseCtx))
+	asyncCtx, cancel := context.WithCancel(pendingInputAsyncParent(reqCtx, logger.CloneContext(baseCtx)))
 
 	streamCtx := &sseStreamContext{
 		eventBus:         eventBus,

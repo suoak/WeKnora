@@ -424,7 +424,11 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 		denied = denied || errors.Is(err, access.ErrForbidden) || errors.Is(err, access.ErrUnauthorized) ||
 			access.IsNonTimeoutWebKnowledgeCoverageFailure(err)
 	}
-	if !denied && errors.Is(causes, answerwindow.ErrPendingInput) {
+	if denied || access.IsWebKnowledgeAuthorizationDenial(causes) {
+		m.stream.pendingInputDenied.Store(true)
+		m.stream.pendingInputFailure.Store(false)
+	}
+	if !m.stream.pendingInputDenied.Load() && errors.Is(causes, answerwindow.ErrPendingInput) {
 		m.stream.pendingInputFailure.Store(true)
 	}
 	// Only a pending frame cancelled by its own verified phase timer can

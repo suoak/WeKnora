@@ -437,6 +437,11 @@ func (e *AgentEngine) Execute(
 		if errors.Is(err, answerwindow.ErrPendingInput) && !isNonTimeoutAccessDenied(err) {
 			errorCtx = event.WithPendingInputFailure(ctx)
 		}
+		if isNonTimeoutAccessDenied(err) && !event.IsPublicationFailure(err) {
+			// Producer failures keep their own raw provenance; their public
+			// Forbidden mapping alone cannot turn pending input into revocation.
+			errorCtx = event.WithPendingInputDenial(errorCtx)
+		}
 		e.eventBus.Emit(errorCtx, event.Event{
 			ID:        generateEventID("error"),
 			Type:      event.EventError,
