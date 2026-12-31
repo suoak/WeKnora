@@ -1072,7 +1072,7 @@ func (h *Handler) setupSSEStream(reqCtx *qaRequestContext, generateTitle bool, m
 
 	// Setup stop event handler
 	h.setupStopEventHandler(eventBus, reqCtx.sessionID, reqCtx.session.TenantID,
-		reqCtx.assistantMessage, streamCtx.stopByUser)
+		reqCtx.assistantMessage, streamCtx.stopByUser, reqCtx.pendingLifecycleKey != nil)
 
 	// Watch for stop events independently of the client SSE connection so a
 	// user-requested stop reliably cancels generation even when the client
@@ -1438,6 +1438,21 @@ func (h *Handler) rejectIfOtherAgentRunLive(ctx context.Context, reqCtx *qaReque
 		}
 		if state != nil && state.Phase != "complete" && state.Phase != "stopped" {
 			return errors.NewConflictError("Pending input needs review; stop it before submitting another task")
+		}
+		if state != nil && state.Phase == "stopped" {
+			checker, supported := h.streamManager.(interface {
+				PendingInputStopReady(context.Context, interfaces.PendingInputKey, string) (bool, error)
+			})
+			if !supported {
+				return errors.NewServiceUnavailableError("Pending input stop could not be verified")
+			}
+			ready, err := checker.PendingInputStopReady(ctx, state.Key, state.Token)
+			if err != nil {
+				return errors.NewServiceUnavailableError("Pending input stop could not be verified")
+			}
+			if !ready {
+				return errors.NewConflictError("Pending input stop needs confirmation before submitting another task")
+			}
 		}
 	}
 	liveID, _, err := h.streamManager.GetLiveRun(ctx, reqCtx.sessionID)

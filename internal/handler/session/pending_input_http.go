@@ -152,7 +152,10 @@ func (h *Handler) stopRetainedPending(ctx context.Context, c *gin.Context, owned
 	confirmation, canConfirm := h.streamManager.(interface {
 		ConfirmPendingInputStop(context.Context, interfaces.PendingInputKey, string) (bool, error)
 	})
-	if !canSeal || !canFinalize || !canConfirm {
+	sourceCompletion, canReadSource := h.streamManager.(interface {
+		PendingInputSourceCompleted(context.Context, interfaces.PendingInputKey, string) (bool, error)
+	})
+	if !canSeal || !canFinalize || !canConfirm || !canReadSource {
 		pendingHTTPUnknown(c)
 		return true
 	}
@@ -176,6 +179,11 @@ func (h *Handler) stopRetainedPending(ctx context.Context, c *gin.Context, owned
 		c.JSON(http.StatusOK, gin.H{"success": true, "message": "Message already completed"})
 		return true
 	}
+	sourceCompleted, readErr := sourceCompletion.PendingInputSourceCompleted(ctx, state.Key, state.Token)
+	if readErr != nil {
+		pendingHTTPUnknown(c)
+		return true
+	}
 	bindings := [][2]string{{state.Key.SourceMessage, state.Key.SourceRun}}
 	if state.Key.Valid() {
 		_, target, run := state.Key.IDs()
@@ -193,6 +201,13 @@ func (h *Handler) stopRetainedPending(ctx context.Context, c *gin.Context, owned
 		}
 		if row.IsCompleted && row.ExecutionContext.KnowledgeEvidenceVerified {
 			continue
+		}
+		if binding[0] == state.Key.SourceMessage && sourceCompleted {
+			if !row.IsCompleted || row.ExecutionContext.ExecutionTerminal != nil {
+				pendingHTTPUnknown(c)
+				return true
+			}
+			continue // The previous successful answer is immutable; only its pending successor is stopped.
 		}
 		if access.IsScopedMessage(row) {
 			if err := proofs.ClearMessageEvidence(ctx, owned.ID, binding[0]); err != nil {

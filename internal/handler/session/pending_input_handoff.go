@@ -76,12 +76,12 @@ func (h *Handler) steerExitMode(ctx context.Context, req *qaRequestContext, s *s
 func (h *Handler) finishAgentQATurn(ctx context.Context,
 	req *qaRequestContext, s *sseStreamContext,
 ) *qaRequestContext {
+	mode := h.steerExitMode(ctx, req, s)
 	if req.pendingLifecycleKey == nil {
 		// Only the owning QA teardown can acknowledge a source exit. Generic
 		// marker cleanup and HTTP retries cannot substitute for this fact.
-		defer h.finishPendingSource(ctx, req)
+		defer h.finishPendingSource(ctx, req, mode == steerExitRetain)
 	}
-	mode := h.steerExitMode(ctx, req, s)
 	if s.pendingInputFailure.Load() || s.pendingInputDenied.Load() || s.asyncCtx.Err() != nil {
 		var follow *qaRequestContext
 		switch mode {

@@ -30,8 +30,19 @@ func pendingDigest(raw []string) string {
 // Missing old metadata stays unknown; Memory never fabricates StorageRaw.
 type pendingLifecycleReceipt struct {
 	interfaces.PendingInputState
-	ExitRecorded  bool `json:"exit_recorded,omitempty"`
-	StopPersisted bool `json:"stop_persisted,omitempty"`
+	ExitRecorded    bool `json:"exit_recorded,omitempty"`
+	StopPersisted   bool `json:"stop_persisted,omitempty"`
+	SourceCompleted bool `json:"source_completed,omitempty"`
+}
+
+func pendingCompletedSource(previous *pendingLifecycleReceipt, key interfaces.PendingInputKey) bool {
+	if previous == nil || previous.Phase != "complete" || !previous.ExitRecorded ||
+		previous.Key.TenantID != key.TenantID || previous.Key.OwnerID != key.OwnerID ||
+		previous.Key.SessionID != key.SessionID {
+		return false
+	}
+	_, target, run := previous.Key.IDs()
+	return previous.Key.Valid() && target == key.SourceMessage && run == key.SourceRun
 }
 
 // A Stop fence and invocation exit do not prove that SQL evidence was sealed
@@ -191,12 +202,12 @@ func validPendingState(state *interfaces.PendingInputState, session string) bool
 		return false
 	}
 	switch state.Phase {
-	case "stopped":
+	case "stopped", "failed":
 		// An owner stop may fence the source before any task is prepared.
 		if key.EventID == "" {
 			return !state.Issued && state.Token == "" && len(state.Selected) == 0
 		}
-	case "prepared", "issued", "failed", "complete":
+	case "prepared", "issued", "complete":
 	default:
 		return false
 	}
@@ -251,6 +262,7 @@ func (m *MemoryStreamManager) PreparePendingInput(ctx context.Context, key inter
 		if samePendingSource(previous.Key, key) || previous.Phase != "complete" && previous.Phase != "stopped" {
 			return false, nil
 		}
+		state.SourceCompleted = pendingCompletedSource(previous, key)
 	}
 	marker := m.liveRuns[key.SessionID]
 	if marker.assistantMessageID != key.SourceMessage || marker.requestID != key.SourceRun {
@@ -546,7 +558,9 @@ func (m *MemoryStreamManager) StopPendingInput(ctx context.Context, key interfac
 				stream.steerEvents[i] = rows[0]
 			}
 		}
-		stream.events = append(stream.events, stop)
+		if stream != source || !state.SourceCompleted {
+			stream.events = append(stream.events, stop)
+		}
 	}
 	state.Phase = "stopped"
 	if m.pendingInputs == nil {
@@ -607,7 +621,8 @@ func (r *RedisStreamManager) lookupPendingReceipt(ctx context.Context, session s
 	}
 	var receipt pendingLifecycleReceipt
 	if json.Unmarshal([]byte(raw), &receipt) != nil || !validPendingState(&receipt.PendingInputState, session) ||
-		receipt.ExitRecorded && (receipt.Phase == "prepared" || receipt.Phase == "issued") {
+		receipt.ExitRecorded && (receipt.Phase == "prepared" || receipt.Phase == "issued") ||
+		receipt.Phase == "failed" && receipt.Key.EventID == "" && !receipt.ExitRecorded {
 		return nil, errPendingHandoff
 	}
 	receipt.StorageRaw = raw
@@ -703,6 +718,7 @@ local function stop_ready(value,exited,persisted)
     (exited == true or value.key.EventID ~= nil and value.key.EventID ~= '' and value.issued ~= true)
 end
 if mode == 'prepare' then
+  if (raw or '') ~= cmd.previous then return -2 end
   if state and (same_source(state.key,cmd.key) or state.phase ~= 'complete' and state.phase ~= 'stopped') then
     return 0
   end
@@ -737,6 +753,29 @@ local function stop_receipt(issued,exited,persisted)
   if exited == true then bits = bits+2 end
   if persisted == true then bits = bits+1 end
   return cmd['stopped'..bits]
+end
+if mode == 'retain_source_exit' then
+  if state and (state.key.TenantID ~= cmd.key.TenantID or state.key.OwnerID ~= cmd.key.OwnerID
+      or state.key.SessionID ~= cmd.key.SessionID) then return -2 end
+  if state and same_source(state.key,cmd.key) and state.key.EventID == '' and state.token == '' then
+    if not valid_exit() then return -2 end
+    if state.phase == 'stopped' then
+      redis.call('SET',KEYS[1],stop_receipt(false,true,state.stop_persisted),'PX',cmd.ttl)
+      if stop_ready(state,true,state.stop_persisted) then release_matching(state.key) end
+      return 1
+    elseif state.phase == 'failed' and state.exit_recorded == true then return 1 end
+    return -2
+  end
+  if (raw or '') ~= cmd.previous then return -2 end
+  if state and state.phase ~= 'complete' and not stop_ready(state,state.exit_recorded,state.stop_persisted) then
+    return 0
+  end
+  if marker and not source_marker(cmd.key) then return 0 end
+  local awaiting = queue_awaiting(KEYS[4])
+  if awaiting == nil then return -1 end
+  if not awaiting then return 0 end
+  redis.call('SET',KEYS[1],cmd.retained,'PX',cmd.ttl)
+  return 1
 end
 if mode == 'confirm_stop' or mode == 'finish_source' then
   if not same_receipt() or not valid_exit() then return -2 end
@@ -833,8 +872,10 @@ elseif mode == 'stop' then
   if not exact(KEYS[6],cmd.targetExpected) then return -2 end
   for i,v in ipairs(cmd.source) do redis.call('LSET',KEYS[4],i-1,v) end
   for i,v in ipairs(cmd.destination) do redis.call('LSET',KEYS[6],i-1,v) end
-  redis.call('RPUSH',KEYS[3],cmd.stop)
-  redis.call('PEXPIRE',KEYS[3],cmd.ttl)
+  if not state or state.source_completed ~= true then
+    redis.call('RPUSH',KEYS[3],cmd.stop)
+    redis.call('PEXPIRE',KEYS[3],cmd.ttl)
+  end
   if cmd.hasTarget then
     redis.call('RPUSH',KEYS[5],cmd.stop)
     redis.call('PEXPIRE',KEYS[5],cmd.ttl)
@@ -886,8 +927,17 @@ func (r *RedisStreamManager) PreparePendingInput(ctx context.Context, key interf
 	if err != nil {
 		return false, err
 	}
+	previous, err := r.lookupPendingReceipt(ctx, key.SessionID)
+	if err != nil {
+		return false, err
+	}
+	expected := ""
+	if previous != nil {
+		expected = previous.StorageRaw
+		state.SourceCompleted = pendingCompletedSource(previous, key)
+	}
 	return r.pendingAction(ctx, key, "prepare", map[string]any{
-		"key": key, "expected": raw, "state": encodedPendingState(state),
+		"key": key, "previous": expected, "expected": raw, "state": encodedPendingState(state),
 	})
 }
 

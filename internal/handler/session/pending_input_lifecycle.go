@@ -133,6 +133,14 @@ func (h *Handler) finishPendingExit(ctx context.Context, req *qaRequestContext) 
 	if !ok {
 		return false
 	}
+	state, lookupErr := lifecycle.LookupPendingInput(ctx, req.sessionID)
+	if lookupErr != nil || state == nil || state.Key != *req.pendingLifecycleKey ||
+		state.Token != req.pendingLifecycleToken {
+		return false // A later child owns the receipt; an old defer cannot reseal its successful source.
+	}
+	if state.Phase == "complete" {
+		return true // The prior verified completion and owning exit are already committed.
+	}
 	proofs, ok := h.messageService.(interfaces.MessageStreamEvidenceService)
 	if !ok {
 		// Invocation exit is known independently of a failed metadata capability.
@@ -142,7 +150,8 @@ func (h *Handler) finishPendingExit(ctx context.Context, req *qaRequestContext) 
 	key := *req.pendingLifecycleKey
 	_, id, run := key.IDs()
 	row, err := proofs.GetMessageStreamAuth(ctx, key.SessionID, id)
-	success := err == nil && row != nil && row.ID == id && row.RequestID == run && row.SessionID == key.SessionID &&
+	success := state.Phase != "stopped" && err == nil && row != nil && row.ID == id &&
+		row.RequestID == run && row.SessionID == key.SessionID &&
 		row.Role == "assistant" && row.IsCompleted && row.ExecutionContext.ExecutionTerminal == nil &&
 		(!access.IsScopedMessage(row) || row.ExecutionContext.KnowledgeEvidenceVerified)
 	if req.streamCtx != nil && (req.streamCtx.userStopped.Load() || req.streamCtx.getFailureTerminal() != nil ||
@@ -155,7 +164,22 @@ func (h *Handler) finishPendingExit(ctx context.Context, req *qaRequestContext) 
 	return lifecycle.FinishPendingInput(ctx, key, req.pendingLifecycleToken, success) == nil && success
 }
 
-func (h *Handler) finishPendingSource(ctx context.Context, req *qaRequestContext) {
+func (h *Handler) finishPendingSource(ctx context.Context, req *qaRequestContext, retain bool) {
+	if req.assistantMessage == nil || req.session == nil {
+		return
+	}
+	if retainer, ok := h.streamManager.(interface {
+		RetainPendingInputSourceExit(context.Context, interfaces.PendingInputKey) error
+	}); ok && retain {
+		key := interfaces.PendingInputKey{
+			TenantID: req.session.TenantID, OwnerID: req.session.UserID, SessionID: req.sessionID,
+			SourceMessage: req.assistantMessage.ID, SourceRun: req.requestID,
+		}
+		if err := retainer.RetainPendingInputSourceExit(ctx, key); err != nil {
+			logger.Warnf(ctx, "retained source exit could not be recorded")
+		}
+		return
+	}
 	finisher, ok := h.streamManager.(interface {
 		FinishPendingInputSource(context.Context, string, string, string) error
 	})

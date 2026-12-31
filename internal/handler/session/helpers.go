@@ -333,10 +333,17 @@ func (h *Handler) setupStopEventHandler(
 	sessionTenantID uint64,
 	assistantMessage *types.Message,
 	cancel context.CancelFunc,
+	trustedPending ...bool,
 ) {
 	eventBus.On(event.EventStop, func(ctx context.Context, evt event.Event) error {
 		logger.Infof(ctx, "Received stop event, cancelling async operations for session: %s", sessionID)
 		cancel()
+		if len(trustedPending) != 0 && trustedPending[0] {
+			// The bound pending-input Stop and owning teardown use narrow
+			// terminal persistence. A stale full draft UPDATE would replace that
+			// durable terminal and configuration on a nil-scope successor.
+			return nil
+		}
 		// Preserve whatever has been streamed so far; do not overwrite Content.
 		// Use session's tenant for message update (ctx may have effectiveTenantID when using shared agent).
 		// Use WithoutCancel so the GORM UPDATE survives the upcoming ctx.Done triggered by cancel()/client disconnect.
