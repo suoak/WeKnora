@@ -162,18 +162,31 @@ func TestOrdinaryReviewInlineMixedThoughtTailSource(t *testing.T) {
 
 func TestOrdinaryReviewSameFeedVisibleLeadingSpace(t *testing.T) {
 	for _, windowed := range []bool{true, false} {
-		for _, whitespaceOnly := range []bool{false, true} {
+		for _, mode := range []string{"visible", "whitespace_only", "separate_feed"} {
+			whitespaceOnly := mode == "whitespace_only"
 			t.Run(map[bool]string{true: "window", false: "no_window"}[windowed]+"/"+
-				map[bool]string{true: "whitespace_only", false: "visible"}[whitespaceOnly], func(t *testing.T) {
+				mode, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					input, want := "  <think>hidden</think>new", "  new"
 					if whitespaceOnly {
 						input = "  <think>hidden</think>"
 						want = ""
 					}
-					model := &mockChat{responses: []mockResponse{{chunks: []types.StreamResponse{
-						{ResponseType: types.ResponseTypeAnswer, Content: input, Done: true, FinishReason: "stop"},
-					}}}}
+					if mode == "separate_feed" {
+						input = "new"
+						want = "new"
+					}
+					frames := []types.StreamResponse{{
+						ResponseType: types.ResponseTypeAnswer,
+						Content:      input, Done: true, FinishReason: "stop",
+					}}
+					if mode == "separate_feed" {
+						frames = append([]types.StreamResponse{{
+							ResponseType: types.ResponseTypeAnswer,
+							Content:      "  <think>hidden</think>",
+						}}, frames...)
+					}
+					model := &mockChat{responses: []mockResponse{{chunks: frames}}}
 					e := newTestEngine(t, model)
 					ctx := t.Context()
 					if windowed {
