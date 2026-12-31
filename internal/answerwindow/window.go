@@ -89,6 +89,10 @@ type Window struct {
 	confirmed time.Time
 	reserved  atomic.Int64
 	invalid   atomic.Bool
+
+	overallCause *windowDeadlineCause
+	idleCause    *windowDeadlineCause
+
 	// Diagnostic observations only; none participates in admission or errors.
 	cutoffFired atomic.Bool
 	answerFired atomic.Bool
@@ -101,15 +105,15 @@ type Window struct {
 func New(parent, values context.Context, cutoff, hard time.Time, budget time.Duration,
 	eligible bool, peek func(context.Context) (bool, error),
 ) (context.Context, *Window) {
-	base, hardCancel := context.WithDeadline(valuesContext{Context: parent, values: values}, hard)
+	w := &Window{parent: parent, cutoff: cutoff, hard: hard, budget: budget, eligible: eligible, peek: peek}
+	w.overallCause = &windowDeadlineCause{window: w, overall: true}
+	w.idleCause = &windowDeadlineCause{window: w}
+	base, hardCancel := context.WithDeadlineCause(valuesContext{Context: parent, values: values}, hard, w.overallCause)
 	if deadline, ok := base.Deadline(); ok {
 		hard = deadline
 	}
 	ctx, cancel := context.WithCancelCause(base)
-	w := &Window{
-		parent: parent, cutoff: cutoff, hard: hard, budget: budget, eligible: eligible, peek: peek,
-		cancel: cancel, stopHard: hardCancel,
-	}
+	w.hard, w.cancel, w.stopHard = hard, cancel, hardCancel
 	w.ctx = context.WithValue(ctx, contextKey{}, w)
 	w.timer = time.AfterFunc(time.Until(cutoff), func() {
 		w.cutoffFired.Store(true)
@@ -279,6 +283,7 @@ func (w *Window) localLocked(requireConfirmation bool) error {
 	}
 	now := time.Now()
 	if !now.Before(w.hard) || (!w.answerEnd.IsZero() && !now.Before(w.answerEnd)) {
+		w.cancel(w.answerDeadlineCause())
 		return w.failLocked(context.DeadlineExceeded)
 	}
 	if !now.Before(w.cutoff) {
@@ -374,7 +379,7 @@ func (w *Window) expireAnswer() {
 	// Stop can lose to a callback already scheduled by the runtime. Arbitrate
 	// against the latest absolute bound, rather than that callback's old time.
 	if !w.answerEnd.IsZero() && !time.Now().Before(w.answerEnd) {
-		w.cancel(context.DeadlineExceeded)
+		w.cancel(w.answerDeadlineCause())
 	}
 }
 

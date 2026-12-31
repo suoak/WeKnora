@@ -14,12 +14,83 @@ type streamReadInterruption struct {
 	finishedAt time.Time
 }
 
+type observedProofRead struct {
+	cause error
+	at    time.Time
+}
+
+func (e *observedProofRead) Error() string { return e.cause.Error() }
+func (e *observedProofRead) Unwrap() error { return e.cause }
+
+var errUnobservedProofRead = errors.New("proof read interruption origin unconfirmed")
+
+type unobservedProofRead struct{ cause error }
+
+func (e *unobservedProofRead) Error() string { return e.cause.Error() }
+func (e *unobservedProofRead) Unwrap() []error {
+	return []error{e.cause, errUnobservedProofRead}
+}
+
+// ObserveStreamProofReadError binds a pure dependency interruption before any
+// synchronous diagnostic or cleanup. Existing lower-level observations win.
+// It grants no authorization and preserves every non-context error unchanged.
+func ObserveStreamProofReadError(err error) error {
+	if err == nil {
+		return nil
+	}
+	at := time.Now()
+	if !pureReadInterruption(err) {
+		return err
+	}
+	if cause, _ := StreamReadInterruptionCause(err); cause != nil {
+		return err
+	}
+	if containsObservedProofRead(err) {
+		return RequireStreamProofReadObservation(err)
+	}
+	return &observedProofRead{cause: err, at: at}
+}
+
+// RequireStreamProofReadObservation fails closed when a native read's error
+// has no observation at its actual driver interruption boundary. In particular
+// an uninstrumented Rows.Err or binding precheck cannot borrow later log time.
+func RequireStreamProofReadObservation(err error) error {
+	if pureReadInterruption(err) {
+		if cause, _ := StreamReadInterruptionCause(err); cause == nil {
+			return &unobservedProofRead{cause: err}
+		}
+	}
+	return err
+}
+
+func containsObservedProofRead(err error) bool {
+	if _, ok := err.(*observedProofRead); ok {
+		return true
+	}
+	switch e := err.(type) {
+	case interface{ Unwrap() []error }:
+		for _, cause := range e.Unwrap() {
+			if containsObservedProofRead(cause) {
+				return true
+			}
+		}
+	case interface{ Unwrap() error }:
+		return containsObservedProofRead(e.Unwrap())
+	}
+	return false
+}
+
 func (*streamReadInterruption) Error() string        { return "stream proof read interrupted" }
 func (e *streamReadInterruption) Unwrap() error      { return e.cause }
 func (*streamReadInterruption) Is(target error) bool { return target == ErrForbidden }
 
 func (d proofDiagnostics) readError(err error) error {
 	at := time.Now()
+	if cause, observed := StreamReadInterruptionCause(err); cause != nil {
+		at = observed
+	} else if containsObservedProofRead(err) {
+		err = RequireStreamProofReadObservation(err)
+	}
 	if d.preserveReadCause && pureReadInterruption(err) &&
 		(d.notFound == nil || !d.notFound(err)) {
 		return &streamReadInterruption{cause: err, finishedAt: at}
@@ -31,6 +102,11 @@ func (d proofDiagnostics) readError(err error) error {
 // Unauthorized and NotFound. Preserve that contract outside the marked case.
 func (d proofDiagnostics) lookupError(err error) error {
 	at := time.Now()
+	if cause, observed := StreamReadInterruptionCause(err); cause != nil {
+		at = observed
+	} else if containsObservedProofRead(err) {
+		err = RequireStreamProofReadObservation(err)
+	}
 	if d.preserveReadCause && pureReadInterruption(err) &&
 		(d.notFound == nil || !d.notFound(err)) {
 		return &streamReadInterruption{cause: err, finishedAt: at}
@@ -78,6 +154,12 @@ func IsStreamReadInterruption(err error) bool {
 // contract. The return time is captured before diagnostics can block. Only
 // independent same-frame deadline provenance can specialize it.
 func StreamReadInterruptionCause(err error) (error, time.Time) {
+	if result, ok := err.(*observedProofRead); ok {
+		if pureReadInterruption(result.cause) {
+			return result.cause, result.at
+		}
+		return nil, time.Time{}
+	}
 	if result, ok := err.(*streamReadInterruption); ok {
 		if pureReadInterruption(result.cause) {
 			return result.cause, result.finishedAt

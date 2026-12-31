@@ -39,7 +39,7 @@ func BindOverallPublicationReadDeadline(ctx context.Context, readErr error, read
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.writing || f.published || context.Cause(f.phase) != context.DeadlineExceeded {
+	if f.writing || f.published || w.OverallDeadlineCause() == nil {
 		return readErr
 	}
 	for _, root := range []context.Context{f.parent, f.authority} {

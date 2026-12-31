@@ -18,6 +18,7 @@ func nativeKBGetByIDOnly(ctx context.Context, read repository.NativeWikiNamespac
 	}
 	kb, err := read.GetKnowledgeBaseByID(ctx, id)
 	if err != nil {
+		err = access.ObserveStreamProofReadError(err)
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{"knowledge_base_id": id})
 		return nil, err
 	}
