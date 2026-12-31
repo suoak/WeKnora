@@ -43,7 +43,8 @@ func TestPublicationReadReturningAfterHardCannotBorrowEarlierIdleExpiry(t *testi
 				}
 				// A dependency that ignores cancellation returns only after hard.
 				time.Sleep(time.Until(start.Add(13 * time.Second)))
-				marked := BindOverallPublicationReadDeadline(work, context.Canceled, time.Now())
+				observed := ObservePublicationRead(work, context.Canceled)
+				marked := BindOverallPublicationReadDeadline(work, observed, time.Now())
 				require.Equal(t, mode == "overall_first", IsOverallPublicationReadDeadline(work, marked))
 				if mode != "parent_first" {
 					require.NoError(t, parent.Err())

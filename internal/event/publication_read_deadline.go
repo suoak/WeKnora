@@ -30,7 +30,8 @@ func BindOverallPublicationReadDeadline(ctx context.Context, readErr error, read
 		return readErr
 	}
 	deadline, _ := f.phase.Deadline()
-	if readFinished.Before(deadline) || readFinished.After(time.Now()) {
+	observed, ok := PublicationReadTime(readErr)
+	if !ok || !observed.Equal(readFinished) || readFinished.Before(deadline) || readFinished.After(time.Now()) {
 		return readErr
 	}
 	w := answerwindow.FromContext(f.phase)
@@ -39,7 +40,9 @@ func BindOverallPublicationReadDeadline(ctx context.Context, readErr error, read
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.writing || f.published || w.OverallDeadlineCause() == nil {
+	winner := w.OverallDeadlineCause()
+	if f.writing || f.published || winner == nil || context.Cause(f.phase) != winner ||
+		!samePublicationRead(readErr, f, winner) {
 		return readErr
 	}
 	for _, root := range []context.Context{f.parent, f.authority} {

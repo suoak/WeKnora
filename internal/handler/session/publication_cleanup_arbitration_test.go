@@ -76,7 +76,8 @@ func TestPublicationCleanupReadbackArbitratesDenialWithoutLosingStateProtection(
 				work, done := event.PublicationContext(phase, parent)
 				defer done()
 				time.Sleep(3 * time.Second)
-				cause := event.BindOverallPublicationReadDeadline(work, context.Canceled, time.Now())
+				read := event.ObservePublicationRead(work, context.Canceled)
+				cause := event.BindOverallPublicationReadDeadline(work, read, time.Now())
 				require.True(t, event.IsOverallPublicationReadDeadline(work, cause))
 				m := &publicationCleanupReadback{
 					streamProofMessages: messages, mode: mode,
@@ -97,7 +98,8 @@ func TestPublicationCleanupReadbackArbitratesDenialWithoutLosingStateProtection(
 					reject()
 				}
 				if mode == "denial_before_binding" {
-					cause = event.BindOverallPublicationReadDeadline(work, context.Canceled, time.Now())
+					read = event.ObservePublicationRead(work, context.Canceled)
+					cause = event.BindOverallPublicationReadDeadline(work, read, time.Now())
 					require.False(t, event.IsOverallPublicationReadDeadline(work, cause),
 						"the real refusal prevents even creating the deadline result")
 				}

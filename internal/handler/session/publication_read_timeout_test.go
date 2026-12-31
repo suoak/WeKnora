@@ -60,7 +60,7 @@ type publicationTimeoutKBs struct {
 
 func (k publicationTimeoutKBs) GetKnowledgeBaseByIDOnly(ctx context.Context, id string) (*types.KnowledgeBase, error) {
 	if err, interrupted := k.barrier.interrupt(ctx); interrupted {
-		return nil, err
+		return nil, access.ObserveStreamProofReadErrorContext(ctx, err)
 	}
 	return k.streamProofKBs.GetKnowledgeBaseByIDOnly(ctx, id)
 }
@@ -77,7 +77,7 @@ func (d *publicationTimeoutDocs) GetKnowledgeByIDOnly(ctx context.Context, id st
 	if d.barrier.armed.Load() {
 		if d.reads.Add(1) == 3 {
 			if err, interrupted := d.barrier.interrupt(ctx); interrupted {
-				return nil, err
+				return nil, access.ObserveStreamProofReadErrorContext(ctx, err)
 			}
 		}
 	}

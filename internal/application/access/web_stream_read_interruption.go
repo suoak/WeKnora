@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/Tencent/WeKnora/internal/event"
 )
 
 // A private result records a failed read, never an authorization success. Only
@@ -33,7 +35,8 @@ func (e *unobservedProofRead) Unwrap() []error {
 
 // ObserveStreamProofReadError binds a pure dependency interruption before any
 // synchronous diagnostic or cleanup. Existing lower-level observations win.
-// It grants no authorization and preserves every non-context error unchanged.
+// It grants no authorization or publication deadline provenance, and preserves
+// every non-context error unchanged.
 func ObserveStreamProofReadError(err error) error {
 	if err == nil {
 		return nil
@@ -49,6 +52,20 @@ func ObserveStreamProofReadError(err error) error {
 		return RequireStreamProofReadObservation(err)
 	}
 	return &observedProofRead{cause: err, at: at}
+}
+
+// ObserveStreamProofReadErrorContext retains the actual read context and its
+// frame/phase cause before logging. A timestamp-only observation is diagnostic
+// and cannot acquire the publication's cancellation source afterwards.
+func ObserveStreamProofReadErrorContext(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+	observed := event.ObservePublicationRead(ctx, err)
+	if cause, _ := StreamReadInterruptionCause(err); cause != nil {
+		return err
+	}
+	return ObserveStreamProofReadError(observed)
 }
 
 // RequireStreamProofReadObservation fails closed when a native read's error
@@ -85,29 +102,19 @@ func (e *streamReadInterruption) Unwrap() error      { return e.cause }
 func (*streamReadInterruption) Is(target error) bool { return target == ErrForbidden }
 
 func (d proofDiagnostics) readError(err error) error {
-	at := time.Now()
-	if cause, observed := StreamReadInterruptionCause(err); cause != nil {
-		at = observed
-	} else if containsObservedProofRead(err) {
-		err = RequireStreamProofReadObservation(err)
-	}
-	if d.preserveReadCause && pureReadInterruption(err) &&
+	cause, at := StreamReadInterruptionCause(err)
+	if d.preserveReadCause && cause != nil && pureReadInterruption(err) &&
 		(d.notFound == nil || !d.notFound(err)) {
 		return &streamReadInterruption{cause: err, finishedAt: at}
 	}
 	return opaqueWebAccessError(err)
 }
 
-// These sites historically mapped every query error to Forbidden, including
-// Unauthorized and NotFound. Preserve that contract outside the marked case.
+// These sites historically map every query error to Forbidden. Only an
+// already observed read candidate retains its time; no return-time fallback.
 func (d proofDiagnostics) lookupError(err error) error {
-	at := time.Now()
-	if cause, observed := StreamReadInterruptionCause(err); cause != nil {
-		at = observed
-	} else if containsObservedProofRead(err) {
-		err = RequireStreamProofReadObservation(err)
-	}
-	if d.preserveReadCause && pureReadInterruption(err) &&
+	cause, at := StreamReadInterruptionCause(err)
+	if d.preserveReadCause && cause != nil && pureReadInterruption(err) &&
 		(d.notFound == nil || !d.notFound(err)) {
 		return &streamReadInterruption{cause: err, finishedAt: at}
 	}
@@ -142,7 +149,8 @@ func pureReadInterruption(err error) bool {
 	}
 }
 
-// IsStreamReadInterruption recognizes only pure server-marked read results.
+// IsStreamReadInterruption recognizes a pure observed read candidate. The
+// publisher independently requires a driver fact bound to its frame and phase.
 // Mixed denials, unknown cleanup results and bare downstream timeouts fail it.
 func IsStreamReadInterruption(err error) bool {
 	cause, _ := StreamReadInterruptionCause(err)
@@ -154,6 +162,12 @@ func IsStreamReadInterruption(err error) bool {
 // contract. The return time is captured before diagnostics can block. Only
 // independent same-frame deadline provenance can specialize it.
 func StreamReadInterruptionCause(err error) (error, time.Time) {
+	if fact, at := event.PublicationReadFact(err); fact != nil {
+		if pureReadInterruption(fact) {
+			return fact, at
+		}
+		return nil, time.Time{}
+	}
 	if result, ok := err.(*observedProofRead); ok {
 		if pureReadInterruption(result.cause) {
 			return result.cause, result.at

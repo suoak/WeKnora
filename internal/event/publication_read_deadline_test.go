@@ -31,12 +31,14 @@ func TestOverallReadDeadlineRequiresSameUnwrittenFrameAndHardLimit(t *testing.T)
 				work, done := PublicationContext(phase, parent)
 				defer done()
 				require.False(t, IsOverallPublicationReadDeadline(work,
-					BindOverallPublicationReadDeadline(work, context.DeadlineExceeded, time.Now())))
+					BindOverallPublicationReadDeadline(work,
+						ObservePublicationRead(work, context.DeadlineExceeded), time.Now())))
 				if mode == "idle" {
 					time.Sleep(4 * time.Second)
 					require.Error(t, phase.Err())
 					require.False(t, IsOverallPublicationReadDeadline(work,
-						BindOverallPublicationReadDeadline(work, context.Canceled, time.Now())))
+						BindOverallPublicationReadDeadline(work,
+							ObservePublicationRead(work, context.Canceled), time.Now())))
 					return
 				}
 				for _, at := range []time.Duration{6 * time.Second, 9 * time.Second} {
@@ -56,6 +58,11 @@ func TestOverallReadDeadlineRequiresSameUnwrittenFrameAndHardLimit(t *testing.T)
 						return context.DeadlineExceeded
 					}), context.DeadlineExceeded)
 				}
+				var earlyRead error
+				if mode == "read_returned_before_deadline" {
+					time.Sleep(time.Until(start.Add(11 * time.Second)))
+					earlyRead = ObservePublicationRead(work, context.Canceled)
+				}
 				time.Sleep(time.Until(start.Add(12 * time.Second)))
 				readErr := context.Canceled
 				if mode == "mixed_cause" {
@@ -65,7 +72,11 @@ func TestOverallReadDeadlineRequiresSameUnwrittenFrameAndHardLimit(t *testing.T)
 				if mode == "read_returned_before_deadline" {
 					at = start.Add(11 * time.Second)
 				}
-				marked := BindOverallPublicationReadDeadline(work, readErr, at)
+				observedRead := ObservePublicationRead(work, readErr)
+				if earlyRead != nil {
+					observedRead = earlyRead
+				}
+				marked := BindOverallPublicationReadDeadline(work, observedRead, at)
 				require.Equal(t, mode == "hard", IsOverallPublicationReadDeadline(work, marked))
 				if mode != "hard" {
 					return
@@ -90,5 +101,6 @@ func TestOverallReadDeadlineRejectsContextWithoutAnswerWindow(t *testing.T) {
 	work, done := PublicationContext(phase, context.Background())
 	defer done()
 	require.False(t, IsOverallPublicationReadDeadline(work,
-		BindOverallPublicationReadDeadline(work, context.DeadlineExceeded, time.Now())))
+		BindOverallPublicationReadDeadline(work,
+			ObservePublicationRead(work, context.DeadlineExceeded), time.Now())))
 }

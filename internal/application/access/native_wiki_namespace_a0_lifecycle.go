@@ -1010,7 +1010,7 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 	rows, err := tx.QueryContext(ctx, query, args...)
 	// Observe the actual driver failure before GORM/service diagnostics and
 	// native cleanup can delay its return. Later mixed failures remain intact.
-	err = ObserveStreamProofReadError(err)
+	err = ObserveStreamProofReadErrorContext(ctx, err)
 	s.mu.Lock()
 	active := s.phase == nativeA0Active && s.current == c && !c.finishing && ctx.Err() == nil && s.poison == nil
 	valid := err == nil && rows != nil && active

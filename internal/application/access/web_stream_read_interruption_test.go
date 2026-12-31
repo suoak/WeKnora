@@ -42,7 +42,7 @@ func TestStreamProofReadInterruptionRequiresPureReadLeaves(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			legacy := proofDiagnostics{}.readError(tc.cause)
 			require.False(t, IsStreamReadInterruption(legacy), "non-stream errors keep their opaque contract")
-			stream := (proofDiagnostics{preserveReadCause: true}).readError(tc.cause)
+			stream := (proofDiagnostics{preserveReadCause: true}).readError(ObserveStreamProofReadError(tc.cause))
 			require.Equal(t, tc.pure, IsStreamReadInterruption(stream))
 			require.NotContains(t, stream.Error(), "PRIVATE")
 			if tc.pure {
@@ -61,7 +61,8 @@ func TestStreamProofReadInterruptionRequiresPureReadLeaves(t *testing.T) {
 func TestStreamProofReadReturnTimePrecedesDelayedDiagnostics(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		returned := time.Now()
-		marked := (proofDiagnostics{preserveReadCause: true}).readError(context.DeadlineExceeded)
+		read := ObserveStreamProofReadError(context.DeadlineExceeded)
+		marked := (proofDiagnostics{preserveReadCause: true}).readError(read)
 		time.Sleep(time.Second) // A synchronous diagnostic/consumer may return later.
 		cause, at := StreamReadInterruptionCause(marked)
 		require.ErrorIs(t, cause, context.DeadlineExceeded)
