@@ -26,6 +26,7 @@ type ordinaryWindowChat struct {
 	started        time.Time
 	calls, forced  int
 	first, closed  time.Time
+	searchErrors   []error
 	firstPublished chan struct{}
 	finished       chan struct{}
 	afterFirst     func()
@@ -71,9 +72,24 @@ func (m *ordinaryWindowChat) ChatStream(ctx context.Context, messages []chat.Mes
 	}
 	m.mu.Unlock()
 	if call == 0 {
-		out := make(chan types.StreamResponse, 1)
-		out <- retrievalToolResponse("search", "search_knowledge", `{"query":"compare"}`).chunks[0]
-		close(out)
+		out := make(chan types.StreamResponse)
+		go func() {
+			defer close(out)
+			for _, at := range []time.Duration{-39 * time.Second, -9 * time.Second, 0} {
+				if !m.wait(ctx, at) {
+					return
+				}
+				frame := types.StreamResponse{ResponseType: types.ResponseTypeThinking, Content: "Choosing sources"}
+				if at == 0 {
+					frame = retrievalToolResponse("search", "search_knowledge", `{"query":"compare"}`).chunks[0]
+				}
+				select {
+				case out <- frame:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
 		return out, nil
 	}
 	if call >= 2 {
@@ -243,7 +259,8 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 	root, scope, _, members, _, docs, _, _ := answerRefsScopedFixture(t)
 	parent, cancel := context.WithCancel(root)
 	defer cancel()
-	start := time.Now()
+	turnStart := time.Now()
+	start := turnStart.Add(69 * time.Second) // Retrieval starts after the first active model stream.
 	if mode == "parent_deadline" {
 		var stop context.CancelFunc
 		parent, stop = context.WithDeadline(parent, start.Add(185*time.Second))
@@ -256,7 +273,6 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 	e, _ := retrievalEngineWithModels(t, model)
 	e.toolRegistry = agenttools.NewToolRegistry() // The helper already registered a different search.
 	e.now = time.Now
-	e.config.LLMCallTimeout = 300 // Isolate the existing retrieval/synthesis clocks from the idle watchdog.
 	e.retrievalBudgets = retrievalBudgets{
 		retrieve: 180 * time.Second, synthesis: 60 * time.Second,
 		overall: 240 * time.Second,
@@ -265,10 +281,13 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 		e.retrievalBudgets.overall = 200 * time.Second
 	}
 	var searchStarted, searchEnded time.Time
+	var searchContext context.Context
 	search := newResultSequenceTool("search_knowledge", func(int) map[string]any {
 		searchStarted = time.Now()
-		time.Sleep(149 * time.Second)
+		model.searchErrors = append(model.searchErrors, searchContext.Err())
+		time.Sleep(80 * time.Second) // Below the default wrapper and real search's 90s ceiling.
 		searchEnded = time.Now()
+		model.searchErrors = append(model.searchErrors, searchContext.Err())
 		data := map[string]any{
 			"display_type": "search_results", "query": "compare", "mode": "semantic",
 			"knowledge_base_ids": []string{"kb-a", "kb-b"}, "count": 2,
@@ -288,6 +307,7 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 		}
 		return data
 	})
+	search.observeContext = func(ctx context.Context) { searchContext = ctx }
 	read := newResultSequenceTool("read_document", func(int) map[string]any {
 		return map[string]any{"content": "required document body"}
 	})
@@ -303,7 +323,7 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 	}
 	e.SetSteerSink(steer)
 	if mode == "parent_cancel" {
-		go func() { time.Sleep(170 * time.Second); cancel() }()
+		go func() { time.Sleep(time.Until(start.Add(170 * time.Second))); cancel() }()
 	}
 	model.afterFirst = func() {
 		switch mode {
@@ -370,7 +390,8 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 		pending, steer.persisted, steer.consumed, peekErr)
 	require.Equal(t, 1, search.count(), "the custom search, rather than the helper search, executed")
 	require.Equal(t, start, searchStarted)
-	require.Equal(t, start.Add(149*time.Second), searchEnded)
+	require.Equal(t, turnStart.Add(149*time.Second), searchEnded)
+	require.Equal(t, []error{nil, nil}, model.searchErrors, "search admission and return retain a healthy context")
 	require.GreaterOrEqual(t, len(model.requests), 2)
 	require.Equal(t, searchEnded, model.requestTimes[1])
 	require.Contains(t, model.requests[1], "Verified A")
@@ -443,6 +464,15 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 	}
 	if mode == "revoke_uncited" || mode == "uncited_version" || mode == "mixed_denial" {
 		require.ErrorIs(t, err, access.ErrForbidden)
+	}
+	if mode == "mixed_denial" {
+		require.ErrorIs(t, rejection, access.ErrForbidden, "raw gate classification, before public mapping")
+		require.ErrorIs(t, rejection, context.DeadlineExceeded)
+	}
+	if mode == "late_tool" {
+		require.True(t, model.lateAttempted)
+		require.True(t, model.lateDelivered, "190s input reached the receiver before explicit rejection")
+		require.ErrorContains(t, err, "requested tools after retrieval ended")
 	}
 	if mode == "parent_cancel" {
 		require.ErrorIs(t, err, context.Canceled)

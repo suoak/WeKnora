@@ -16,7 +16,7 @@ type strictSteerReader interface {
 
 func TestStrictSteerSnapshotReadOnlyAndUnknown(t *testing.T) {
 	ctx := context.Background()
-	redis, mini := newTestRedisStreamManager(t, time.Hour)
+	redis, _ := newTestRedisStreamManager(t, time.Hour)
 	memory := NewMemoryStreamManager()
 	for _, mgr := range []interfaces.StreamManager{memory, redis} {
 		reader, ok := mgr.(strictSteerReader)
@@ -33,7 +33,7 @@ func TestStrictSteerSnapshotReadOnlyAndUnknown(t *testing.T) {
 			events, err = reader.ReadSteerEventsStrict(ctx, "s", "m")
 			require.NoError(t, err)
 			require.Len(t, events, 1)
-			require.Equal(t, old, events[0].Timestamp)
+			require.True(t, old.Equal(events[0].Timestamp))
 			require.NotContains(t, events[0].Data, "consumed")
 		}
 		original, next, err := mgr.GetSteerEvents(ctx, "s", "m", 0)
@@ -42,7 +42,7 @@ func TestStrictSteerSnapshotReadOnlyAndUnknown(t *testing.T) {
 		require.Len(t, original, 1)
 	}
 	key := redis.buildSteerKey("s", "m")
-	_, err := mini.Push(key, "not-json")
+	err := redis.client.RPush(ctx, key, "not-json").Err()
 	require.NoError(t, err)
 	_, err = redis.ReadSteerEventsStrict(ctx, "s", "m")
 	require.Error(t, err, "a corrupt record must never become an empty queue")

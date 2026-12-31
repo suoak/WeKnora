@@ -3,6 +3,7 @@ package answerwindow
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -20,17 +21,15 @@ func TestWindowAbsoluteCutoffAndStrictSnapshot(t *testing.T) {
 				start := time.Now()
 				parent, cancel := context.WithCancel(context.Background())
 				defer cancel()
-				pending := false
-				unknown := false
-				crossing := false
+				var pending, unknown, crossing atomic.Bool
 				peek := func(context.Context) (bool, error) {
-					if crossing {
+					if crossing.Load() {
 						time.Sleep(2 * time.Second)
 					}
-					if unknown {
+					if unknown.Load() {
 						return false, errors.New("unavailable")
 					}
-					return pending, nil
+					return pending.Load(), nil
 				}
 				ctx, w := New(parent, parent, start.Add(180*time.Second),
 					start.Add(240*time.Second), 60*time.Second, true, peek)
@@ -52,12 +51,13 @@ func TestWindowAbsoluteCutoffAndStrictSnapshot(t *testing.T) {
 					require.NoError(t, w.Tools())
 				}
 				if mode == "early_pending" || mode == "unknown" {
-					pending, unknown = mode == "early_pending", mode == "unknown"
+					pending.Store(mode == "early_pending")
+					unknown.Store(mode == "unknown")
 					require.NoError(t, w.Check(), "normal pre-cutoff semantics remain available")
 				}
 				if mode == "crossing_snapshot" {
 					time.Sleep(19 * time.Second)
-					crossing = true
+					crossing.Store(true)
 					require.ErrorIs(t, w.Check(), ErrPendingInput)
 					require.False(t, w.Locked())
 					return
@@ -90,7 +90,7 @@ func TestWindowAbsoluteCutoffAndStrictSnapshot(t *testing.T) {
 					return
 				}
 				if mode == "late_pending" {
-					pending = true
+					pending.Store(true)
 					require.ErrorIs(t, w.Check(), ErrPendingInput)
 					return
 				}
