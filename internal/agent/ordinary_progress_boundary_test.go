@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
 	"github.com/Tencent/WeKnora/internal/answerwindow"
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -81,6 +82,7 @@ func TestOrdinaryMixedChunkCandidatePrecedesAssociatedThoughtWrites(t *testing.T
 					limit = 210 * time.Second
 				}
 				e := newTestEngine(t, model)
+				e.config.LLMCallTimeout = 300 // Only the fixture's silent first 150s; production remains unchanged.
 				phase, window := answerwindow.New(root, root, start.Add(180*time.Second),
 					start.Add(240*time.Second), 60*time.Second, true,
 					func(context.Context) (bool, error) { return false, nil })
@@ -136,26 +138,122 @@ func TestOrdinaryBlockedSummaryCannotChangeFollowingRound(t *testing.T) {
 	app.SetLevel(logrus.InfoLevel)
 	t.Cleanup(func() { app.ReplaceHooks(oldHooks); app.SetLevel(oldLevel) })
 	synctest.Test(t, func(t *testing.T) {
-		var model *ordinaryWindowChat
-		var entered, returned time.Time
-		var once sync.Once
+		root, scope, _, _, _, _, _, _ := answerRefsScopedFixture(t)
+		started := time.Now().Add(69 * time.Second)
+		model := &ordinaryFollowingChat{inner: ordinaryWindowChat{
+			mode: "before_tool", started: started, firstPublished: make(chan struct{}), finished: make(chan struct{}),
+		}}
+		e, _ := retrievalEngineWithModels(t, model)
+		e.now = time.Now
+		e.retrievalBudgets = retrievalBudgets{
+			retrieve: 180 * time.Second, synthesis: 60 * time.Second, overall: 240 * time.Second,
+		}
+		e.toolRegistry = agenttools.NewToolRegistry()
+		search := newResultSequenceTool("search_knowledge", func(int) map[string]any {
+			time.Sleep(80 * time.Second)
+			return map[string]any{
+				"display_type": "search_results", "query": "compare", "mode": "semantic", "count": 2,
+				"knowledge_base_ids": []string{"kb-a", "kb-b"},
+				"results": []map[string]any{
+					{
+						"knowledge_id": "doc-a", "knowledge_base_id": "kb-a", "chunk_id": "chunk-a",
+						"chunk_type": "text", "content": "Verified A",
+					},
+					{
+						"knowledge_id": "doc-b", "knowledge_base_id": "kb-b", "chunk_id": "chunk-b",
+						"chunk_type": "text", "content": "Verified B",
+					},
+				},
+			}
+		})
+		read := newResultSequenceTool("read_document", func(int) map[string]any {
+			return map[string]any{"content": "required document body"}
+		})
+		e.toolRegistry.RegisterTool(search)
+		e.toolRegistry.RegisterTool(read)
+		e.toolRegistry.RegisterTool(newCountingTool("other_tool"))
+		e.SetSteerSink(&ordinaryWindowSteer{started: started, at: 1000 * time.Second})
+		var first sync.Once
+		e.eventBus.On(event.EventAgentFinalAnswer, func(ctx context.Context, evt event.Event) error {
+			work, stop := event.PublicationContext(ctx, root)
+			defer stop()
+			if err := scope.ValidateOutput(work); err != nil {
+				return err
+			}
+			return event.CommitPublication(work, func() error {
+				if evt.Data.(event.AgentFinalAnswerData).Content != "" {
+					first.Do(func() { close(model.inner.firstPublished) })
+				}
+				return nil
+			})
+		})
+		entered, returned, release := make(chan time.Time, 1), make(chan time.Time, 1), make(chan struct{})
+		var once, unblock sync.Once
 		logs.onLog = func() {
 			once.Do(func() {
-				entered = time.Now()
-				time.Sleep(20 * time.Second)
-				returned = time.Now()
+				entered <- time.Now()
+				<-release
+				returned <- time.Now()
 			})
 		}
-		// Reuse the unchanged contract, including successful required read,
-		// third ordinary model request and zero forced-synthesis assertions.
-		runOrdinaryAnswerWindow(t, "before_tool", func(e *AgentEngine) {
-			model = e.chatModel.(*ordinaryWindowChat)
-		})
-		require.NotNil(t, model)
-		cutoff := model.started.Add(180 * time.Second)
-		require.True(t, entered.Before(cutoff))
-		require.False(t, returned.Before(cutoff), "the real logger hook crosses the original cutoff")
-		require.Equal(t, 3, model.calls)
-		require.Zero(t, model.forced)
+		finished := make(chan struct{})
+		var state *types.AgentState
+		var executeErr error
+		go func() {
+			defer close(finished)
+			state, executeErr = e.executeLoop(root, &types.AgentState{}, "compare both", emptyMessages(), nil, "s", "m")
+		}()
+		defer func() { unblock.Do(func() { close(release) }); <-finished }()
+		enteredAt := <-entered
+		time.Sleep(20 * time.Second)
+		unblock.Do(func() { close(release) })
+		returnedAt := <-returned
+		<-finished
+		<-model.inner.finished
+		model.mu.Lock()
+		requests := append([]ordinaryFollowingRequest(nil), model.requests...)
+		model.mu.Unlock()
+		t.Logf("requests=%+v hook=%s..%s err=%v", requests, enteredAt.Sub(started), returnedAt.Sub(started), executeErr)
+		cutoff := started.Add(180 * time.Second)
+		require.True(t, enteredAt.Before(cutoff))
+		require.False(t, returnedAt.Before(cutoff), "the real logger hook crosses the original cutoff")
+		require.NoError(t, executeErr)
+		require.True(t, state.IsComplete)
+		require.Equal(t, 1, search.count())
+		require.Equal(t, 1, read.count())
+		require.Len(t, requests, 3)
+		require.Equal(t, started.Add(170*time.Second), requests[2].at)
+		require.Equal(t, "", requests[2].choice, "the third request is ordinary, not forced synthesis")
+		require.Positive(t, requests[2].tools)
+		require.Zero(t, model.inner.forced)
 	})
+}
+
+type ordinaryFollowingRequest struct {
+	at     time.Time
+	choice string
+	tools  int
+}
+
+type ordinaryFollowingChat struct {
+	inner    ordinaryWindowChat
+	mu       sync.Mutex
+	requests []ordinaryFollowingRequest
+}
+
+func (m *ordinaryFollowingChat) GetModelName() string { return m.inner.GetModelName() }
+func (m *ordinaryFollowingChat) GetModelID() string   { return m.inner.GetModelID() }
+func (m *ordinaryFollowingChat) Chat(ctx context.Context, messages []chat.Message,
+	opts *chat.ChatOptions,
+) (*types.ChatResponse, error) {
+	return m.inner.Chat(ctx, messages, opts)
+}
+
+func (m *ordinaryFollowingChat) ChatStream(ctx context.Context, messages []chat.Message,
+	opts *chat.ChatOptions,
+) (<-chan types.StreamResponse, error) {
+	m.mu.Lock()
+	m.requests = append(m.requests, ordinaryFollowingRequest{at: time.Now(), choice: opts.ToolChoice, tools: len(opts.Tools)})
+	m.mu.Unlock()
+	return m.inner.ChatStream(ctx, messages, opts)
 }
