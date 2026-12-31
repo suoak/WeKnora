@@ -275,7 +275,7 @@ func TestOrdinaryAnswerWindowContinuityAndBoundaries(t *testing.T) {
 	}
 }
 
-func runOrdinaryAnswerWindow(t *testing.T, mode string) {
+func runOrdinaryAnswerWindow(t *testing.T, mode string, configure ...func(*AgentEngine)) {
 	t.Helper()
 	root, scope, _, members, _, docs, _, _ := answerRefsScopedFixture(t)
 	parent, cancel := context.WithCancel(root)
@@ -394,6 +394,9 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 			return nil
 		})
 	})
+	for _, configureEngine := range configure {
+		configureEngine(e)
+	}
 	state, err := e.executeLoop(parent, &types.AgentState{}, "compare both", emptyMessages(), nil, "s", "m")
 	if model.calls >= 2 {
 		<-model.finished

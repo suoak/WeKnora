@@ -11,13 +11,18 @@ import (
 
 func TestWindowOnlyNewAuthorizedBodyAdvancesIdleBound(t *testing.T) {
 	for _, mode := range []string{
-		"new_body", "same_candidate", "publication_delay", "expired", "parent_cancel", "old_callback",
+		"new_body", "same_candidate", "publication_delay", "expired", "parent_cancel", "old_callback", "parent_limit",
 	} {
 		t.Run(mode, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
 				parent, cancel := context.WithCancel(t.Context())
 				defer cancel()
-				start := time.Now()
+				if mode == "parent_limit" {
+					var stop context.CancelFunc
+					parent, stop = context.WithDeadline(parent, start.Add(235*time.Second))
+					defer stop()
+				}
 				ctx, w := New(parent, parent, start.Add(180*time.Second), start.Add(300*time.Second),
 					60*time.Second, true, func(context.Context) (bool, error) { return false, nil })
 				defer w.Close()
@@ -59,10 +64,17 @@ func TestWindowOnlyNewAuthorizedBodyAdvancesIdleBound(t *testing.T) {
 				require.NoError(t, w.Check())
 				deadline, ok := ctx.Deadline()
 				require.True(t, ok)
-				require.Equal(t, start.Add(300*time.Second), deadline, "the hard deadline never changes")
-				time.Sleep(30 * time.Second)
+				limit := 250 * time.Second
+				if mode == "parent_limit" {
+					limit = 235 * time.Second
+					require.Equal(t, start.Add(limit), deadline)
+				} else {
+					require.Equal(t, start.Add(300*time.Second), deadline, "the hard deadline never changes")
+				}
+				<-ctx.Done() // Observe actual cancellation, rather than causing it by calling Check.
+				require.ErrorIs(t, context.Cause(ctx), context.DeadlineExceeded)
 				require.ErrorIs(t, w.Check(), context.DeadlineExceeded)
-				require.Equal(t, start.Add(250*time.Second), time.Now(),
+				require.Equal(t, start.Add(limit), time.Now(),
 					"candidate time, not the delayed acknowledgement")
 			})
 		})
