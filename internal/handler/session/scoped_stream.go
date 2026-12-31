@@ -382,6 +382,12 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 	}
 	// Includes cross-process terminal clearing and live grant revocation even
 	// when this producer's closure has not changed since the last append.
+	// Queue reads precede the last live proof; after that proof only local
+	// publication checks may run before the actual source write.
+	if err := eventbus.PreparePublication(ctx); err != nil {
+		failed("control_input_before_live_proof", time.Now(), err)
+		return m.failLocked(store, session, message, service, err)
+	}
 	started = time.Now()
 	if err := m.liveProofMeasured(store, session, message); err != nil {
 		failed("live_proof", started, err)

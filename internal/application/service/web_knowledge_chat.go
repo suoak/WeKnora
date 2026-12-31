@@ -156,9 +156,11 @@ func (c *webKnowledgeGuardedChat) ChatStream(ctx context.Context, messages []cha
 					}
 					return
 				}
-				if err := answerwindow.CheckContext(ctx); err != nil {
-					streamErr = err
-					return
+				if window := answerwindow.FromContext(ctx); window != nil {
+					if err := window.CheckLocal(); err != nil {
+						streamErr = err
+						return
+					}
 				}
 				send := synthesistiming.Start(ctx, synthesistiming.GuardSend)
 				select {

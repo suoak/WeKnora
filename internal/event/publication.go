@@ -253,6 +253,15 @@ func CheckPublication(ctx context.Context) error {
 	return f.check(ctx)
 }
 
+// PreparePublication refreshes control input before the final live permission
+// proof. It must never be called between that proof and its source append.
+func PreparePublication(ctx context.Context) error {
+	if err := answerwindow.CheckContext(ctx); err != nil {
+		return err
+	}
+	return CheckPublication(ctx)
+}
+
 // CheckSynthesisEvidencePublication runs after the evidence provider's live
 // checks have succeeded. A failed check returns its own error before reaching
 // this checkpoint, even when the synthesis timer has also expired.
@@ -310,8 +319,10 @@ func (f *publicationFrame) check(ctx context.Context) error {
 func CommitPublication(ctx context.Context, appendFrame func() error) error {
 	committed, _ := ctx.Value(answerCommittedKey{}).(bool)
 	if !committed {
-		if err := answerwindow.CheckContext(ctx); err != nil {
-			return err
+		if window := answerwindow.FromContext(ctx); window != nil {
+			if err := window.CheckLocal(); err != nil {
+				return err
+			}
 		}
 	}
 	f, _ := ctx.Value(publicationKey{}).(*publicationFrame)

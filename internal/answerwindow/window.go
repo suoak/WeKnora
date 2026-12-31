@@ -31,7 +31,6 @@ func (c valuesContext) Value(key any) any { return c.values.Value(key) }
 type Window struct {
 	mu        sync.Mutex
 	ctx       context.Context
-	snapshot  context.Context
 	parent    context.Context
 	cancel    context.CancelCauseFunc
 	stopHard  context.CancelFunc
@@ -49,6 +48,8 @@ type Window struct {
 	err       error
 	timer     *time.Timer
 	answer    *time.Timer
+	inflight  int
+	confirmed time.Time
 	reserved  atomic.Int64
 	invalid   atomic.Bool
 }
@@ -60,16 +61,18 @@ func New(parent, values context.Context, cutoff, hard time.Time, budget time.Dur
 	eligible bool, peek func(context.Context) (bool, error),
 ) (context.Context, *Window) {
 	base, hardCancel := context.WithDeadline(valuesContext{Context: parent, values: values}, hard)
+	if deadline, ok := base.Deadline(); ok {
+		hard = deadline
+	}
 	ctx, cancel := context.WithCancelCause(base)
 	w := &Window{
 		parent: parent, cutoff: cutoff, hard: hard, budget: budget, eligible: eligible, peek: peek,
-		cancel: cancel, stopHard: hardCancel, snapshot: base,
+		cancel: cancel, stopHard: hardCancel,
 	}
 	w.ctx = context.WithValue(ctx, contextKey{}, w)
 	w.timer = time.AfterFunc(time.Until(cutoff), func() {
-		// Stop an unqualified provider exactly at retrieval expiry even when a
-		// control-plane snapshot is blocked. That read can only spend the
-		// existing overall remainder; it cannot keep the provider/tools alive.
+		// Stop an unqualified provider and its pending snapshot at retrieval
+		// expiry. No lock may keep either caller alive past that boundary.
 		if w.reserved.Load() <= cutoff.UnixNano() || w.invalid.Load() {
 			w.cancel(context.DeadlineExceeded)
 		}
@@ -92,12 +95,54 @@ func CheckContext(ctx context.Context) error {
 	return nil
 }
 
-// Check arbitrates by absolute time, including when timer execution is late.
-// Snapshots are never consumed or interpreted using queue timestamps. A read
-// that straddles the cutoff cannot establish a pre-cutoff qualification.
+// Check refreshes the strict queue snapshot before live authorization. No state
+// mutex is held during I/O. Until promotion its read has the retrieval deadline,
+// so cancellation bounds the caller as well as the provider. A promoted stream
+// must confirm a fresh snapshot before any post-cutoff publication can commit.
 func (w *Window) Check() error {
 	w.mu.Lock()
+	if err := w.localLocked(false); err != nil {
+		w.mu.Unlock()
+		return err
+	}
+	started := time.Now()
+	deadline := w.cutoff
+	if w.locked {
+		deadline = w.answerEnd
+	}
+	w.inflight++
+	w.mu.Unlock()
+
+	snapshot, stop := context.WithDeadline(w.ctx, deadline)
+	pending, readErr := w.peek(snapshot)
+	stop()
+
+	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.inflight--
+	if w.err != nil {
+		return w.err
+	}
+	now := time.Now()
+	if pending || readErr != nil || (started.Before(w.cutoff) && !now.Before(w.cutoff)) {
+		w.pending = true
+		w.withdrawn = true
+		w.invalid.Store(true)
+	} else if !w.invalid.Load() {
+		w.confirmed = now
+	}
+	return w.localLocked(true)
+}
+
+// CheckLocal makes only an in-memory decision after the final live proof. It
+// never reads a queue or waits for an in-flight snapshot.
+func (w *Window) CheckLocal() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.localLocked(true)
+}
+
+func (w *Window) localLocked(requireConfirmation bool) error {
 	if w.err != nil {
 		return w.err
 	}
@@ -111,47 +156,23 @@ func (w *Window) Check() error {
 	if !now.Before(w.hard) || (!w.answerEnd.IsZero() && !now.Before(w.answerEnd)) {
 		return w.failLocked(context.DeadlineExceeded)
 	}
-	if err := w.ctx.Err(); err != nil {
-		ownRetrievalStop := !now.Before(w.cutoff) && (!w.eligible || w.withdrawn || w.first.IsZero()) &&
-			context.Cause(w.ctx) == context.DeadlineExceeded
-		if !ownRetrievalStop {
-			return w.failLocked(context.Cause(w.ctx))
-		}
-	}
-	started := now
-	snapshot := w.snapshot
-	stop := func() {}
-	if !w.answerEnd.IsZero() && !w.withdrawn {
-		snapshot, stop = context.WithDeadline(snapshot, w.answerEnd)
-	}
-	pending, err := w.peek(snapshot)
-	stop()
-	now = time.Now()
-	if w.invalid.Load() {
-		w.withdrawn = true
-	}
-	if err := w.parent.Err(); err != nil {
-		return w.failLocked(err)
-	}
-	if pending || err != nil || (started.Before(w.cutoff) && !now.Before(w.cutoff)) {
-		w.pending = true
-		w.withdrawn = true
-		w.invalid.Store(true)
-	}
 	if !now.Before(w.cutoff) {
 		if w.pending {
 			return w.failLocked(ErrPendingInput)
 		}
-		if w.withdrawn || w.first.IsZero() || !w.eligible || !w.answerEnd.After(w.cutoff) {
+		if !w.locked && w.inflight > 0 {
+			return w.failLocked(ErrPendingInput)
+		}
+		if w.withdrawn || w.first.IsZero() || !w.eligible || !w.answerEnd.After(w.cutoff) || w.confirmed.IsZero() {
 			return w.failLocked(context.DeadlineExceeded)
 		}
 		w.locked = true
+		if requireConfirmation && w.confirmed.Before(w.cutoff) {
+			return w.failLocked(ErrPendingInput)
+		}
 	}
-	if err := w.parent.Err(); err != nil {
-		return w.failLocked(err)
-	}
-	if !now.Before(w.hard) || (!w.answerEnd.IsZero() && !now.Before(w.answerEnd)) {
-		return w.failLocked(context.DeadlineExceeded)
+	if w.ctx.Err() != nil {
+		return w.failLocked(context.Cause(w.ctx))
 	}
 	return nil
 }
