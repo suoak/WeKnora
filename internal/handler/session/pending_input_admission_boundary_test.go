@@ -171,6 +171,9 @@ type pendingRedisStartACK struct {
 	confirmations      atomic.Int64
 	confirmationFaults atomic.Int64
 	ackFaults          atomic.Int64
+	confirmed          chan struct{}
+	confirmRelease     chan struct{}
+	confirmOnce        sync.Once
 }
 
 func (q *pendingRedisStartACK) StartPendingInput(ctx context.Context, key interfaces.PendingInputKey,
@@ -203,7 +206,12 @@ func (q *pendingRedisStartACK) ConfirmPendingInputStartup(ctx context.Context, k
 	if !ok {
 		return false, errors.New("confirmation capability absent on comparison head")
 	}
-	return checker.ConfirmPendingInputStartup(ctx, key, token)
+	won, err := checker.ConfirmPendingInputStartup(ctx, key, token)
+	if won && q.mode == "stop_after_confirmation" {
+		close(q.confirmed)
+		<-q.confirmRelease
+	}
+	return won, err
 }
 
 func (q *pendingRedisStartACK) GetEvents(ctx context.Context, session, message string, offset int) (
@@ -222,7 +230,9 @@ func (q *pendingRedisStartACK) GetEvents(ctx context.Context, session, message s
 }
 
 func TestPendingInputRedisHTTPStopDuringStartAcknowledgement(t *testing.T) {
-	for _, mode := range []string{"stop_before_ack", "ack_unknown", "confirmation_unknown", "normal_ack"} {
+	for _, mode := range []string{
+		"stop_before_ack", "ack_unknown", "confirmation_unknown", "normal_ack", "stop_after_confirmation",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			mini := miniredis.RunT(t)
 			a, err := stream.NewRedisStreamManager(mini.Addr(), "", "", 0, "handoff-boundary", time.Hour)
@@ -238,6 +248,7 @@ func TestPendingInputRedisHTTPStopDuringStartAcknowledgement(t *testing.T) {
 			require.NoError(t, a.AppendSteerEvents(root, "s", "m", rows))
 			blocked := &pendingRedisStartACK{
 				RedisStreamManager: a, mode: mode, committed: make(chan struct{}), release: make(chan struct{}),
+				confirmed: make(chan struct{}), confirmRelease: make(chan struct{}),
 			}
 			h.streamManager = blocked
 			peer, peerRoot, _, _, _, _, _ := pendingLifecycleFixture(t, "peer")
@@ -247,6 +258,8 @@ func TestPendingInputRedisHTTPStopDuringStartAcknowledgement(t *testing.T) {
 			defer follow.pendingHandoffCancel()
 			release := func() { blocked.once.Do(func() { close(blocked.release) }) }
 			defer release()
+			releaseConfirm := func() { blocked.confirmOnce.Do(func() { close(blocked.confirmRelease) }) }
+			defer releaseConfirm()
 			h.startSteerFollowUp(root, follow)
 			select {
 			case <-blocked.committed:
@@ -258,7 +271,16 @@ func TestPendingInputRedisHTTPStopDuringStartAcknowledgement(t *testing.T) {
 			require.NotNil(t, state)
 			require.True(t, state.Issued)
 			require.Equal(t, int64(1), blocked.commits.Load())
-			if mode == "stop_before_ack" {
+			if mode == "stop_after_confirmation" {
+				release()
+				select {
+				case <-blocked.confirmed:
+				case <-time.After(5 * time.Second):
+					t.Fatal("the real read-only entry arbitration was not reached")
+				}
+				require.Zero(t, session.calls.Load(), "the native check is not physical AgentQA entry")
+			}
+			if mode == "stop_before_ack" || mode == "stop_after_confirmation" {
 				response := pendingLifecycleHTTP(peerRoot, t, peer, http.MethodPost,
 					"/sessions/s/stop", `{"message_id":"m"}`)
 				require.Equal(t, http.StatusOK, response.Code)
@@ -282,6 +304,7 @@ func TestPendingInputRedisHTTPStopDuringStartAcknowledgement(t *testing.T) {
 			}
 			require.NoError(t, follow.ctx.Err(), "the second client shares no local cancellation chain")
 			release()
+			releaseConfirm()
 			select {
 			case <-follow.ctx.Done():
 			case <-time.After(5 * time.Second):
@@ -295,7 +318,7 @@ func TestPendingInputRedisHTTPStopDuringStartAcknowledgement(t *testing.T) {
 				}
 			}
 			wantEntries := int64(0)
-			if mode == "normal_ack" {
+			if mode == "normal_ack" || mode == "stop_after_confirmation" {
 				wantEntries = 1
 			}
 			if mode != "ack_unknown" {
