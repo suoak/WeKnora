@@ -73,6 +73,7 @@ type pendingLifecycleMessages struct {
 	*pendingHandoffMessages
 	mode      string
 	pairCalls atomic.Int64
+	sqlFault  atomic.Bool
 }
 
 func (m *pendingLifecycleMessages) PersistPendingInputPair(ctx context.Context, key interfaces.PendingInputKey,
@@ -80,9 +81,14 @@ func (m *pendingLifecycleMessages) PersistPendingInputPair(ctx context.Context, 
 ) (*types.Message, *types.Message, error) {
 	m.pairCalls.Add(1)
 	if m.mode == "sql_failure" {
+		m.sqlFault.Store(true)
 		return nil, nil, errors.New("fixture SQL failure before either insert")
 	}
-	return m.pendingHandoffMessages.PersistPendingInputPair(ctx, key, u, a)
+	savedUser, savedAssistant, err := m.pendingHandoffMessages.PersistPendingInputPair(ctx, key, u, a)
+	if m.mode == "sql_unknown" && err != nil {
+		m.sqlFault.Store(true)
+	}
+	return savedUser, savedAssistant, err
 }
 
 func (m *pendingLifecycleMessages) GetMessage(ctx context.Context, session, id string) (*types.Message, error) {
@@ -109,6 +115,9 @@ func (m *pendingLifecycleMessages) ClearMessageEvidence(ctx context.Context, ses
 	row := m.created.byID[id]
 	if row == nil {
 		return access.ErrForbidden
+	}
+	if row.IsCompleted {
+		return nil
 	}
 	row.IsCompleted = true
 	row.ExecutionContext.KnowledgeEvidenceVerified, row.ExecutionContext.KnowledgeEvidence = false, nil
@@ -154,9 +163,15 @@ func (m *pendingLifecycleMessages) FinalizeMessageFailure(ctx context.Context,
 
 type pendingLifecycleQueue struct {
 	*stream.MemoryStreamManager
-	mode       string
-	afterClaim func()
-	claims     atomic.Int64
+	mode         string
+	afterClaim   func()
+	claims       atomic.Int64
+	commits      atomic.Int64
+	fault        atomic.Bool
+	starts       atomic.Int64
+	startCommits atomic.Int64
+	beforeStart  chan struct{}
+	allowStart   chan struct{}
 }
 
 func (q *pendingLifecycleQueue) ClaimPendingInput(ctx context.Context, key interfaces.PendingInputKey,
@@ -164,14 +179,77 @@ func (q *pendingLifecycleQueue) ClaimPendingInput(ctx context.Context, key inter
 ) (bool, error) {
 	q.claims.Add(1)
 	if q.mode == "cas_failure" {
+		q.fault.Store(true)
 		return false, errors.New("fixture CAS failed without committing")
 	}
 	won, err := q.MemoryStreamManager.ClaimPendingInput(ctx, key, snapshot, backlog)
+	if won {
+		q.commits.Add(1)
+	}
 	if won && q.afterClaim != nil {
 		q.afterClaim()
 	}
 	if q.mode == "cas_unknown" && won {
+		q.fault.Store(true)
 		return false, errors.New("fixture CAS acknowledgement lost after commit")
+	}
+	return won, err
+}
+
+func (q *pendingLifecycleQueue) PreparePendingInput(ctx context.Context, key interfaces.PendingInputKey, token string,
+	snapshot, backlog []interfaces.StreamEvent,
+) (bool, error) {
+	q.claims.Add(1)
+	if q.mode == "cas_failure" {
+		q.fault.Store(true)
+		return false, errors.New("fixture prepare failed")
+	}
+	backend, ok := any(q.MemoryStreamManager).(interface {
+		PreparePendingInput(context.Context, interfaces.PendingInputKey, string,
+			[]interfaces.StreamEvent, []interfaces.StreamEvent) (bool, error)
+	})
+	if !ok {
+		return false, errors.New("prepare capability absent on comparison head")
+	}
+	won, err := backend.PreparePendingInput(ctx, key, token, snapshot, backlog)
+	if won {
+		q.commits.Add(1)
+		if q.afterClaim != nil {
+			q.afterClaim()
+		}
+	}
+	if q.mode == "cas_unknown" && won {
+		q.fault.Store(true)
+		return false, errors.New("fixture prepare acknowledgement lost")
+	}
+	return won, err
+}
+
+func (q *pendingLifecycleQueue) StartPendingInput(ctx context.Context, key interfaces.PendingInputKey,
+	token string,
+) (bool, error) {
+	q.starts.Add(1)
+	if q.beforeStart != nil {
+		close(q.beforeStart)
+		select {
+		case <-q.allowStart:
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	}
+	backend, ok := any(q.MemoryStreamManager).(interface {
+		StartPendingInput(context.Context, interfaces.PendingInputKey, string) (bool, error)
+	})
+	if !ok {
+		return false, errors.New("startup capability absent on comparison head")
+	}
+	won, err := backend.StartPendingInput(ctx, key, token)
+	if won {
+		q.startCommits.Add(1)
+	}
+	if q.mode == "startup_unknown" && won {
+		q.fault.Store(true)
+		return false, errors.New("fixture startup acknowledgement lost")
 	}
 	return won, err
 }
@@ -187,9 +265,10 @@ func pendingLifecycleFixture(t *testing.T, mode string) (*Handler, context.Conte
 	queue := &pendingLifecycleQueue{MemoryStreamManager: stream.NewMemoryStreamManager(), mode: mode}
 	if mode == "revoked_after_exchange" {
 		queue.afterClaim = func() {
+			queue.fault.Store(true)
 			for _, member := range h.webWorkspaceAccess.Members.(*webScopeMembers).rows {
 				if member.UserID == "user-a" && member.TenantID == 2 {
-					member.Status = types.TenantMemberStatusInactive
+					member.Status = types.TenantMemberStatusSuspended
 				}
 			}
 		}
@@ -271,58 +350,81 @@ func TestPendingInputHTTPStopSealedSourcePreventsQAHandoff(t *testing.T) {
 }
 
 func TestPendingInputUnknownHandoffRemainsHTTPVisibleWithoutGhostHistory(t *testing.T) {
-	for _, mode := range []string{
-		"sql_failure", "sql_unknown", "cas_failure", "cas_unknown", "revoked_after_exchange",
-	} {
+	for _, mode := range []string{"sql_failure", "sql_unknown", "cas_failure", "cas_unknown", "revoked_after_exchange"} {
 		t.Run(mode, func(t *testing.T) {
 			h, root, previous, s, store, queue, session := pendingLifecycleFixture(t, mode)
-			require.Nil(t, h.finishAgentQATurn(context.WithoutCancel(root), previous, s))
+			follow := h.finishAgentQATurn(context.WithoutCancel(root), previous, s)
+			if follow != nil {
+				defer follow.pendingHandoffCancel()
+			}
 			key := interfaces.PendingInputKey{
 				TenantID: 1, OwnerID: "user-a", SessionID: "s",
 				SourceMessage: "m", SourceRun: "r", EventID: "first",
 			}
 			u, a, requestID := key.IDs()
-			wantPairs := int64(0)
-			if mode == "sql_failure" || mode == "sql_unknown" {
-				wantPairs = 1
-			}
-			t.Logf("mode=%s pair_calls=%d queue_claims=%d stored_rows=%d qa_entries=%d",
-				mode, store.pairCalls.Load(), queue.claims.Load(), store.created.n, session.calls.Load())
-			require.Equal(t, int64(1), queue.claims.Load(), "the targeted queue boundary actually executed once")
-			require.Equal(t, wantPairs, store.pairCalls.Load())
-			if mode == "sql_unknown" {
-				require.Equal(t, 2, store.created.n)
-				for _, id := range []string{u, a} {
-					row, err := store.GetMessage(root, "s", id)
-					require.NoError(t, err)
-					require.NotNil(t, row)
-					require.Equal(t, id, row.ID)
-					require.Equal(t, requestID, row.RequestID)
+			var reread []*types.Message
+			for _, id := range []string{u, a} {
+				row, err := store.GetMessage(root, "s", id)
+				if err == nil && row != nil {
+					reread = append(reread, row)
 				}
-			} else {
-				require.Zero(t, store.created.n)
 			}
+			source, sourceErr := queue.ReadSteerEventsStrict(root, "s", "m")
 			response := pendingLifecycleHTTP(root, t, h, http.MethodGet, "/sessions/s/steer", "")
-			require.Equal(t, http.StatusOK, response.Code)
 			var body struct {
 				Items []struct {
 					ID string `json:"steer_id"`
 				} `json:"items"`
 			}
-			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+			decodeErr := json.Unmarshal(response.Body.Bytes(), &body)
 			ids := make([]string, 0, len(body.Items))
 			for _, item := range body.Items {
 				ids = append(ids, item.ID)
 			}
-			require.Contains(t, ids, "first", "the unstarted first task is visible, never hidden as consumed")
-			require.Contains(t, ids, "second")
-			require.Zero(t, session.calls.Load(), "SQL/CAS/authorization uncertainty cannot auto-start QA")
-			for _, row := range store.created.byID {
-				if row.Role == "assistant" {
-					require.True(t, row.IsCompleted, "a definitively unstarted draft cannot look like a generating run")
-					require.NotNil(t, row.ExecutionContext.ExecutionTerminal)
-					require.False(t, row.ExecutionContext.KnowledgeEvidenceVerified)
+			// Record every boundary before any assertion can stop this case.
+			t.Logf("mode=%s follow=%t SQL_attempts=%d SQL_rows=%d stable_rereads=%d "+
+				"CAS_attempts=%d CAS_commits=%d queue_fault=%t SQL_fault=%t source_rows=%d "+
+				"source_read_failed=%t GET_status=%d GET_ids=%v QA_entries=%d",
+				mode, follow != nil, store.pairCalls.Load(), store.created.n, len(reread),
+				queue.claims.Load(), queue.commits.Load(), queue.fault.Load(), store.sqlFault.Load(), len(source),
+				sourceErr != nil, response.Code, ids, session.calls.Load())
+			require.Nil(t, follow)
+			require.Equal(t, int64(1), queue.claims.Load())
+			wantCommit := int64(1)
+			if mode == "cas_failure" {
+				wantCommit = 0
+			}
+			require.Equal(t, wantCommit, queue.commits.Load())
+			wantPairs := int64(0)
+			if mode == "sql_failure" || mode == "sql_unknown" {
+				wantPairs = 1
+			}
+			require.Equal(t, wantPairs, store.pairCalls.Load())
+			if mode == "sql_failure" || mode == "sql_unknown" {
+				require.True(t, store.sqlFault.Load())
+			} else {
+				require.True(t, queue.fault.Load())
+			}
+			require.NoError(t, sourceErr)
+			require.Len(t, source, 2, "the source is retained for reconciliation")
+			require.NoError(t, decodeErr)
+			require.Equal(t, http.StatusOK, response.Code)
+			require.Equal(t, []string{"first", "second"}, ids, "exact visible tasks; first is never hidden as consumed")
+			require.Zero(t, session.calls.Load())
+			if mode == "sql_unknown" {
+				require.Equal(t, 2, store.created.n)
+				require.Len(t, reread, 2, "both stable persisted rows must actually be read back")
+				require.Equal(t, []string{u, a}, []string{reread[0].ID, reread[1].ID})
+				for _, row := range reread {
+					require.Equal(t, requestID, row.RequestID)
 				}
+				row := reread[1]
+				require.True(t, row.IsCompleted, "never-started history must be an explicit failure, not a live ghost")
+				require.NotNil(t, row.ExecutionContext.ExecutionTerminal)
+				require.False(t, row.ExecutionContext.KnowledgeEvidenceVerified)
+			} else {
+				require.Zero(t, store.created.n)
+				require.Empty(t, reread)
 			}
 		})
 	}
@@ -364,7 +466,10 @@ func TestPendingInputCustomAgentQAPositiveAndHTTPStops(t *testing.T) {
 					}
 					// Always reclaim the real QA goroutine, including when the old
 					// implementation loses a source-ID stop after its row was sealed.
-					time.Sleep(200 * time.Millisecond)
+					select {
+					case <-session.finished:
+					case <-time.After(2 * time.Second):
+					}
 					synctest.Wait()
 					canceled := qaCtx.Err()
 					follow.pendingHandoffCancel()
@@ -397,5 +502,78 @@ func TestPendingInputHTTPStopAfterPreparationPrecedesRealQAEntry(t *testing.T) {
 		h.startSteerFollowUp(root, follow)
 		synctest.Wait()
 		require.Zero(t, session.calls.Load(), "actual executeQA must not enter the service after the acknowledged stop")
+	})
+}
+
+func TestPendingInputHTTPStopAtStartupGate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, root, previous, s, _, queue, session := pendingLifecycleFixture(t, "stop_at_gate")
+		follow := h.finishAgentQATurn(context.WithoutCancel(root), previous, s)
+		require.NotNil(t, follow)
+		defer follow.pendingHandoffCancel()
+		queue.beforeStart, queue.allowStart = make(chan struct{}), make(chan struct{})
+		session.waitForStop = true
+		h.startSteerFollowUp(root, follow)
+		synctest.Wait()
+		gateReached := false
+		select {
+		case <-queue.beforeStart:
+			gateReached = true
+		default:
+		}
+		response := pendingLifecycleHTTP(root, t, h, http.MethodPost, "/sessions/s/stop", `{"message_id":"m"}`)
+		close(queue.allowStart)
+		synctest.Wait()
+		follow.pendingHandoffCancel()
+		synctest.Wait()
+		t.Logf("gate_reached=%t start_attempts=%d start_commits=%d QA_entries=%d stop_status=%d",
+			gateReached, queue.starts.Load(), queue.startCommits.Load(), session.calls.Load(), response.Code)
+		require.True(t, gateReached, "the real startup reaches its final arbitration after setup/authorization")
+		require.Equal(t, http.StatusOK, response.Code)
+		require.Equal(t, int64(1), queue.starts.Load())
+		require.Zero(t, queue.startCommits.Load())
+		require.Zero(t, session.calls.Load(), "the acknowledged stop wins before issuance")
+	})
+}
+
+func TestPendingInputStartupUnknownNeverReplaysAndRemainsVisible(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, root, previous, s, store, queue, session := pendingLifecycleFixture(t, "startup_unknown")
+		follow := h.finishAgentQATurn(context.WithoutCancel(root), previous, s)
+		require.NotNil(t, follow)
+		defer follow.pendingHandoffCancel()
+		h.startSteerFollowUp(root, follow)
+		select {
+		case <-follow.ctx.Done():
+		case <-time.After(2 * time.Second):
+		}
+		synctest.Wait()
+		response := pendingLifecycleHTTP(root, t, h, http.MethodGet, "/sessions/s/steer", "")
+		var body struct {
+			Items []struct {
+				ID string `json:"steer_id"`
+			} `json:"items"`
+		}
+		decodeErr := json.Unmarshal(response.Body.Bytes(), &body)
+		ids := make([]string, 0, len(body.Items))
+		for _, item := range body.Items {
+			ids = append(ids, item.ID)
+		}
+		row, readErr := store.GetMessage(root, "s", follow.assistantMessage.ID)
+		t.Logf("start_attempts=%d start_commits=%d unknown=%t QA_entries=%d GET_status=%d GET_ids=%v row_read=%t",
+			queue.starts.Load(), queue.startCommits.Load(), queue.fault.Load(), session.calls.Load(), response.Code, ids, readErr == nil)
+		require.Equal(t, int64(1), queue.starts.Load())
+		require.Equal(t, int64(1), queue.startCommits.Load())
+		require.True(t, queue.fault.Load())
+		require.Zero(t, session.calls.Load(), "lost acknowledgement never permits a speculative QA call")
+		require.NoError(t, decodeErr)
+		require.Equal(t, http.StatusOK, response.Code)
+		require.Equal(t, []string{"first", "second"}, ids)
+		require.NoError(t, readErr)
+		require.NotNil(t, row)
+		require.True(t, row.IsCompleted)
+		require.NotNil(t, row.ExecutionContext.ExecutionTerminal)
+		require.Nil(t, h.finishAgentQATurn(context.WithoutCancel(root), previous, s), "duplicate teardown cannot replay startup")
+		require.Equal(t, int64(1), queue.startCommits.Load())
 	})
 }
