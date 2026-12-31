@@ -73,7 +73,9 @@ func TestOrdinaryMixedChunkCandidatePrecedesAssociatedThoughtWrites(t *testing.T
 					ResponseType: types.ResponseTypeAnswer, Content: "<think>associated thought</think>known body",
 				}
 				model.frames = []ordinaryBoundaryFrame{
-					{150 * time.Second, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "first body"}},
+					{150 * time.Second, types.StreamResponse{
+						ResponseType: types.ResponseTypeAnswer, Content: "first body",
+					}},
 					{170 * time.Second, mixed},
 				}
 				limit := 230 * time.Second
@@ -139,6 +141,7 @@ func TestOrdinaryBlockedSummaryCannotChangeFollowingRound(t *testing.T) {
 	t.Cleanup(func() { app.ReplaceHooks(oldHooks); app.SetLevel(oldLevel) })
 	synctest.Test(t, func(t *testing.T) {
 		root, scope, _, _, _, _, _, _ := answerRefsScopedFixture(t)
+		root, cancel := context.WithCancel(root)
 		started := time.Now().Add(69 * time.Second)
 		model := &ordinaryFollowingChat{inner: ordinaryWindowChat{
 			mode: "before_tool", started: started, firstPublished: make(chan struct{}), finished: make(chan struct{}),
@@ -203,13 +206,53 @@ func TestOrdinaryBlockedSummaryCannotChangeFollowingRound(t *testing.T) {
 			defer close(finished)
 			state, executeErr = e.executeLoop(root, &types.AgentState{}, "compare both", emptyMessages(), nil, "s", "m")
 		}()
-		defer func() { unblock.Do(func() { close(release) }); <-finished }()
-		enteredAt := <-entered
+		cleanup := func() bool {
+			unblock.Do(func() { close(release) })
+			cancel()
+			select {
+			case <-finished:
+				return true
+			case <-time.After(360 * time.Second):
+				t.Errorf("engine did not return after cancellation and hook release")
+				return false
+			}
+		}
+		defer cleanup()
+		var enteredAt time.Time
+		select {
+		case enteredAt = <-entered:
+		case <-finished:
+			t.Fatalf("engine returned before summary hook: %v", executeErr)
+		case <-time.After(360 * time.Second):
+			if cleanup() {
+				t.Fatalf("missing summary hook; engine result after cleanup: %v", executeErr)
+			}
+			t.Fatal("missing summary hook and engine cleanup did not finish")
+		}
 		time.Sleep(20 * time.Second)
 		unblock.Do(func() { close(release) })
-		returnedAt := <-returned
-		<-finished
-		<-model.inner.finished
+		var returnedAt time.Time
+		select {
+		case returnedAt = <-returned:
+		case <-time.After(360 * time.Second):
+			if cleanup() {
+				t.Fatalf("summary hook did not return after release; engine result: %v", executeErr)
+			}
+			t.Fatal("summary hook and engine failed to return")
+		}
+		select {
+		case <-finished:
+		case <-time.After(360 * time.Second):
+			if cleanup() {
+				t.Fatalf("engine return required cleanup after hook: %v", executeErr)
+			}
+			t.Fatal("engine did not finish")
+		}
+		select {
+		case <-model.inner.finished:
+		case <-time.After(360 * time.Second):
+			t.Fatalf("second stream did not exit; engine result: %v", executeErr)
+		}
 		model.mu.Lock()
 		requests := append([]ordinaryFollowingRequest(nil), model.requests...)
 		model.mu.Unlock()
@@ -253,7 +296,9 @@ func (m *ordinaryFollowingChat) ChatStream(ctx context.Context, messages []chat.
 	opts *chat.ChatOptions,
 ) (<-chan types.StreamResponse, error) {
 	m.mu.Lock()
-	m.requests = append(m.requests, ordinaryFollowingRequest{at: time.Now(), choice: opts.ToolChoice, tools: len(opts.Tools)})
+	m.requests = append(m.requests, ordinaryFollowingRequest{
+		at: time.Now(), choice: opts.ToolChoice, tools: len(opts.Tools),
+	})
 	m.mu.Unlock()
 	return m.inner.ChatStream(ctx, messages, opts)
 }
