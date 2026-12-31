@@ -11,6 +11,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/agent/compaction"
 	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
+	"github.com/Tencent/WeKnora/internal/answerwindow"
 	"github.com/Tencent/WeKnora/internal/common"
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -141,6 +142,14 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 	wait *synthesisStreamWait,
 	checkFinalInput bool,
 ) (*streamLLMResult, error) {
+	if window := answerwindow.FromContext(ctx); window != nil {
+		if err := window.Check(); err != nil {
+			return nil, err
+		}
+		if window.NoFurtherRequests() {
+			return nil, errSynthesisAlreadyAttempted
+		}
+	}
 	logger.Debugf(ctx, "[Agent][Stream] Starting LLM stream with %d messages", len(messages))
 
 	// No wall-clock deadline here: a round that streams a large tool-call
@@ -186,6 +195,9 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 	stream, err := e.chatModel.ChatStream(llmCtx, messages, opts)
 	call.End(err)
 	if err != nil {
+		if failure := answerwindow.CheckContext(ctx); failure != nil {
+			return nil, failure
+		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -208,6 +220,21 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 		}()
 	}
 	terminal := streamStateOpen
+	streamStopped := func() (*streamLLMResult, error) {
+		if failure := event.PublicationFailure(ctx); failure != nil {
+			return result, failure
+		}
+		if failure := answerwindow.CheckContext(ctx); failure != nil {
+			return result, failure
+		}
+		if stalled.Load() {
+			return result, fmt.Errorf("%w: no output for %s", errLLMStreamStalled, stallTimeout)
+		}
+		if terminal == streamStateCompleted {
+			return result, nil
+		}
+		return result, llmCtx.Err()
+	}
 	chunkCount := 0
 	responseTypeCounts := make(map[string]int)
 	firstChunkTime := time.Time{}
@@ -286,19 +313,39 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 						expiredTimer = timerC
 						readyWhileTimer = 0
 						continue
-					case <-ctx.Done():
-						if terminal == streamStateCompleted {
-							return result, nil
-						}
-						return result, ctx.Err()
+					case <-llmCtx.Done():
+						return streamStopped()
 					}
 				}
 			}
 		} else {
-			chunk, open = <-stream
+			select {
+			case chunk, open = <-stream:
+			default:
+				select {
+				case chunk, open = <-stream:
+				case <-llmCtx.Done():
+					return streamStopped()
+				}
+			}
 		}
 		if !open {
 			break
+		}
+		if window := answerwindow.FromContext(ctx); window != nil {
+			// The Web guard observes raw tools before its potentially slow proof.
+			// This also covers models that need no Web guard wrapper.
+			if len(chunk.ToolCalls) != 0 || chunk.ResponseType == types.ResponseTypeToolCall {
+				if err := window.Tools(); err != nil {
+					return result, err
+				}
+			}
+			if chunk.Usage != nil {
+				result.Usage = chunk.Usage // Already received billed metadata.
+			}
+			if err := window.Check(); err != nil {
+				return result, err
+			}
 		}
 		lastChunkAt.Store(time.Now().UnixNano())
 		chunkCount++
@@ -314,6 +361,9 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 		// assembled when the stream broke; keeping them lets the caller log and
 		// reason about a partial call instead of seeing a clean empty response.
 		if chunk.ResponseType == types.ResponseTypeError {
+			if window := answerwindow.FromContext(ctx); window != nil {
+				window.Withdraw()
+			}
 			terminal = streamStateError
 			wait.reject()
 			timerExpired = false
@@ -366,6 +416,9 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 
 		terminal = advanceStreamTerminal(terminal, &chunk)
 		if terminal == streamStateError || terminal == streamStateIncomplete {
+			if window := answerwindow.FromContext(ctx); window != nil {
+				window.Withdraw()
+			}
 			wait.reject()
 			timerExpired = false
 			expiredTimer = nil
@@ -428,6 +481,11 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 	e.modelContext.DecodeToolCalls(result.ToolCalls)
 	if err := event.PublicationFailure(ctx); err != nil {
 		return result, err
+	}
+	if terminal != streamStateError && terminal != streamStateIncomplete {
+		if err := answerwindow.CheckContext(ctx); err != nil {
+			return result, err
+		}
 	}
 	for _, toolCall := range result.ToolCalls {
 		if len(toolCall.UnresolvedHandles) == 0 {
@@ -644,6 +702,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 		closeThinking()
 		answerStreamed = true
 		emittedEventTypes["final_answer_chunk"]++
+		candidateAt := time.Now()
 		e.eventBus.Emit(ctx, event.Event{
 			ID:        answerID,
 			Type:      event.EventAgentFinalAnswer,
@@ -653,6 +712,13 @@ func (e *AgentEngine) streamThinkingToEventBus(
 				Done:    false,
 			},
 		})
+		if event.PublicationFailure(ctx) == nil {
+			if window := answerwindow.FromContext(ctx); window != nil {
+				if err := window.AuthorizedBody(candidateAt); err != nil {
+					window.Reject(err)
+				}
+			}
+		}
 	}
 
 	llmResult, err := e.streamLLMToEventBus(
@@ -850,6 +916,24 @@ func (e *AgentEngine) callLLMWithRetry(
 	messages = agenttools.SanitizeMessages(messages)
 
 	response, err := e.streamThinkingToEventBus(ctx, messages, tools, iteration, sessionID)
+	if event.IsPublicationFailure(err) && !event.IsUncommittedPhaseDeadline(err) {
+		return nil, err
+	}
+	if window := answerwindow.FromContext(ctx); window != nil {
+		if err != nil && window.NoFurtherRequests() {
+			return response, err // Preserve a failure already observed on this stream.
+		}
+		if err != nil && !window.NoFurtherRequests() {
+			window.Withdraw() // A failed physical stream cannot qualify a later retry.
+		}
+		failure := window.Check()
+		if window.NoFurtherRequests() {
+			if failure != nil {
+				return nil, failure
+			}
+			return response, err
+		}
+	}
 
 	// A rejected-for-size request is neither transient nor fatal, and reading
 	// it as either is wrong in a specific way: retried unchanged it fails

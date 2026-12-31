@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/Tencent/WeKnora/internal/answerwindow"
 )
 
 // All publication state lives in server-owned contexts. It is never carried
@@ -306,6 +308,12 @@ func (f *publicationFrame) check(ctx context.Context) error {
 // unsubmitted timeout. A successful append remains published if time expires
 // while its acknowledgement is returning.
 func CommitPublication(ctx context.Context, appendFrame func() error) error {
+	committed, _ := ctx.Value(answerCommittedKey{}).(bool)
+	if !committed {
+		if err := answerwindow.CheckContext(ctx); err != nil {
+			return err
+		}
+	}
 	f, _ := ctx.Value(publicationKey{}).(*publicationFrame)
 	if f == nil {
 		return appendFrame()

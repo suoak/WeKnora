@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/Tencent/WeKnora/internal/answerwindow"
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/models/rerank"
@@ -80,8 +81,15 @@ func (c *webKnowledgeGuardedChat) ChatStream(ctx context.Context, messages []cha
 	opts *chat.ChatOptions,
 ) (<-chan types.StreamResponse, error) {
 	lifetime := synthesistiming.Start(ctx, synthesistiming.GuardStream)
+	if err := answerwindow.CheckContext(ctx); err != nil {
+		lifetime.End(err)
+		return nil, err
+	}
 	if err := validateWebModelEvidence(ctx); err != nil {
 		lifetime.End(err)
+		if window := answerwindow.FromContext(ctx); window != nil {
+			window.Reject(err)
+		}
 		return nil, err
 	}
 	providerCtx, cancel := context.WithCancel(ctx)
@@ -110,12 +118,27 @@ func (c *webKnowledgeGuardedChat) ChatStream(ctx context.Context, messages []cha
 					streamErr = ctx.Err()
 					return
 				}
+				if window := answerwindow.FromContext(ctx); window != nil {
+					if len(chunk.ToolCalls) != 0 || chunk.ResponseType == types.ResponseTypeToolCall {
+						if err := window.Tools(); err != nil {
+							streamErr = err
+							return
+						}
+					}
+					if err := window.Check(); err != nil {
+						streamErr = err
+						return
+					}
+				}
 				synthesistiming.Observe(ctx, synthesistiming.FirstGuardFrame)
 				if chunk.ResponseType == types.ResponseTypeAnswer && chunk.Content != "" {
 					synthesistiming.Observe(ctx, synthesistiming.FirstGuardContent)
 				}
 				if err := validateWebModelEvidenceAt(providerCtx, synthesistiming.GuardValidateFrame); err != nil {
 					streamErr = err
+					if window := answerwindow.FromContext(ctx); window != nil {
+						window.Reject(err)
+					}
 					cancel()
 					message := "Knowledge access changed; this answer was stopped. Please retry."
 					if errors.Is(err, access.ErrWebKnowledgeCoverageIncomplete) {
@@ -131,6 +154,10 @@ func (c *webKnowledgeGuardedChat) ChatStream(ctx context.Context, messages []cha
 					case <-ctx.Done():
 						send.End(ctx.Err())
 					}
+					return
+				}
+				if err := answerwindow.CheckContext(ctx); err != nil {
+					streamErr = err
 					return
 				}
 				send := synthesistiming.Start(ctx, synthesistiming.GuardSend)

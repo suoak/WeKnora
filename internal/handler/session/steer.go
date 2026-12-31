@@ -139,6 +139,44 @@ func (s *steerSink) PollSteer(
 	return out, total, nil
 }
 
+// HasPendingSteer is an optional strict, non-consuming snapshot for same-stream
+// continuation. The engine uses its own absolute deadline, never event times.
+// The original PollSteer remains the sole consumer and retains delivery rules.
+func (s *steerSink) HasPendingSteer(ctx context.Context, sessionID, messageID string) (bool, error) {
+	reader, ok := s.streamManager.(interface {
+		ReadSteerEventsStrict(context.Context, string, string) ([]interfaces.StreamEvent, error)
+	})
+	if !ok {
+		return false, fmt.Errorf("strict steer snapshot unavailable")
+	}
+	events, err := reader.ReadSteerEventsStrict(ctx, sessionID, messageID)
+	if err != nil {
+		return false, err
+	}
+	for _, evt := range events {
+		if raw, present := evt.Data["delivery"]; present && raw != steerDeliveryInject && raw != steerDeliveryAfter {
+			return false, fmt.Errorf("queued steer delivery is uncertain")
+		}
+		if raw, present := evt.Data[steerDataConsumed]; present {
+			if _, valid := raw.(bool); !valid {
+				return false, fmt.Errorf("queued steer consumption is uncertain")
+			}
+		}
+		if steerDeliveryOfEvent(evt) == steerDeliveryAfter || s.hasInjected(evt.ID) || steerEventConsumed(evt) {
+			continue
+		}
+		if s.assistantMessage != nil {
+			scope, err := steerKnowledgeScope(evt.Data)
+			if err != nil || (scope != nil &&
+				!knowledgeScopesEquivalent(scope, s.assistantMessage.ExecutionContext.KnowledgeScope)) {
+				return false, fmt.Errorf("queued knowledge scope differs from the running turn")
+			}
+		}
+		return true, nil
+	}
+	return false, ctx.Err()
+}
+
 func (s *steerSink) hasInjected(id string) bool {
 	if id == "" {
 		return false
