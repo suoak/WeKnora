@@ -799,6 +799,43 @@ func (e *AgentEngine) streamThinkingToEventBus(
 		ordinaryWait = ordinary.wait()
 	}
 
+	var projectedAnswer strings.Builder
+	// Consider only this Feed's decoded visible answer. A reasoning marker or
+	// a later Feed cannot lend visibility or candidate time to these bytes.
+	emitFeedAnswers := func(parts []agenttools.ThinkAnswerSource) {
+		visible := false
+		for _, part := range parts {
+			if strings.TrimSpace(part.Content) != "" {
+				visible = true
+				break
+			}
+		}
+		if answerStreamed || visible {
+			for _, part := range parts {
+				projectedAnswer.WriteString(part.Content)
+			}
+		}
+		var prefix strings.Builder
+		started := false
+		var lastAt time.Time
+		for _, part := range parts {
+			lastAt = part.At
+			if !started && strings.TrimSpace(part.Content) == "" {
+				prefix.WriteString(part.Content)
+				continue
+			}
+			if !started {
+				// Whitespace has no renewal candidate of its own. Its first
+				// real word keeps that word's exact source timestamp.
+				part.Content = prefix.String() + part.Content
+				started = true
+			}
+			emitAnswer(part.Content, part.At)
+		}
+		if !started && prefix.Len() > 0 {
+			emitAnswer(prefix.String(), lastAt)
+		}
+	}
 	var sourceCandidateAt time.Time
 	emitChunk := func(chunk *types.StreamResponse, fullContent string) {
 		if ordinary != nil {
@@ -914,9 +951,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 			thinkingOpen = true
 			emitThought(thinkPart, false)
 		}
-		for _, part := range answerParts {
-			emitAnswer(part.Content, part.At)
-		}
+		emitFeedAnswers(answerParts)
 		if chunk.Done {
 			if tailThought != "" {
 				if ordinary != nil && !ordinary.boundary() {
@@ -925,9 +960,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 				thinkingOpen = true
 				emitThought(tailThought, false)
 			}
-			for _, part := range tailAnswers {
-				emitAnswer(part.Content, part.At)
-			}
+			emitFeedAnswers(tailAnswers)
 			closeThinking()
 		}
 	}
@@ -978,7 +1011,9 @@ func (e *AgentEngine) streamThinkingToEventBus(
 	logger.Infof(ctx, "[Agent][Thinking] Iteration-%d completed: content=%d chars, tool_calls=%d, emitted_events=%v",
 		iteration+1, len(llmResult.Content), len(llmResult.ToolCalls), emittedEventTypes)
 
-	fullContent := agenttools.StripThinkBlocks(llmResult.Content)
+	// Success has drained the same authorized visible segments that were sent
+	// live. Re-trimming the raw model content here would lose their formatting.
+	fullContent := projectedAnswer.String()
 
 	// Use actual finish_reason from LLM stream instead of hardcoding "stop".
 	// Fallback to "stop" when the stream did not report a finish_reason
