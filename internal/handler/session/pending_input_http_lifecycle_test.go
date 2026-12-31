@@ -523,8 +523,9 @@ func TestPendingInputCustomAgentQAPositiveAndHTTPStops(t *testing.T) {
 					frames, _, err := queue.GetEvents(root, "s", follow.assistantMessage.ID, 0)
 					require.NoError(t, err)
 					for _, frame := range frames {
-						require.False(t, frame.Done && (frame.Type == types.ResponseTypeError ||
-							frame.Type == types.ResponseTypeComplete), "watcher exit cannot depend on an absent terminal")
+						terminal := frame.Done && (frame.Type == types.ResponseTypeError ||
+							frame.Type == types.ResponseTypeComplete)
+						require.False(t, terminal, "watcher exit cannot depend on an absent terminal")
 					}
 				}
 				select {

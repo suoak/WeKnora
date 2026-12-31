@@ -88,7 +88,8 @@ func TestPendingInputHealthySuccessorAdvancesOnlyAfterPersistedCompletion(t *tes
 			require.NotNil(t, next.pendingLifecycleKey, "healthy continuation uses the same atomic startup gate")
 			rows, err := queue.ReadSteerEventsStrict(root, "s", "m")
 			require.NoError(t, err)
-			require.True(t, steerEventConsumed(rows[0]), "only verified persisted completion acknowledges the first task")
+			require.True(t, steerEventConsumed(rows[0]),
+				"only verified persisted completion acknowledges the first task")
 		})
 	}
 }
