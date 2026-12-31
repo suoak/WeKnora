@@ -34,6 +34,7 @@ type ordinaryWindowChat struct {
 	requestTimes   []time.Time
 	lateAttempted  bool
 	lateDelivered  bool
+	firstDelivered bool
 }
 
 func (*ordinaryWindowChat) GetModelName() string { return "ordinary-window-fixture" }
@@ -144,7 +145,8 @@ func (m *ordinaryWindowChat) ChatStream(ctx context.Context, messages []chat.Mes
 			first.Content = " \n"
 		}
 		m.first = time.Now()
-		if !send(first) {
+		m.firstDelivered = send(first)
+		if !m.firstDelivered {
 			return
 		}
 		if m.mode == "thinking_only" || m.mode == "empty_only" || m.mode == "at_cutoff" {
@@ -382,6 +384,7 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 		model.calls, model.forced, read.count(), body.Len(), refs, done, err)
 	t.Logf("synthetic_publication_gate=true storage_seal_exercised=false first_id=%q done_id=%q bodies=%q",
 		firstEventID, doneEventID, bodies)
+	t.Logf("first_delivery=%t (provider timestamp alone does not prove delivery)", model.firstDelivered)
 	t.Logf("search_count=%d start=%s end=%s requests_at=%v late_attempted=%t late_delivered=%t rejection=%v",
 		search.count(), searchStarted.Sub(start), searchEnded.Sub(start), model.requestTimes,
 		model.lateAttempted, model.lateDelivered, rejection)
