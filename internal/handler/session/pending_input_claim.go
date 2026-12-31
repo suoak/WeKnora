@@ -5,25 +5,20 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
 
-type pendingInputAsyncValues struct {
-	context.Context
-	values context.Context
-}
-
-func (c pendingInputAsyncValues) Value(key any) any { return c.values.Value(key) }
-
 // The normal SSE clone intentionally outlives a disconnected HTTP request.
-// Only the new trusted handoff also retains its source-stop cancellation;
-// otherwise cloning its values during successor setup would detach that stop.
-func pendingInputAsyncParent(req *qaRequestContext, detached context.Context) context.Context {
-	if req.pendingHandoffCancel == nil {
-		return detached
+// The trusted handoff's base is already detached from HTTP and freshly admitted
+// by claimPendingInputFollowUp. Keep its standard cancellation chain intact;
+// a custom Value overlay hides context's private cancelCtx key and delays it.
+func pendingInputAsyncParent(base context.Context, req *qaRequestContext) context.Context {
+	if req.pendingHandoffCancel != nil {
+		return base
 	}
-	return pendingInputAsyncValues{Context: req.ctx, values: detached}
+	return logger.CloneContext(base)
 }
 
 // The capability is optional. Never fall back to the compatibility reader,

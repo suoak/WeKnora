@@ -1007,7 +1007,7 @@ func (h *Handler) setupSSEStream(reqCtx *qaRequestContext, generateTitle bool, m
 	}
 
 	eventBus := event.NewEventBus()
-	asyncCtx, cancel := context.WithCancel(pendingInputAsyncParent(reqCtx, logger.CloneContext(baseCtx)))
+	asyncCtx, cancel := context.WithCancel(pendingInputAsyncParent(baseCtx, reqCtx))
 
 	streamCtx := &sseStreamContext{
 		eventBus:         eventBus,

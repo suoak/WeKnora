@@ -442,7 +442,7 @@ func (e *AgentEngine) Execute(
 			// Forbidden mapping alone cannot turn pending input into revocation.
 			errorCtx = event.WithPendingInputDenial(errorCtx)
 		}
-		e.eventBus.Emit(errorCtx, event.Event{
+		if emitErr := e.eventBus.Emit(errorCtx, event.Event{
 			ID:        generateEventID("error"),
 			Type:      event.EventError,
 			SessionID: sessionID,
@@ -457,7 +457,9 @@ func (e *AgentEngine) Execute(
 				ToolCalls:      failure.ToolCalls,
 				DurationMs:     failure.DurationMs,
 			},
-		})
+		}); emitErr != nil {
+			err = errors.Join(err, emitErr) // Never replace the original cause or lose a real denial.
+		}
 		finishAgentSpan(agentSpan, state, err)
 		return nil, err
 	}

@@ -79,9 +79,12 @@ func (h *Handler) finishAgentQATurn(ctx context.Context,
 	mode := h.steerExitMode(ctx, req, s)
 	if s.pendingInputFailure.Load() || s.pendingInputDenied.Load() || s.asyncCtx.Err() != nil {
 		var follow *qaRequestContext
-		if mode == steerExitFollowUp && s.pendingInputFailure.Load() && !s.pendingInputDenied.Load() {
-			follow = h.claimPendingInputFollowUp(ctx, req, s)
-		} else if mode == steerExitDiscard {
+		switch mode {
+		case steerExitFollowUp:
+			if s.pendingInputFailure.Load() && !s.pendingInputDenied.Load() {
+				follow = h.claimPendingInputFollowUp(ctx, req, s)
+			}
+		case steerExitDiscard:
 			injected := map[string]struct{}{}
 			if s.steerSink != nil {
 				injected = s.steerSink.InjectedIDs()
@@ -104,13 +107,14 @@ func (h *Handler) finishAgentQATurn(ctx context.Context,
 		}
 		return follow
 	}
-	if mode == steerExitDiscard {
+	switch mode {
+	case steerExitDiscard:
 		injected := map[string]struct{}{}
 		if s.steerSink != nil {
 			injected = s.steerSink.InjectedIDs()
 		}
 		h.discardSteerBacklog(ctx, req.sessionID, s.assistantMessage.ID, injected)
-	} else if mode == steerExitFollowUp {
+	case steerExitFollowUp:
 		follow = claim() // Claim the new live marker before completing the old row.
 	}
 	h.completeStreamAssistantMessage(ctx, s, req.query, req.userMessageID)

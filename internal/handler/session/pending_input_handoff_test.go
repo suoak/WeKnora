@@ -348,7 +348,6 @@ func TestPendingInputUsesRealQATeardownAndAuthorizedSingleHandoff(t *testing.T) 
 }
 
 func TestPendingInputSuccessorSSECloneRetainsOnlyTrustedSourceStop(t *testing.T) {
-	type fixtureKey struct{}
 	for _, trusted := range []bool{false, true} {
 		t.Run(map[bool]string{false: "ordinary_clone", true: "pending_handoff"}[trusted], func(t *testing.T) {
 			parent, stop := context.WithCancel(t.Context())
@@ -357,11 +356,11 @@ func TestPendingInputSuccessorSSECloneRetainsOnlyTrustedSourceStop(t *testing.T)
 			if trusted {
 				req.pendingHandoffCancel = stop
 			}
-			cloned := context.WithValue(context.Background(), fixtureKey{}, "cloned values")
-			async, cancel := context.WithCancel(pendingInputAsyncParent(req, cloned))
+			base := context.WithValue(parent, types.LanguageContextKey, "cloned values")
+			async, cancel := context.WithCancel(pendingInputAsyncParent(base, req))
 			defer cancel()
 			stop()
-			require.Equal(t, "cloned values", async.Value(fixtureKey{}))
+			require.Equal(t, "cloned values", async.Value(types.LanguageContextKey))
 			if trusted {
 				require.ErrorIs(t, async.Err(), context.Canceled)
 			} else {

@@ -73,9 +73,10 @@ func (r *messageRepository) PersistPendingInputPair(ctx context.Context, key int
 		// Verify actual persisted IDs and the whole immutable user input. A
 		// partial pair or conflicting existing primary key is never repaired.
 		for _, row := range rows {
-			if row.ID == user.ID {
+			switch row.ID {
+			case user.ID:
 				savedUser = row
-			} else if row.ID == assistant.ID {
+			case assistant.ID:
 				savedAssistant = row
 			}
 		}
