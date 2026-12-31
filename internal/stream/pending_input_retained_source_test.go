@@ -6,6 +6,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
@@ -120,6 +121,21 @@ func TestPendingInputChainStopKeepsCompletedSourceFrames(t *testing.T) {
 	}
 }
 
+type retainedExitReadHook struct{ exitStopReadHook }
+
+func (h *retainedExitReadHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		err := next(ctx, cmd)
+		args := cmd.Args()
+		if (err == nil || err == redis.Nil) && cmd.Name() == "get" && len(args) > 1 && args[1] == h.key &&
+			h.armed.CompareAndSwap(true, false) {
+			h.hits.Add(1)
+			h.observed = h.after()
+		}
+		return err
+	}
+}
+
 func TestPendingInputRedisRetainedExitMergesReadToStopRace(t *testing.T) {
 	for _, order := range []string{"exit_read_then_stop", "stop_read_then_exit"} {
 		t.Run(order, func(t *testing.T) {
@@ -148,7 +164,7 @@ func TestPendingInputRedisRetainedExitMergesReadToStopRace(t *testing.T) {
 				}
 				return err
 			}
-			hook := &exitStopReadHook{command: "get", key: a.pendingStateKey("s")}
+			hook := &retainedExitReadHook{exitStopReadHook: exitStopReadHook{key: a.pendingStateKey("s")}}
 			if order == "exit_read_then_stop" {
 				hook.after = stop
 				a.client.AddHook(hook)
