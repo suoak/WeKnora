@@ -159,3 +159,43 @@ func TestOrdinaryReviewInlineMixedThoughtTailSource(t *testing.T) {
 		})
 	}
 }
+
+func TestOrdinaryReviewSameFeedVisibleLeadingSpace(t *testing.T) {
+	for _, windowed := range []bool{true, false} {
+		for _, whitespaceOnly := range []bool{false, true} {
+			t.Run(map[bool]string{true: "window", false: "no_window"}[windowed]+"/"+
+				map[bool]string{true: "whitespace_only", false: "visible"}[whitespaceOnly], func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					input, want := "  <think>hidden</think>new", "  new"
+					if whitespaceOnly {
+						input = "  <think>hidden</think>"
+						want = ""
+					}
+					model := &mockChat{responses: []mockResponse{{chunks: []types.StreamResponse{
+						{ResponseType: types.ResponseTypeAnswer, Content: input, Done: true, FinishReason: "stop"},
+					}}}}
+					e := newTestEngine(t, model)
+					ctx := t.Context()
+					if windowed {
+						phase, window := ordinaryCoalesceContext(ctx)
+						ctx = phase
+						defer window.Close()
+					}
+					var published strings.Builder
+					e.eventBus.On(event.EventAgentFinalAnswer, func(_ context.Context, ev event.Event) error {
+						published.WriteString(ev.Data.(event.AgentFinalAnswerData).Content)
+						return nil
+					})
+					response, err := e.streamThinkingToEventBus(ctx, emptyMessages(), nil, 0, "s")
+					require.NoError(t, err)
+					require.Equal(t, want, response.Content)
+					if whitespaceOnly {
+						require.Empty(t, published.String())
+					} else {
+						require.Equal(t, want, published.String())
+					}
+				})
+			})
+		}
+	}
+}

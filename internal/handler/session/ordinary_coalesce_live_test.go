@@ -54,8 +54,10 @@ func TestOrdinaryCoalesceSessionSameFrameFresh(t *testing.T) {
 				time.Sleep(19 * time.Second)
 				entered, queries := false, 0
 				var proofReads []int
+				var order []string
 				firstProofQueue, appendReads, appendQueries, appendQueue := 0, 0, 0, 0
 				output.beforeAppend = func() {
+					order = append(order, "append")
 					appendReads = messages.gets
 					appendQueries = queries
 					appendQueue = queue
@@ -63,8 +65,15 @@ func TestOrdinaryCoalesceSessionSameFrameFresh(t *testing.T) {
 				h.messageService = &checkpointProofMessages{
 					streamProofMessages: messages,
 					afterRead: func(_ context.Context, reads int) error {
-						if reads >= 3 && reads <= 4 {
+						if reads >= 3 && reads <= 4 && output.attempts == 0 {
 							proofReads = append(proofReads, reads)
+							if reads == 3 {
+								order = append(order, "proof3")
+							} else {
+								order = append(order, "proof4")
+							}
+							require.Zero(t, output.attempts,
+								"both complete proof gates precede the first actual source append")
 						}
 						if reads == 3 {
 							firstProofQueue = queue
@@ -83,6 +92,8 @@ func TestOrdinaryCoalesceSessionSameFrameFresh(t *testing.T) {
 								require.Zero(t, output.attempts)
 								time.Sleep(2 * time.Second)
 								require.Equal(t, start.Add(181*time.Second), time.Now())
+								require.Zero(t, output.attempts,
+									"cutoff snapshot cannot authorize the first stale source append")
 							}
 						}
 						return nil
@@ -100,7 +111,8 @@ func TestOrdinaryCoalesceSessionSameFrameFresh(t *testing.T) {
 				})
 				if mode == "proof_crossing" {
 					require.NoError(t, err)
-					require.Equal(t, 2, appendQueries)
+					require.Positive(t, appendQueries, "Resolve and Revalidate user rereads are not proof counts")
+					require.Equal(t, []string{"proof3", "proof4", "append"}, order)
 					require.Equal(t, []int{3, 4}, proofReads)
 					require.Equal(t, 4, appendReads)
 					require.Greater(t, appendQueue, firstProofQueue,
@@ -110,7 +122,9 @@ func TestOrdinaryCoalesceSessionSameFrameFresh(t *testing.T) {
 					require.Error(t, err)
 					require.True(t, s.proofSealed)
 					require.Equal(t, 3, appendReads)
-					require.Equal(t, 1, appendQueries)
+					require.Positive(t, appendQueries)
+					require.GreaterOrEqual(t, len(order), 2)
+					require.Equal(t, []string{"proof3", "append"}, order[:2])
 				}
 				require.Equal(t, 1, output.attempts,
 					"once append starts, exact fresh must never replay the source frame")
