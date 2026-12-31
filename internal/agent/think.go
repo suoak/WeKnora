@@ -105,6 +105,9 @@ type synthesisStreamWait struct {
 	timer func() <-chan time.Time
 	fire  func() error
 	abort func()
+	// Ordinary pending text must not be promoted by a decoder's EOF flush.
+	// Forced synthesis retains its separately validated terminal contract.
+	rejectIncompleteEOF bool
 }
 
 func (w *synthesisStreamWait) reject() {
@@ -464,6 +467,9 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 			}
 		}
 	}
+	if wait != nil && wait.rejectIncompleteEOF && terminal != streamStateCompleted {
+		wait.reject()
+	}
 	answerTail := answerDecoder.Flush()
 	thinkingTail := thinkingDecoder.Flush()
 	result.Content += answerTail
@@ -739,7 +745,11 @@ func (e *AgentEngine) streamThinkingToEventBus(
 		opts,
 		func(chunk *types.StreamResponse, fullContent string) {
 			if ordinary != nil {
-				if ordinary.body.err != nil || ordinary.body.rejected {
+				if ordinary.body.err != nil {
+					return
+				}
+				bodyFrame := chunk.ResponseType == types.ResponseTypeAnswer || chunk.ResponseType == ""
+				if ordinary.body.rejected && bodyFrame {
 					return
 				}
 				boundary := chunk.ResponseType != types.ResponseTypeAnswer && chunk.ResponseType != ""
