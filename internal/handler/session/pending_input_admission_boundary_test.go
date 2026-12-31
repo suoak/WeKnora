@@ -218,7 +218,7 @@ func (q *pendingRedisStartACK) GetEvents(ctx context.Context, session, message s
 }
 
 func TestPendingInputRedisHTTPStopDuringStartAcknowledgement(t *testing.T) {
-	for _, mode := range []string{"stop_before_ack", "ack_unknown", "confirmation_unknown"} {
+	for _, mode := range []string{"stop_before_ack", "ack_unknown", "confirmation_unknown", "normal_ack"} {
 		t.Run(mode, func(t *testing.T) {
 			mini := miniredis.RunT(t)
 			a, err := stream.NewRedisStreamManager(mini.Addr(), "", "", 0, "handoff-boundary", time.Hour)
@@ -276,8 +276,28 @@ func TestPendingInputRedisHTTPStopDuringStartAcknowledgement(t *testing.T) {
 					t.Fatal("stop watcher was not reclaimed")
 				}
 			}
-			require.Zero(t, session.calls.Load(),
-				"Stop or uncertain persistent confirmation forbids the first AgentQA entry")
+			wantEntries := int64(0)
+			if mode == "normal_ack" {
+				wantEntries = 1
+			}
+			require.Equal(t, wantEntries, session.calls.Load(),
+				"known ACK grants one entry; Stop or unknown confirmation grants none")
+			if mode == "ack_unknown" || mode == "confirmation_unknown" {
+				visible := pendingLifecycleHTTP(peerRoot, t, peer, http.MethodGet, "/sessions/s/steer", "")
+				require.Equal(t, http.StatusOK, visible.Code)
+				var body struct {
+					Items []struct {
+						ID string `json:"steer_id"`
+					} `json:"items"`
+				}
+				require.NoError(t, json.Unmarshal(visible.Body.Bytes(), &body))
+				require.Len(t, body.Items, 2)
+				require.Equal(t, "first", body.Items[0].ID)
+				require.Equal(t, "second", body.Items[1].ID)
+				retained, err := b.LookupPendingInput(peerRoot, "s")
+				require.NoError(t, err)
+				require.Equal(t, state.Key, retained.Key, "unknown entry retains the same stable identity")
+			}
 			if mode != "ack_unknown" {
 				require.Equal(t, int64(1), blocked.confirmations.Load())
 			}
@@ -316,4 +336,120 @@ func TestPendingInputFinalCompletionReleasesDirectAdmission(t *testing.T) {
 	require.Empty(t, run)
 	require.NoError(t, h.rejectIfOtherAgentRunLive(root, &qaRequestContext{sessionID: "s"}),
 		"direct POST admission does not require a prior steer GET to clear stale state")
+}
+
+type pendingOrdinaryQueue struct {
+	*pendingLifecycleQueue
+	lifecycleStops atomic.Int64
+}
+
+func (q *pendingOrdinaryQueue) StopPendingInput(ctx context.Context, key interfaces.PendingInputKey,
+	row interfaces.StreamEvent,
+) (*interfaces.PendingInputState, bool, error) {
+	q.lifecycleStops.Add(1)
+	return q.pendingLifecycleQueue.StopPendingInput(ctx, key, row)
+}
+
+func TestPendingInputActiveOrdinaryStopUsesOriginalTeardown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, root, req, _, store, queue, session := pendingLifecycleFixture(t, "active_ordinary")
+		store.row.IsCompleted, req.assistantMessage.IsCompleted = false, false
+		store.row.ExecutionContext = types.MessageExecutionContext{}
+		req.assistantMessage.ExecutionContext = types.MessageExecutionContext{}
+		req.knowledgeScope = nil
+		req.skipSSE = true
+		req.userMessageID = "existing-user"
+		req.query, req.userInput = "ordinary task", "ordinary task"
+		wrapped := &pendingUnscopedMessages{pendingLifecycleMessages: store}
+		tracked := &pendingOrdinaryQueue{pendingLifecycleQueue: queue}
+		h.messageService, h.streamManager = wrapped, tracked
+		session.waitForStop = true
+		finished := make(chan struct{})
+		go func() { h.executeQA(req, qaModeAgent, false); close(finished) }()
+		synctest.Wait()
+		var live context.Context
+		select {
+		case live = <-session.entered:
+		default:
+			t.Fatal("the ordinary AgentQA service was not actually entered")
+		}
+		require.NoError(t, live.Err())
+		require.NotNil(t, req.streamCtx)
+		require.False(t, req.streamCtx.pendingInputFailure.Load())
+		require.False(t, req.streamCtx.pendingInputDenied.Load())
+		require.Nil(t, req.streamCtx.getFailureTerminal())
+		require.False(t, store.row.IsCompleted)
+		require.Nil(t, store.row.ExecutionContext.ExecutionTerminal)
+		response := pendingLifecycleHTTP(root, t, h, http.MethodPost, "/sessions/s/stop", `{"message_id":"m"}`)
+		require.Equal(t, http.StatusOK, response.Code)
+		require.Zero(t, tracked.lifecycleStops.Load(), "ordinary scope branches before lifecycle CAS")
+		require.Zero(t, wrapped.clears.Load(), "no scoped seal on the ordinary route")
+		rows, err := queue.ReadSteerEventsStrict(root, "s", "m")
+		require.NoError(t, err)
+		require.Len(t, rows, 2)
+		for _, row := range rows {
+			require.False(t, steerEventConsumed(row), "HTTP appends stop before teardown discards the queue")
+		}
+		<-finished
+		synctest.Wait()
+		require.ErrorIs(t, live.Err(), context.Canceled)
+		require.True(t, req.streamCtx.userStopped.Load())
+		require.True(t, store.row.IsCompleted)
+		rows, err = queue.ReadSteerEventsStrict(root, "s", "m")
+		require.NoError(t, err)
+		for _, row := range rows {
+			require.True(t, steerEventConsumed(row))
+		}
+		state, err := queue.LookupPendingInput(root, "s")
+		require.NoError(t, err)
+		require.Nil(t, state)
+		liveID, run, err := queue.GetLiveRun(root, "s")
+		require.NoError(t, err)
+		require.Empty(t, liveID)
+		require.Empty(t, run)
+		require.NoError(t, h.rejectIfOtherAgentRunLive(root, &qaRequestContext{sessionID: "s"}))
+		select {
+		case <-req.streamCtx.stopWatcherDone:
+		default:
+			t.Fatal("ordinary stop watcher was not reclaimed through the real stop path")
+		}
+		require.Equal(t, int64(1), session.calls.Load())
+	})
+}
+
+type pendingMissingFailureTerminal struct {
+	interfaces.MessageService
+	interfaces.MessageStreamEvidenceService
+}
+
+func TestPendingInputScopedStopMissingCapabilityRetainsQueue(t *testing.T) {
+	for _, sealOnly := range []bool{false, true} {
+		t.Run(map[bool]string{false: "no_scoped_seal", true: "no_failure_terminal"}[sealOnly], func(t *testing.T) {
+			h, root, previous, s, store, queue, _ := pendingLifecycleFixture(t, "missing_capability")
+			follow := h.finishAgentQATurn(root, previous, s)
+			require.NotNil(t, follow)
+			defer follow.pendingHandoffCancel()
+			before, err := queue.ReadSteerEventsStrict(root, "s", "m")
+			require.NoError(t, err)
+			if sealOnly {
+				h.messageService = &pendingMissingFailureTerminal{
+					MessageService: store, MessageStreamEvidenceService: store,
+				}
+			} else {
+				h.messageService = &struct{ interfaces.MessageService }{MessageService: store}
+			}
+			response := pendingLifecycleHTTP(root, t, h, http.MethodPost, "/sessions/s/stop", `{"message_id":"m"}`)
+			require.Equal(t, http.StatusServiceUnavailable, response.Code)
+			after, err := queue.ReadSteerEventsStrict(root, "s", "m")
+			require.NoError(t, err)
+			require.Equal(t, before, after, "missing capability cannot consume the prepared input")
+			state, err := queue.LookupPendingInput(root, "s")
+			require.NoError(t, err)
+			require.Equal(t, "prepared", state.Phase)
+			live, run, err := queue.GetLiveRun(root, "s")
+			require.NoError(t, err)
+			require.Equal(t, "m", live)
+			require.Equal(t, "r", run)
+		})
+	}
 }
