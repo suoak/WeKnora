@@ -321,7 +321,8 @@ func TestOrdinaryCoalesceLiveSingleSlotGuard(t *testing.T) {
 					billed = usage.TotalTokens
 				}
 				t.Logf("mode=%s elapsed=%s calls=%d forced=%d guard_frames=%d guard_docs=%d queue=%d "+
-					"body_publications=%d publication_proofs=%d writes=%d done=%d refs=%d billed=%d fresh=%d read_vector=%v",
+					"body_publications=%d publication_proofs=%d writes=%d done=%d refs=%d "+
+					"billed=%d fresh=%d read_vector=%v",
 					tc.name, time.Since(start), provider.calls, provider.forced, guardFrames, docs.guard.Load(),
 					steer.checks.Load(), bodyCalls, proofs, writes, done, refs, billed, fresh, reads.snapshot())
 				require.Equal(t, 2, provider.calls)
