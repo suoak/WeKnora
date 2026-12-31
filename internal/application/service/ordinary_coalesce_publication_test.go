@@ -68,7 +68,9 @@ func TestOrdinaryCoalescePublicationFreshContract(t *testing.T) {
 				err := ordinaryLivePublication(ctx, t.Context(), 4*time.Second, func(context.Context) error {
 					proofs++
 					if proofs == 1 {
+						require.Equal(t, start.Add(179*time.Second), time.Now())
 						time.Sleep(2 * time.Second) // Live proof crosses retrieval, not the source append.
+						require.Equal(t, start.Add(181*time.Second), time.Now())
 						require.Zero(t, writes, "the first stale proof must never enter append")
 						if mode == "queue_second" {
 							pending = true

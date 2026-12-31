@@ -355,9 +355,8 @@ func TestOrdinaryCoalesceLiveSingleSlotGuard(t *testing.T) {
 					} else {
 						require.Equal(t, 24, bodyCalls, "slow guard with fast writer has no expected batching gain")
 					}
-					if tc.proofDelay > 0 {
-						require.Greater(t, fresh, 0, "the retained prewrite delay must really cross a stale snapshot")
-					}
+					// This natural-latency comparison may finish before retrieval.
+					// The separate FreshContract test forces and asserts the crossing.
 				}
 				queued, queueErr := store.ReadSteerEventsStrict(t.Context(), "s", "m")
 				require.NoError(t, queueErr)
