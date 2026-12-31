@@ -799,7 +799,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 		ordinaryWait = ordinary.wait()
 	}
 
-	var sourceCandidateAt, lastVisibleSourceAt time.Time
+	var sourceCandidateAt time.Time
 	emitChunk := func(chunk *types.StreamResponse, fullContent string) {
 		if ordinary != nil {
 			if ordinary.body.err != nil {
@@ -894,25 +894,19 @@ func (e *AgentEngine) streamThinkingToEventBus(
 		// events let the UI retract it from the answer area and relocate it
 		// into the steps. Split out any inline <think> reasoning so it goes
 		// to the thought area instead.
-		var thinkPart, answerPart, tailThought, tailAnswer string
-		if strings.TrimSpace(chunk.Content) != "" {
-			lastVisibleSourceAt = sourceCandidateAt
+		var thinkPart, tailThought string
+		var answerParts, tailAnswers []agenttools.ThinkAnswerSource
+		candidateAt := sourceCandidateAt
+		if candidateAt.IsZero() {
+			candidateAt = time.Now()
 		}
 		if chunk.Content != "" {
-			thinkPart, answerPart = splitter.Feed(chunk.Content)
+			thinkPart, answerParts = splitter.FeedWithSource(chunk.Content, candidateAt)
 		}
 		if chunk.Done {
-			tailThought, tailAnswer = splitter.Flush()
+			tailThought, tailAnswers = splitter.FlushWithSource()
 		}
-		// Both body segments are now known. Associated thought/Done writes
-		// may block on live proof, so neither may move this candidate time.
-		candidateAt := time.Now()
-		if !sourceCandidateAt.IsZero() {
-			candidateAt = sourceCandidateAt
-			if strings.TrimSpace(chunk.Content) == "" && !lastVisibleSourceAt.IsZero() {
-				candidateAt = lastVisibleSourceAt
-			}
-		}
+
 		if thinkPart != "" {
 			if ordinary != nil && !ordinary.boundary() {
 				return
@@ -920,7 +914,9 @@ func (e *AgentEngine) streamThinkingToEventBus(
 			thinkingOpen = true
 			emitThought(thinkPart, false)
 		}
-		emitAnswer(answerPart, candidateAt)
+		for _, part := range answerParts {
+			emitAnswer(part.Content, part.At)
+		}
 		if chunk.Done {
 			if tailThought != "" {
 				if ordinary != nil && !ordinary.boundary() {
@@ -929,7 +925,9 @@ func (e *AgentEngine) streamThinkingToEventBus(
 				thinkingOpen = true
 				emitThought(tailThought, false)
 			}
-			emitAnswer(tailAnswer, candidateAt)
+			for _, part := range tailAnswers {
+				emitAnswer(part.Content, part.At)
+			}
 			closeThinking()
 		}
 	}
