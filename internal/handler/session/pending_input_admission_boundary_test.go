@@ -332,7 +332,7 @@ func TestPendingInputRedisHTTPStopDuringStartAcknowledgement(t *testing.T) {
 				require.Zero(t, blocked.confirmations.Load())
 			}
 			require.Equal(t, wantEntries, session.calls.Load(),
-				"known ACK grants one entry; Stop or unknown confirmation grants none")
+				"entry check before Stop may enter; an earlier Stop or unknown check grants none")
 			if mode == "ack_unknown" || mode == "confirmation_unknown" {
 				visible := pendingLifecycleHTTP(peerRoot, t, peer, http.MethodGet, "/sessions/s/steer", "")
 				require.Equal(t, http.StatusOK, visible.Code)
