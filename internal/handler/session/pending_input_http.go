@@ -180,6 +180,16 @@ func (h *Handler) stopRetainedPending(ctx context.Context, c *gin.Context, owned
 		return true
 	}
 	if state.Phase == "complete" {
+		if !state.Key.Valid() {
+			pendingHTTPUnknown(c)
+			return true
+		}
+		_, target, run := state.Key.IDs()
+		row, readErr := proofs.GetMessageStreamAuth(ctx, owned.ID, target)
+		if readErr != nil || !pendingStoredSourceSuccess(row, owned.ID, target, run) {
+			pendingHTTPUnknown(c)
+			return true
+		}
 		c.JSON(http.StatusOK, gin.H{"success": true, "message": "Message already completed"})
 		return true
 	}
@@ -203,11 +213,12 @@ func (h *Handler) stopRetainedPending(ctx context.Context, c *gin.Context, owned
 			pendingHTTPUnknown(c)
 			return true
 		}
-		if row.IsCompleted && row.ExecutionContext.KnowledgeEvidenceVerified {
+		if row.ExecutionContext.KnowledgeEvidenceVerified &&
+			pendingStoredSourceSuccess(row, owned.ID, binding[0], binding[1]) {
 			continue
 		}
 		if binding[0] == state.Key.SourceMessage && sourceCompleted {
-			if !row.IsCompleted || row.ExecutionContext.ExecutionTerminal != nil {
+			if !pendingStoredSourceSuccess(row, owned.ID, binding[0], binding[1]) {
 				pendingHTTPUnknown(c)
 				return true
 			}

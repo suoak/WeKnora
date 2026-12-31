@@ -98,7 +98,12 @@ func (h *Handler) sealUnstartedPending(ctx context.Context, req *qaRequestContex
 	_, id, run := key.IDs()
 	row, err := proofs.GetMessageStreamAuth(ctx, key.SessionID, id)
 	if err != nil || row == nil || row.ID != id || row.RequestID != run || row.Role != "assistant" ||
-		row.SessionID != key.SessionID || row.IsCompleted && row.ExecutionContext.KnowledgeEvidenceVerified {
+		row.SessionID != key.SessionID {
+		return
+	}
+	if row.IsCompleted && (row.ExecutionContext.KnowledgeEvidenceVerified || pendingSourceHasTerminal(row)) {
+		// A projected failure is already persisted too. Keep its original
+		// cause rather than replacing it with a generic unstarted failure.
 		return
 	}
 	if access.IsScopedMessage(row) {
@@ -138,9 +143,6 @@ func (h *Handler) finishPendingExit(ctx context.Context, req *qaRequestContext) 
 		state.Token != req.pendingLifecycleToken {
 		return false // A later child owns the receipt; an old defer cannot reseal its successful source.
 	}
-	if state.Phase == "complete" {
-		return true // The prior verified completion and owning exit are already committed.
-	}
 	proofs, ok := h.messageService.(interfaces.MessageStreamEvidenceService)
 	if !ok {
 		// Invocation exit is known independently of a failed metadata capability.
@@ -150,10 +152,11 @@ func (h *Handler) finishPendingExit(ctx context.Context, req *qaRequestContext) 
 	key := *req.pendingLifecycleKey
 	_, id, run := key.IDs()
 	row, err := proofs.GetMessageStreamAuth(ctx, key.SessionID, id)
-	success := state.Phase != "stopped" && err == nil && row != nil && row.ID == id &&
-		row.RequestID == run && row.SessionID == key.SessionID &&
-		row.Role == "assistant" && row.IsCompleted && row.ExecutionContext.ExecutionTerminal == nil &&
-		(!access.IsScopedMessage(row) || row.ExecutionContext.KnowledgeEvidenceVerified)
+	storedSuccess := err == nil && pendingStoredSourceSuccess(row, key.SessionID, id, run)
+	if state.Phase == "complete" {
+		return storedSuccess // The receipt cannot override a persisted terminal in either projection.
+	}
+	success := state.Phase != "stopped" && storedSuccess
 	if req.streamCtx != nil && (req.streamCtx.userStopped.Load() || req.streamCtx.getFailureTerminal() != nil ||
 		req.streamCtx.asyncCtx != nil && req.streamCtx.asyncCtx.Err() != nil) {
 		success = false
@@ -164,10 +167,16 @@ func (h *Handler) finishPendingExit(ctx context.Context, req *qaRequestContext) 
 	return lifecycle.FinishPendingInput(ctx, key, req.pendingLifecycleToken, success) == nil && success
 }
 
+func pendingSourceHasTerminal(row *types.Message) bool {
+	// The service projects failures at the top level; repository rows and
+	// older adapters may retain the nested value. Neither can imply success.
+	return row != nil && (row.ExecutionTerminal != nil || row.ExecutionContext.ExecutionTerminal != nil)
+}
+
 func pendingStoredSourceSuccess(row *types.Message, session, message, request string) bool {
 	return row != nil && row.ID == message && row.SessionID == session && row.RequestID == request &&
 		row.Role == "assistant" &&
-		row.IsCompleted && row.ExecutionContext.ExecutionTerminal == nil &&
+		row.IsCompleted && !pendingSourceHasTerminal(row) &&
 		(!access.IsScopedMessage(row) || row.ExecutionContext.KnowledgeEvidenceVerified)
 }
 
@@ -196,6 +205,20 @@ func (h *Handler) finishPendingSource(ctx context.Context, req *qaRequestContext
 			completed = err == nil &&
 				pendingStoredSourceSuccess(row, req.sessionID, req.assistantMessage.ID, req.requestID) &&
 				s.getFailureTerminal() == nil && (s.asyncCtx == nil || s.asyncCtx.Err() == nil)
+		}
+		if stored != nil && pendingSourceHasTerminal(stored) {
+			if gate, supported := h.streamManager.(interfaces.PendingInputLifecycle); supported {
+				state, err := gate.LookupPendingInput(ctx, req.sessionID)
+				if err != nil {
+					return
+				}
+				if state != nil && state.Phase == "complete" {
+					_, target, run := state.Key.IDs()
+					if target == req.assistantMessage.ID && run == req.requestID {
+						return // Do not derive a new success fact from a receipt contradicted by SQL failure.
+					}
+				}
+			}
 		}
 		if err := retainer.RetainPendingInputSourceResult(ctx, key, completed); err != nil {
 			logger.Warnf(ctx, "retained source exit could not be recorded")
