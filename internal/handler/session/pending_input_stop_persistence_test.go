@@ -60,14 +60,21 @@ func TestPendingInputSuccessfulNilScopeIgnoresLateSourceAndTargetStop(t *testing
 		require.True(t, before.IsCompleted)
 		require.Nil(t, before.ExecutionContext.ExecutionTerminal)
 		require.Equal(t, "complete ordinary answer", before.Content)
-		for _, id := range []string{"m", follow.assistantMessage.ID} {
-			framesBefore, _, err := queue.GetEvents(root, "s", id, 0)
+		ids := []string{"m", follow.assistantMessage.ID}
+		originalFrames := make(map[string][]interfaces.StreamEvent, len(ids))
+		for _, id := range ids {
+			frames, _, err := queue.GetEvents(root, "s", id, 0)
 			require.NoError(t, err)
+			originalFrames[id] = frames
+		}
+		for _, id := range ids {
 			response := pendingLifecycleHTTP(root, t, h, http.MethodPost, "/sessions/s/stop", `{"message_id":"`+id+`"}`)
 			require.Equal(t, http.StatusOK, response.Code)
-			framesAfter, _, err := queue.GetEvents(root, "s", id, 0)
-			require.NoError(t, err)
-			require.Equal(t, framesBefore, framesAfter, "late Stop adds no cancellation frame to successful history")
+			for _, streamID := range ids {
+				framesAfter, _, err := queue.GetEvents(root, "s", streamID, 0)
+				require.NoError(t, err)
+				require.Equal(t, originalFrames[streamID], framesAfter, "neither stream changes after either late Stop")
+			}
 			after, err := store.GetMessage(root, "s", follow.assistantMessage.ID)
 			require.NoError(t, err)
 			require.Equal(t, before, after, "a completed successful unscoped row never acquires a failure terminal")
@@ -147,6 +154,7 @@ func TestPendingInputStopPersistenceFailureRetainsAdmissionUntilBoundRetry(t *te
 					require.NoError(t, err)
 					require.NotNil(t, stored)
 					require.Equal(t, follow.requestID, stored.RequestID)
+					terminalBeforeRetry := types.CloneMessageExecutionTerminal(stored.ExecutionContext.ExecutionTerminal)
 					switch mode {
 					case "clear_failure":
 						require.False(t, stored.IsCompleted, "failed clear did not seal the actual stored row")
@@ -185,6 +193,16 @@ func TestPendingInputStopPersistenceFailureRetainsAdmissionUntilBoundRetry(t *te
 					require.True(t, row.IsCompleted)
 					require.NotNil(t, row.ExecutionContext.ExecutionTerminal)
 					require.Equal(t, types.MessageExecutionTerminalStateFailed, row.ExecutionContext.ExecutionTerminal.State)
+					require.Equal(t, follow.requestID, row.RequestID)
+					require.Equal(t, follow.requestID, row.ExecutionContext.ExecutionTerminal.RequestID)
+					if mode == "finalize_unknown" {
+						require.Equal(t, terminalBeforeRetry, row.ExecutionContext.ExecutionTerminal)
+					}
+					reconciled, err := gate.LookupPendingInput(root, "s")
+					require.NoError(t, err)
+					require.NotNil(t, reconciled)
+					require.Equal(t, key, reconciled.Key)
+					require.Equal(t, token, reconciled.Token)
 					won, err := gate.StartPendingInput(root, key, token)
 					require.NoError(t, err)
 					require.False(t, won)
