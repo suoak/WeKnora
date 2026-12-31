@@ -16,6 +16,21 @@ var ErrPendingInput = errors.New("same-stream answer has pending or uncertain in
 // ErrLateTool rejects tool requests after the answer window has locked.
 var ErrLateTool = errors.New("same-stream answer requested tools after retrieval ended")
 
+// ErrFreshSnapshotRequired requests another strict snapshot and a fresh proof,
+// only before a source write. It does not reject or cancel a qualified stream.
+var ErrFreshSnapshotRequired = errors.New("same-stream answer needs a fresh snapshot and proof")
+
+type snapshotRead struct {
+	done     chan struct{}
+	ctx      context.Context
+	cancel   context.CancelFunc
+	started  time.Time
+	finished time.Time
+	pending  bool
+	err      error
+	applied  bool // Protected by Window.mu; result fields are read only after done.
+}
+
 type contextKey struct{}
 
 type valuesContext struct {
@@ -48,7 +63,7 @@ type Window struct {
 	err       error
 	timer     *time.Timer
 	answer    *time.Timer
-	inflight  int
+	read      *snapshotRead
 	confirmed time.Time
 	reserved  atomic.Int64
 	invalid   atomic.Bool
@@ -100,38 +115,95 @@ func CheckContext(ctx context.Context) error {
 // so cancellation bounds the caller as well as the provider. A promoted stream
 // must confirm a fresh snapshot before any post-cutoff publication can commit.
 func (w *Window) Check() error {
+	for {
+		err := w.checkSnapshot()
+		if err != ErrFreshSnapshotRequired {
+			return err
+		}
+	}
+}
+
+func (w *Window) checkSnapshot() error {
 	w.mu.Lock()
 	if err := w.localLocked(false); err != nil {
 		w.mu.Unlock()
 		return err
 	}
-	started := time.Now()
-	deadline := w.cutoff
-	if w.locked {
-		deadline = w.answerEnd
+	read := w.read
+	if read == nil || (read.applied && snapshotFinished(read)) {
+		deadline := w.cutoff
+		if w.locked {
+			deadline = w.answerEnd
+		}
+		ctx, cancel := context.WithDeadline(w.ctx, deadline)
+		read = &snapshotRead{done: make(chan struct{}), ctx: ctx, cancel: cancel, started: time.Now()}
+		w.read = read
+		// Exactly one in-flight read per window. A canceled caller never starts
+		// another request behind a backend that ignores ctx; its late result is
+		// drained by this worker and cannot restore a rejected window.
+		go func(job *snapshotRead) {
+			job.pending, job.err = w.peek(ctx)
+			job.finished = time.Now()
+			close(job.done)
+			cancel()
+		}(read)
 	}
-	w.inflight++
 	w.mu.Unlock()
 
-	snapshot, stop := context.WithDeadline(w.ctx, deadline)
-	pending, readErr := w.peek(snapshot)
-	stop()
+	select {
+	case <-read.done:
+	default:
+		select {
+		case <-read.done:
+		case <-w.ctx.Done():
+			return w.snapshotCanceled(read)
+		case <-read.ctx.Done():
+			return w.snapshotCanceled(read)
+		}
+	}
 
+	return w.applySnapshot(read)
+}
+
+func (w *Window) applySnapshot(read *snapshotRead) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.inflight--
 	if w.err != nil {
 		return w.err
 	}
-	now := time.Now()
-	if pending || readErr != nil || (started.Before(w.cutoff) && !now.Before(w.cutoff)) {
-		w.pending = true
-		w.withdrawn = true
-		w.invalid.Store(true)
-	} else if !w.invalid.Load() {
-		w.confirmed = now
+	if !read.applied {
+		read.applied = true
+		if read.pending || read.err != nil || (read.started.Before(w.cutoff) && !read.finished.Before(w.cutoff)) {
+			w.pending = true
+			w.withdrawn = true
+			w.invalid.Store(true)
+		} else if !w.invalid.Load() && read.finished.After(w.confirmed) {
+			w.confirmed = read.finished
+		}
 	}
 	return w.localLocked(true)
+}
+
+func snapshotFinished(read *snapshotRead) bool {
+	select {
+	case <-read.done:
+		return true
+	default:
+		return false
+	}
+}
+
+func (w *Window) snapshotCanceled(read *snapshotRead) error {
+	if snapshotFinished(read) {
+		return w.applySnapshot(read)
+	}
+	read.cancel()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err := w.localLocked(false); err != nil {
+		return err
+	}
+	return w.failLocked(ErrPendingInput)
 }
 
 // CheckLocal makes only an in-memory decision after the final live proof. It
@@ -160,7 +232,7 @@ func (w *Window) localLocked(requireConfirmation bool) error {
 		if w.pending {
 			return w.failLocked(ErrPendingInput)
 		}
-		if !w.locked && w.inflight > 0 {
+		if !w.locked && w.read != nil && !snapshotFinished(w.read) {
 			return w.failLocked(ErrPendingInput)
 		}
 		if w.withdrawn || w.first.IsZero() || !w.eligible || !w.answerEnd.After(w.cutoff) || w.confirmed.IsZero() {
@@ -168,7 +240,7 @@ func (w *Window) localLocked(requireConfirmation bool) error {
 		}
 		w.locked = true
 		if requireConfirmation && w.confirmed.Before(w.cutoff) {
-			return w.failLocked(ErrPendingInput)
+			return ErrFreshSnapshotRequired
 		}
 	}
 	if w.ctx.Err() != nil {
@@ -293,5 +365,8 @@ func (w *Window) Close() {
 	w.timer.Stop()
 	if w.answer != nil {
 		w.answer.Stop()
+	}
+	if w.read != nil {
+		w.read.cancel()
 	}
 }

@@ -384,24 +384,29 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 	// when this producer's closure has not changed since the last append.
 	// Queue reads precede the last live proof; after that proof only local
 	// publication checks may run before the actual source write.
-	if err := eventbus.PreparePublication(ctx); err != nil {
-		failed("control_input_before_live_proof", time.Now(), err)
-		return m.failLocked(store, session, message, service, err)
+	for {
+		if err := eventbus.PreparePublication(ctx); err != nil {
+			failed("control_input_before_live_proof", time.Now(), err)
+			return m.failLocked(store, session, message, service, err)
+		}
+		started = time.Now()
+		if err := m.liveProofMeasured(store, session, message); err != nil {
+			failed("live_proof", started, err)
+			return m.failLocked(store, session, message, service, err)
+		}
+		started = time.Now()
+		err = eventbus.CommitPublication(ctx, func() error {
+			return m.appendMeasured(ctx, session, message, event)
+		})
+		if eventbus.NeedsFreshPublicationProof(ctx, err) {
+			continue // Nothing was written; refresh the queue, then redo the final live proof.
+		}
+		if err != nil {
+			failed("source_append", started, err)
+			return m.failLocked(store, session, message, service, err)
+		}
+		return nil
 	}
-	started = time.Now()
-	if err := m.liveProofMeasured(store, session, message); err != nil {
-		failed("live_proof", started, err)
-		return m.failLocked(store, session, message, service, err)
-	}
-	started = time.Now()
-	err = eventbus.CommitPublication(ctx, func() error {
-		return m.appendMeasured(ctx, session, message, event)
-	})
-	if err != nil {
-		failed("source_append", started, err)
-		return m.failLocked(store, session, message, service, err)
-	}
-	return nil
 }
 
 // failLocked seals a scoped stream whose source proof cannot be verified. The

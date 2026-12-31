@@ -134,33 +134,43 @@ func (c *webKnowledgeGuardedChat) ChatStream(ctx context.Context, messages []cha
 				if chunk.ResponseType == types.ResponseTypeAnswer && chunk.Content != "" {
 					synthesistiming.Observe(ctx, synthesistiming.FirstGuardContent)
 				}
-				if err := validateWebModelEvidenceAt(providerCtx, synthesistiming.GuardValidateFrame); err != nil {
-					streamErr = err
-					if window := answerwindow.FromContext(ctx); window != nil {
-						window.Reject(err)
-					}
-					cancel()
-					message := "Knowledge access changed; this answer was stopped. Please retry."
-					if errors.Is(err, access.ErrWebKnowledgeCoverageIncomplete) {
-						message = "Authorized knowledge coverage is incomplete; this answer was stopped. Please retry."
-					}
-					send := synthesistiming.Start(ctx, synthesistiming.GuardSend)
-					select {
-					case out <- types.StreamResponse{
-						ResponseType: types.ResponseTypeError, Done: true,
-						Content: message, FinishReason: types.FinishReasonIncomplete,
-					}:
-						send.End(nil)
-					case <-ctx.Done():
-						send.End(ctx.Err())
-					}
-					return
-				}
-				if window := answerwindow.FromContext(ctx); window != nil {
-					if err := window.CheckLocal(); err != nil {
+				for {
+					if err := validateWebModelEvidenceAt(providerCtx, synthesistiming.GuardValidateFrame); err != nil {
 						streamErr = err
+						if window := answerwindow.FromContext(ctx); window != nil {
+							window.Reject(err)
+						}
+						cancel()
+						message := "Knowledge access changed; this answer was stopped. Please retry."
+						if errors.Is(err, access.ErrWebKnowledgeCoverageIncomplete) {
+							message = "Authorized knowledge coverage is incomplete; this answer was stopped. Please retry."
+						}
+						send := synthesistiming.Start(ctx, synthesistiming.GuardSend)
+						select {
+						case out <- types.StreamResponse{
+							ResponseType: types.ResponseTypeError, Done: true,
+							Content: message, FinishReason: types.FinishReasonIncomplete,
+						}:
+							send.End(nil)
+						case <-ctx.Done():
+							send.End(ctx.Err())
+						}
 						return
 					}
+					if window := answerwindow.FromContext(ctx); window != nil {
+						if err := window.CheckLocal(); err != nil {
+							if err == answerwindow.ErrFreshSnapshotRequired {
+								if err := window.Check(); err != nil {
+									streamErr = err
+									return
+								}
+								continue // Queue refresh is followed by a new full live proof.
+							}
+							streamErr = err
+							return
+						}
+					}
+					break
 				}
 				send := synthesistiming.Start(ctx, synthesistiming.GuardSend)
 				select {

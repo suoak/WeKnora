@@ -262,6 +262,21 @@ func PreparePublication(ctx context.Context) error {
 	return CheckPublication(ctx)
 }
 
+// NeedsFreshPublicationProof accepts only a still-unsubmitted source frame.
+// It never retries a failed authorization or a write with an uncertain result.
+func NeedsFreshPublicationProof(ctx context.Context, err error) bool {
+	if err != answerwindow.ErrFreshSnapshotRequired {
+		return false
+	}
+	f, _ := ctx.Value(publicationKey{}).(*publicationFrame)
+	if f == nil {
+		return false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return !f.writing && !f.published
+}
+
 // CheckSynthesisEvidencePublication runs after the evidence provider's live
 // checks have succeeded. A failed check returns its own error before reaching
 // this checkpoint, even when the synthesis timer has also expired.
