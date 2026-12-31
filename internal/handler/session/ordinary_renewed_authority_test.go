@@ -21,6 +21,25 @@ type renewedAuthorityUsers struct {
 	denied atomic.Int64
 }
 
+type renewedAuthorityMessages struct {
+	ordinaryProgressMessages
+	unsealedFinalizes atomic.Int64
+}
+
+func (m *renewedAuthorityMessages) FinalizeMessageFailure(ctx context.Context,
+	session, message, request string, payload []byte,
+) error {
+	m.mu.Lock()
+	sealed := m.row.IsCompleted && !m.row.ExecutionContext.KnowledgeEvidenceVerified &&
+		len(m.row.ExecutionContext.KnowledgeEvidence) == 0
+	m.mu.Unlock()
+	if !sealed {
+		m.unsealedFinalizes.Add(1)
+		return access.ErrForbidden
+	}
+	return m.streamProofMessages.FinalizeMessageFailure(ctx, session, message, request, payload)
+}
+
 func (u *renewedAuthorityUsers) GetUserByID(ctx context.Context, id string) (*types.User, error) {
 	u.reads.Add(1)
 	row, err := u.WebUserLookup.GetUserByID(ctx, id)
@@ -37,7 +56,8 @@ func TestOrdinaryRenewedWindowReachesRevocationAndParentCancellation(t *testing.
 				h, root, s, messages, _, user, refs := scopedStreamFixture(t)
 				users := &renewedAuthorityUsers{WebUserLookup: h.webWorkspaceAccess.Users}
 				h.webWorkspaceAccess.Users = users
-				h.messageService = ordinaryProgressMessages{messages}
+				storeMessages := &renewedAuthorityMessages{ordinaryProgressMessages: ordinaryProgressMessages{messages}}
+				h.messageService = storeMessages
 				parent, cancel := context.WithCancel(root)
 				defer cancel()
 				s.asyncCtx = parent
@@ -102,11 +122,30 @@ func TestOrdinaryRenewedWindowReachesRevocationAndParentCancellation(t *testing.
 							Stage: "agent_execution", StopReason: "parent_cancelled", DeadlineOrigin: "parent",
 						}
 					}
-					require.NoError(t, bus.Emit(root, event.Event{
+					require.NoError(t, bus.Emit(context.WithoutCancel(parent), event.Event{
 						Type: event.EventAgentComplete,
 						Data: event.AgentCompleteData{MessageID: "m", Failure: terminal},
 					}))
+					// Execute emits completion from executeLoop's defer, then its
+					// outer error event. Only that real error channel seals a
+					// parent-checkpoint failure before the narrow finalizer runs.
+					failure := s.getFailureTerminal()
+					require.NotNil(t, failure)
+					require.NoError(t, bus.Emit(parent, event.Event{
+						Type: event.EventError,
+						Data: event.ErrorData{
+							Stage: "agent_execution", ErrorCode: failure.Code, Error: "fixture execution failed",
+							StopReason: failure.StopReason, DeadlineOrigin: failure.DeadlineOrigin,
+						},
+					}))
+					require.True(t, s.proofSealed)
+					require.Positive(t, messages.clears)
+					require.Zero(t, messages.finalizeCalls, "error publication seals before persistence")
+					require.False(t, messages.row.ExecutionContext.KnowledgeEvidenceVerified)
 					h.completeStreamAssistantMessage(root, s, "", "")
+					require.Zero(t, storeMessages.unsealedFinalizes.Load())
+					require.Equal(t, 1, messages.finalizeCalls)
+					require.Zero(t, messages.messageUpdates, "failure cannot use successful persistence")
 					require.Empty(t, messages.row.Content)
 					require.Empty(t, messages.row.KnowledgeReferences)
 					require.False(t, messages.row.ExecutionContext.KnowledgeEvidenceVerified)
