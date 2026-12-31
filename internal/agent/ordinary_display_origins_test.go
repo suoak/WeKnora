@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestOrdinaryDisplayOriginsBoundsAmbiguousEvents(t *testing.T) {
+func TestOrdinaryDisplayOriginsBoundsAmbiguousProgress(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		frames := []types.StreamResponse{
 			{ResponseType: types.ResponseTypeAnswer, Content: "first"},
@@ -22,6 +22,10 @@ func TestOrdinaryDisplayOriginsBoundsAmbiguousEvents(t *testing.T) {
 		for range ordinaryDisplayMaxEvents + 1 {
 			frames = append(frames, types.StreamResponse{ResponseType: types.ResponseTypeThinking, Content: "thought"})
 		}
+		frames = append(frames, types.StreamResponse{
+			ResponseType: types.ResponseTypeAnswer,
+			Content:      "after", Done: true, FinishReason: "stop",
+		})
 		model := &mockChat{responses: []mockResponse{{chunks: frames}}}
 		e := newTestEngine(t, model)
 		ctx, window := ordinaryCoalesceContext(t.Context())
@@ -32,15 +36,20 @@ func TestOrdinaryDisplayOriginsBoundsAmbiguousEvents(t *testing.T) {
 			body.WriteString(evt.Data.(event.AgentFinalAnswerData).Content)
 			return nil
 		})
-		e.eventBus.On(event.EventAgentThought, func(context.Context, event.Event) error { thoughts++; return nil })
+		e.eventBus.On(event.EventAgentThought, func(_ context.Context, ev event.Event) error {
+			if ev.Data.(event.AgentThoughtData).Content != "" {
+				thoughts++
+			}
+			return nil
+		})
 		_, err := e.streamThinkingToEventBus(ctx, emptyMessages(), nil, 0, "s")
-		require.ErrorIs(t, err, errOrdinaryDisplayBoundary)
-		require.Equal(t, "first", body.String())
-		require.Zero(t, thoughts)
+		require.NoError(t, err)
+		require.Equal(t, "firstbeforeafter", body.String())
+		require.Equal(t, ordinaryDisplayMaxEvents+1, thoughts)
 		require.Equal(t, 1, model.callCount)
 		time.Sleep(time.Second)
-		require.Equal(t, "first", body.String())
-		require.Zero(t, thoughts)
+		require.Equal(t, "firstbeforeafter", body.String())
+		require.Equal(t, ordinaryDisplayMaxEvents+1, thoughts)
 	})
 }
 

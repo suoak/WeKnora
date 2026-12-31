@@ -27,10 +27,14 @@ func TestOrdinaryReviewConfirmedPrefixTimer(t *testing.T) {
 		go func() { _, err := e.streamThinkingToEventBus(ctx, emptyMessages(), nil, 0, "s"); result <- err }()
 		model.stream <- types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "first"}
 		model.stream <- types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "before"}
-		model.stream <- types.StreamResponse{ResponseType: types.ResponseTypeThinking, Content: "thought"}
+		model.stream <- types.StreamResponse{
+			ResponseType: types.ResponseTypeThinking, Content: "thought",
+		}
 		time.Sleep(81 * time.Millisecond)
 		require.Equal(t, "firstbefo", body.String(), "only confirmed prose may flush while re remains undecided")
-		model.stream <- types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "after", Done: true, FinishReason: "stop"}
+		model.stream <- types.StreamResponse{
+			ResponseType: types.ResponseTypeAnswer, Content: "after", Done: true, FinishReason: "stop",
+		}
 		close(model.stream)
 		require.NoError(t, <-result)
 		require.Equal(t, "firstbeforeafter", body.String())
@@ -48,12 +52,18 @@ func TestOrdinaryReviewProgressAndLeadingSpace(t *testing.T) {
 				want := "firstbeforeafter"
 				if mode == "progress" {
 					for range 40 {
-						frames = append(frames, types.StreamResponse{ResponseType: types.ResponseTypeThinking, Content: "thought"})
+						frames = append(frames, types.StreamResponse{
+							ResponseType: types.ResponseTypeThinking, Content: "thought",
+						})
 					}
-					frames = append(frames, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "after", Done: true, FinishReason: "stop"})
+					frames = append(frames, types.StreamResponse{
+						ResponseType: types.ResponseTypeAnswer, Content: "after", Done: true, FinishReason: "stop",
+					})
 				} else {
 					want = "  <b>ok</b>!"
-					frames = []types.StreamResponse{{ResponseType: types.ResponseTypeAnswer, Content: want, Done: true, FinishReason: "stop"}}
+					frames = []types.StreamResponse{{
+						ResponseType: types.ResponseTypeAnswer, Content: want, Done: true, FinishReason: "stop",
+					}}
 				}
 				e := newTestEngine(t, &mockChat{responses: []mockResponse{{chunks: frames}}})
 				ctx, window := ordinaryCoalesceContext(t.Context())
