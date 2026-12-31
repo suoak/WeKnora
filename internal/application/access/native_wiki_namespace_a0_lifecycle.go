@@ -795,7 +795,10 @@ func CheckNativeWikiNamespaceA0RepositoryRead(frame *gorm.DB, ctx context.Contex
 	return nil
 }
 
-func (c *NativeWikiNamespaceA0Call) Finish(readErr error) error {
+func (c *NativeWikiNamespaceA0Call) Finish(readErr error) (resultErr error) {
+	// Cover every native facade, including row/cleanup errors first surfaced
+	// here. Missing driver provenance must never become a later facade time.
+	defer func() { resultErr = RequireStreamProofReadObservation(resultErr) }()
 	if c == nil || c.state == nil {
 		return errors.Join(readErr, ErrNativeWikiNamespaceExpired)
 	}
@@ -1005,6 +1008,9 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 	}
 	s.mu.Unlock()
 	rows, err := tx.QueryContext(ctx, query, args...)
+	// Observe the actual driver failure before GORM/service diagnostics and
+	// native cleanup can delay its return. Later mixed failures remain intact.
+	err = ObserveStreamProofReadErrorContext(ctx, err)
 	s.mu.Lock()
 	active := s.phase == nativeA0Active && s.current == c && !c.finishing && ctx.Err() == nil && s.poison == nil
 	valid := err == nil && rows != nil && active

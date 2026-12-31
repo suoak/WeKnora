@@ -357,8 +357,9 @@ func loadScopedMessageKBs(
 				seenRef[ref.KnowledgeID] = struct{}{}
 				row, err := deps.Documents.GetKnowledgeByIDOnly(ctx, ref.KnowledgeID)
 				if err != nil {
+					mapped := diag.readError(err)
 					diag.failure(ctx, stepLoadDocument, detailNone, err)
-					return opaqueWebAccessError(err)
+					return mapped
 				}
 				if row == nil || row.ID != ref.KnowledgeID || row.KnowledgeBaseID != ref.KnowledgeBaseID {
 					diag.lookupFailure(ctx, stepLoadDocument, nil, row == nil)
@@ -385,8 +386,12 @@ func loadScopedMessageKBs(
 	for _, id := range scope.KnowledgeBaseIDs {
 		kb, err := deps.KnowledgeBases.GetKnowledgeBaseByIDOnly(ctx, id)
 		if err != nil || kb == nil || kb.ID != id {
+			mapped := ErrForbidden
+			if err != nil && diag.preserveReadCause {
+				mapped = diag.lookupError(err)
+			}
 			diag.lookupFailure(ctx, stepLoadKBFilter, err, kb == nil)
-			return nil, ErrForbidden
+			return nil, mapped
 		}
 		kbIDs[id] = struct{}{}
 	}
@@ -394,8 +399,9 @@ func loadScopedMessageKBs(
 	for id := range kbIDs {
 		kb, err := deps.KnowledgeBases.GetKnowledgeBaseByIDOnly(ctx, id)
 		if err != nil {
+			mapped := diag.readError(err)
 			diag.failure(ctx, stepLoadKB, detailNone, err)
-			return nil, opaqueWebAccessError(err)
+			return nil, mapped
 		}
 		if kb == nil || kb.ID != id {
 			diag.lookupFailure(ctx, stepLoadKB, nil, kb == nil)
@@ -429,8 +435,12 @@ func checkEvidenceMetadata(
 		}
 		row, err := documents.GetKnowledgeByIDOnly(ctx, ref.KnowledgeID)
 		if err != nil || row == nil || row.ID != ref.KnowledgeID || row.KnowledgeBaseID != ref.KnowledgeBaseID {
+			mapped := ErrForbidden
+			if err != nil && diag.preserveReadCause {
+				mapped = diag.lookupError(err)
+			}
 			diag.lookupFailure(ctx, stepEvidenceMeta, err, row == nil)
-			return ErrForbidden
+			return mapped
 		}
 		stamp := ref.Metadata["web_source_updated_at"]
 		owner := ref.Metadata["tenant_id"]

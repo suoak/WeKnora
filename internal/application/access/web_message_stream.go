@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -24,7 +25,7 @@ var ErrScopedStreamEvidencePending = errors.New("scoped stream evidence pending"
 func AuthorizeScopedMessageStream(
 	ctx context.Context, message *types.Message, deps WebScopedMessageDeps,
 ) (context.Context, *WebKnowledgeReadScope, error) {
-	diag := proofDiagnostics{enabled: true, notFound: deps.StreamProofNotFound}
+	diag := proofDiagnostics{enabled: true, notFound: deps.StreamProofNotFound, preserveReadCause: true}
 
 	if message == nil || message.ExecutionContext.KnowledgeScope == nil {
 		diag.failure(ctx, stepMessage, detailInvalidShape, ErrForbidden)
@@ -105,7 +106,7 @@ func AuthorizeScopedMessageStream(
 	if len(clean) > 0 {
 		if err := scope.CheckReferences(liveCtx, clean); err != nil {
 			diag.failure(liveCtx, stepCheckRefs, detailNone, err)
-			return nil, nil, opaqueWebAccessError(err)
+			return nil, nil, diag.boundPublicationReadError(liveCtx, err)
 		}
 		if err := checkEvidenceMetadata(liveCtx, clean, deps.Documents, diag); err != nil {
 			return nil, nil, err
@@ -117,7 +118,7 @@ func AuthorizeScopedMessageStream(
 	}
 	if err := scope.ValidateOutput(liveCtx); err != nil {
 		diag.failure(liveCtx, stepValidateOutput, detailNone, err)
-		return nil, nil, opaqueWebAccessError(err)
+		return nil, nil, diag.boundPublicationReadError(liveCtx, err)
 	}
 	scopedCtx, err := scope.Context(liveCtx)
 	if err != nil {
@@ -125,4 +126,16 @@ func AuthorizeScopedMessageStream(
 		return nil, nil, opaqueWebAccessError(err)
 	}
 	return scopedCtx, scope, nil
+}
+
+// Later proof stages may return an existing driver observation. Preserve it
+// internally only after verifying this exact unwritten frame and phase; bare,
+// foreign, mixed or refused errors keep the public opaque access contract.
+func (d proofDiagnostics) boundPublicationReadError(ctx context.Context, err error) error {
+	read, at := StreamReadInterruptionCause(err)
+	if read != nil && event.IsOverallPublicationReadDeadline(ctx,
+		event.BindOverallPublicationReadDeadline(ctx, read, at)) {
+		return d.readError(read)
+	}
+	return opaqueWebAccessError(err)
 }

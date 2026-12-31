@@ -43,6 +43,10 @@ func scopedStreamErrorMessage(terminal *types.MessageExecutionTerminal) string {
 		}
 		return "Final answer generation failed; please retry."
 	case "deadline_exceeded":
+		if terminal.DeadlineOrigin == "retrieval_overall" {
+			return "This turn reached its time limit; " +
+				"please retry with a narrower question or fewer selected documents."
+		}
 		return "This turn timed out before completion; please retry."
 	default:
 		return scopedStreamRetry
@@ -396,6 +400,9 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 		}
 		started = time.Now()
 		if err := m.liveProofMeasured(store, session, message); err != nil {
+			if readCause, at := access.StreamReadInterruptionCause(err); readCause != nil {
+				err = eventbus.BindOverallPublicationReadDeadline(ctx, readCause, at)
+			}
 			failed("live_proof", started, err)
 			return m.failLocked(store, session, message, service, err)
 		}
@@ -414,12 +421,36 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 	}
 }
 
+// A guard or strict input decision can fail while this publication's query is
+// blocked. Only the pure server deadline may specialize a failed read. This is
+// a local observation, not a reused grant or another authorization request.
+func publicationControlFailure(ctx context.Context) error {
+	if window := answerwindow.FromContext(ctx); window != nil {
+		err := window.CheckLocal()
+		if err != nil && err != context.DeadlineExceeded {
+			return err
+		}
+	}
+	return nil
+}
+
 // failLocked seals a scoped stream whose source proof cannot be verified. The
 // terminal distinguishes a strict coverage timeout (no authorization denial)
 // from an authorization/revocation denial while keeping both fail-closed.
 func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, message string,
 	service interfaces.MessageStreamEvidenceService, cause ...error,
 ) error {
+	// State confirmation belongs to the original pending-frame capability,
+	// independently of a later refusal changing the public error category.
+	confirmClear := answerwindow.FromContext(ctx) != nil
+	for _, original := range cause {
+		confirmClear = confirmClear || eventbus.IsParentPublicationDeadline(ctx, original) ||
+			eventbus.IsSynthesisEvidenceDeadline(ctx, original) ||
+			eventbus.IsOverallPublicationReadDeadline(ctx, original)
+	}
+	if controlErr := publicationControlFailure(ctx); controlErr != nil {
+		cause = append(cause, controlErr)
+	}
 	causes := errors.Join(cause...)
 	logScopedPublicationFailure(ctx, "seal_input", time.Now(), causes, -1)
 	denied := false
@@ -455,6 +486,7 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 	failureErr := access.ErrForbidden
 	trustedParentDeadline := !denied && eventbus.IsParentPublicationDeadline(ctx, causes)
 	trustedSynthesisDeadline := !denied && eventbus.IsSynthesisEvidenceDeadline(ctx, causes)
+	trustedOverallReadDeadline := !denied && eventbus.IsOverallPublicationReadDeadline(ctx, causes)
 	if trustedParentDeadline {
 		failureErr = causes
 		failure = &types.MessageExecutionTerminal{
@@ -467,6 +499,13 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 		failure = &types.MessageExecutionTerminal{
 			State: types.MessageExecutionTerminalStateFailed, Code: "synthesis_failed",
 			Stage: "final_answer", StopReason: "synthesis_failed", DeadlineOrigin: "synthesis",
+		}
+	}
+	if trustedOverallReadDeadline {
+		failureErr = causes
+		failure = &types.MessageExecutionTerminal{
+			State: types.MessageExecutionTerminalStateFailed, Code: "deadline_exceeded",
+			Stage: "agent_execution", StopReason: "overall_deadline", DeadlineOrigin: "retrieval_overall",
 		}
 	}
 	for _, err := range cause {
@@ -495,16 +534,41 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 	err := service.ClearMessageEvidence(clearCtx, session, message)
 	logScopedProofClear(ctx, clearStarted, err)
 	var stateErr error
-	trustedDeadline := trustedParentDeadline || trustedSynthesisDeadline
-	if trustedDeadline {
-		var ok bool
-		ok, stateErr = canPublishScopedFailure(clearCtx, service, session, message, err)
-		if !ok && (err == nil || stateErr == nil) {
-			return errors.Join(failureErr, err, stateErr)
+	stateConfirmed := true
+	if confirmClear {
+		stateConfirmed, stateErr = canPublishScopedFailure(clearCtx, service, session, message, err)
+	}
+	blocked := confirmClear && !stateConfirmed && (err == nil || stateErr == nil)
+	// The read above may block. Choose the terminal only afterwards, under
+	// the controller's local commit lock shared with a concurrent guard Reject.
+	commit := func(controlErr error) {
+		if controlErr != nil && controlErr != context.DeadlineExceeded {
+			failureErr = access.ErrForbidden
+			failure = &types.MessageExecutionTerminal{
+				State: types.MessageExecutionTerminalStateFailed, Code: "access_denied",
+				Stage: "agent_execution", StopReason: "access_denied",
+			}
+			if access.IsWebKnowledgeAuthorizationDenial(controlErr) ||
+				access.IsNonTimeoutWebKnowledgeCoverageFailure(controlErr) {
+				m.stream.pendingInputDenied.Store(true)
+				m.stream.pendingInputFailure.Store(false)
+			} else if !m.stream.pendingInputDenied.Load() && errors.Is(controlErr, answerwindow.ErrPendingInput) {
+				m.stream.pendingInputFailure.Store(true)
+			}
+		}
+		if !blocked {
+			m.stream.proofSealed = true
+			m.stream.setFailureTerminal(failure)
 		}
 	}
-	m.stream.proofSealed = true
-	m.stream.setFailureTerminal(failure)
+	if window := answerwindow.FromContext(ctx); window != nil {
+		window.CommitFailure(commit)
+	} else {
+		commit(nil)
+	}
+	if blocked {
+		return errors.Join(failureErr, err, stateErr)
+	}
 	if m.stream.cancel != nil {
 		m.stream.cancel()
 	}
@@ -512,7 +576,7 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 		Type: types.ResponseTypeError, Content: scopedStreamErrorMessage(failure), Done: true, Timestamp: time.Now(),
 		Data: map[string]interface{}{"failure": m.stream.getFailureTerminal()},
 	}
-	if trustedDeadline && err != nil {
+	if confirmClear && err != nil {
 		frame.Data[scopedClearUnconfirmed] = true
 	}
 	appendErr := m.appendMeasured(clearCtx, session, message, frame)
