@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/event"
@@ -25,8 +26,11 @@ import (
 // and AgentQA boundary are fixtures; these counts are not provider/HTTP calls.
 type pendingLifecycleSession struct {
 	interfaces.SessionService
-	row   *types.Session
-	calls atomic.Int64
+	row         *types.Session
+	calls       atomic.Int64
+	entered     chan context.Context
+	finished    chan struct{}
+	waitForStop bool
 }
 
 func (s *pendingLifecycleSession) GetOwnedSession(ctx context.Context, id string) (*types.Session, error) {
@@ -42,12 +46,48 @@ func (*pendingLifecycleSession) UpdateSessionLastRequestState(context.Context, s
 	return nil
 }
 
-func (s *pendingLifecycleSession) AgentQA(context.Context, *types.QARequest, *event.EventBus) error {
+func (s *pendingLifecycleSession) AgentQA(ctx context.Context, _ *types.QARequest, _ *event.EventBus) error {
 	s.calls.Add(1)
+	defer close(s.finished)
+	s.entered <- ctx
+	if s.waitForStop {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	return errors.New("fixture AgentQA boundary entered")
 }
 
-type pendingLifecycleMessages struct{ *pendingHandoffMessages }
+type pendingLifecycleAgents struct {
+	interfaces.CustomAgentService
+	row *types.CustomAgent
+}
+
+func (a *pendingLifecycleAgents) GetAgentByID(_ context.Context, id string) (*types.CustomAgent, error) {
+	if id != a.row.ID {
+		return nil, access.ErrForbidden
+	}
+	return a.row, nil
+}
+
+type pendingLifecycleMessages struct {
+	*pendingHandoffMessages
+	mode      string
+	pairCalls atomic.Int64
+}
+
+func (m *pendingLifecycleMessages) PersistPendingInputPair(ctx context.Context, key interfaces.PendingInputKey,
+	u, a *types.Message,
+) (*types.Message, *types.Message, error) {
+	m.pairCalls.Add(1)
+	if m.mode == "sql_failure" {
+		return nil, nil, errors.New("fixture SQL failure before either insert")
+	}
+	return m.pendingHandoffMessages.PersistPendingInputPair(ctx, key, u, a)
+}
+
+func (m *pendingLifecycleMessages) GetMessage(ctx context.Context, session, id string) (*types.Message, error) {
+	return m.GetMessageStreamAuth(ctx, session, id)
+}
 
 func (m *pendingLifecycleMessages) GetMessageStreamAuth(ctx context.Context,
 	session, id string,
@@ -55,6 +95,8 @@ func (m *pendingLifecycleMessages) GetMessageStreamAuth(ctx context.Context,
 	if id == m.row.ID {
 		return m.streamProofMessages.GetMessageStreamAuth(ctx, session, id)
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	return m.created.GetMessage(ctx, session, id)
 }
 
@@ -77,6 +119,9 @@ func (m *pendingLifecycleMessages) FinalizeMessageFailure(ctx context.Context,
 	session, id, request string, payload []byte,
 ) error {
 	if id == m.row.ID {
+		if !m.row.IsCompleted || m.row.ExecutionContext.KnowledgeEvidenceVerified {
+			return access.ErrForbidden
+		}
 		return m.streamProofMessages.FinalizeMessageFailure(ctx, session, id, request, payload)
 	}
 	var terminal types.MessageExecutionTerminal
@@ -89,6 +134,17 @@ func (m *pendingLifecycleMessages) FinalizeMessageFailure(ctx context.Context,
 	if row == nil || row.SessionID != session || row.RequestID != request {
 		return access.ErrForbidden
 	}
+	if row.ExecutionContext.KnowledgeEvidenceVerified ||
+		row.ExecutionContext.KnowledgeScope != nil && !row.IsCompleted {
+		return access.ErrForbidden // Match the real repository: seal before finalizing a scoped failure.
+	}
+	if existing := row.ExecutionContext.ExecutionTerminal; existing != nil {
+		if existing.RequestID == request && existing.State == types.MessageExecutionTerminalStateFailed {
+			return nil
+		}
+		return access.ErrForbidden
+	}
+	terminal.RequestID = request
 	row.IsCompleted = true
 	row.Content, row.KnowledgeReferences = "", nil
 	row.ExecutionContext.KnowledgeEvidenceVerified, row.ExecutionContext.KnowledgeEvidence = false, nil
@@ -100,11 +156,13 @@ type pendingLifecycleQueue struct {
 	*stream.MemoryStreamManager
 	mode       string
 	afterClaim func()
+	claims     atomic.Int64
 }
 
 func (q *pendingLifecycleQueue) ClaimPendingInput(ctx context.Context, key interfaces.PendingInputKey,
 	snapshot, backlog []interfaces.StreamEvent,
 ) (bool, error) {
+	q.claims.Add(1)
 	if q.mode == "cas_failure" {
 		return false, errors.New("fixture CAS failed without committing")
 	}
@@ -122,36 +180,55 @@ func pendingLifecycleFixture(t *testing.T, mode string) (*Handler, context.Conte
 	*qaRequestContext, *sseStreamContext, *pendingLifecycleMessages, *pendingLifecycleQueue, *pendingLifecycleSession,
 ) {
 	t.Helper()
-	h, root, s, messages, _, user, _ := scopedStreamFixture(t)
+	h, root, s, messages, _, _, _ := scopedStreamFixture(t)
 	store := &pendingLifecycleMessages{pendingHandoffMessages: &pendingHandoffMessages{
 		streamProofMessages: messages, created: &steerPersistingMessageStub{}, unknown: mode == "sql_unknown",
-	}}
+	}, mode: mode}
 	queue := &pendingLifecycleQueue{MemoryStreamManager: stream.NewMemoryStreamManager(), mode: mode}
 	if mode == "revoked_after_exchange" {
-		queue.afterClaim = func() { user.IsActive = false }
+		queue.afterClaim = func() {
+			for _, member := range h.webWorkspaceAccess.Members.(*webScopeMembers).rows {
+				if member.UserID == "user-a" && member.TenantID == 2 {
+					member.Status = types.TenantMemberStatusInactive
+				}
+			}
+		}
 	}
-	session := &pendingLifecycleSession{row: &types.Session{ID: "s", TenantID: 1, UserID: "user-a"}}
+	session := &pendingLifecycleSession{
+		row:     &types.Session{ID: "s", TenantID: 1, UserID: "user-a"},
+		entered: make(chan context.Context, 1), finished: make(chan struct{}),
+	}
 	h.messageService, h.streamManager, h.sessionService = store, queue, session
+	agent := &types.CustomAgent{
+		ID: "lifecycle-agent", TenantID: 1,
+		Config: types.CustomAgentConfig{AgentMode: types.AgentModeSmartReasoning},
+	}
+	h.customAgentService = &pendingLifecycleAgents{row: agent}
 	s.asyncCtx, s.cancel = context.WithCancel(root)
 	t.Cleanup(s.cancel)
 	s.cancel() // The original scoped producer already sealed the old stream.
 	s.pendingInputFailure.Store(true)
 	terminal := &types.MessageExecutionTerminal{
 		State: types.MessageExecutionTerminalStateFailed,
-		Code:  "execution_error", Stage: "agent_execution",
+		Code:  "execution_error", Stage: "agent_execution", RequestID: "r",
 	}
 	s.setFailureTerminal(terminal)
 	messages.row.IsCompleted, s.assistantMessage.IsCompleted = true, true
 	messages.row.ExecutionContext.ExecutionTerminal = terminal
 	require.NoError(t, queue.SetLiveRun(root, "s", "m", "r"))
+	first := steerEventWithDelivery("first", "first explicit task", steerDeliveryInject)
+	first.Data["knowledge_scope"] = &types.KnowledgeScope{
+		Mode:      types.KnowledgeScopeModeSelected,
+		TenantIDs: []uint64{2}, KnowledgeBaseIDs: []string{"kb-b1"},
+	}
 	require.NoError(t, queue.AppendSteerEvents(root, "s", "m", []interfaces.StreamEvent{
-		steerEventWithDelivery("first", "first explicit task", steerDeliveryInject),
+		first,
 		steerEventWithDelivery("second", "second explicit task", steerDeliveryAfter),
 	}))
 	previous := &qaRequestContext{
 		ctx: root, sessionID: "s", requestID: "r", session: session.row,
-		assistantMessage: s.assistantMessage,
-		knowledgeScope:   s.assistantMessage.ExecutionContext.KnowledgeScope.Clone(),
+		assistantMessage: s.assistantMessage, customAgent: agent,
+		knowledgeScope: s.assistantMessage.ExecutionContext.KnowledgeScope.Clone(),
 	}
 	return h, root, previous, s, store, queue, session
 }
@@ -194,10 +271,37 @@ func TestPendingInputHTTPStopSealedSourcePreventsQAHandoff(t *testing.T) {
 }
 
 func TestPendingInputUnknownHandoffRemainsHTTPVisibleWithoutGhostHistory(t *testing.T) {
-	for _, mode := range []string{"sql_unknown", "cas_failure", "cas_unknown", "revoked_after_exchange"} {
+	for _, mode := range []string{
+		"sql_failure", "sql_unknown", "cas_failure", "cas_unknown", "revoked_after_exchange",
+	} {
 		t.Run(mode, func(t *testing.T) {
-			h, root, previous, s, store, _, session := pendingLifecycleFixture(t, mode)
+			h, root, previous, s, store, queue, session := pendingLifecycleFixture(t, mode)
 			require.Nil(t, h.finishAgentQATurn(context.WithoutCancel(root), previous, s))
+			key := interfaces.PendingInputKey{
+				TenantID: 1, OwnerID: "user-a", SessionID: "s",
+				SourceMessage: "m", SourceRun: "r", EventID: "first",
+			}
+			u, a, requestID := key.IDs()
+			wantPairs := int64(0)
+			if mode == "sql_failure" || mode == "sql_unknown" {
+				wantPairs = 1
+			}
+			t.Logf("mode=%s pair_calls=%d queue_claims=%d stored_rows=%d qa_entries=%d",
+				mode, store.pairCalls.Load(), queue.claims.Load(), store.created.n, session.calls.Load())
+			require.Equal(t, int64(1), queue.claims.Load(), "the targeted queue boundary actually executed once")
+			require.Equal(t, wantPairs, store.pairCalls.Load())
+			if mode == "sql_unknown" {
+				require.Equal(t, 2, store.created.n)
+				for _, id := range []string{u, a} {
+					row, err := store.GetMessage(root, "s", id)
+					require.NoError(t, err)
+					require.NotNil(t, row)
+					require.Equal(t, id, row.ID)
+					require.Equal(t, requestID, row.RequestID)
+				}
+			} else {
+				require.Zero(t, store.created.n)
+			}
 			response := pendingLifecycleHTTP(root, t, h, http.MethodGet, "/sessions/s/steer", "")
 			require.Equal(t, http.StatusOK, response.Code)
 			var body struct {
@@ -220,6 +324,64 @@ func TestPendingInputUnknownHandoffRemainsHTTPVisibleWithoutGhostHistory(t *test
 					require.False(t, row.ExecutionContext.KnowledgeEvidenceVerified)
 				}
 			}
+		})
+	}
+}
+
+func TestPendingInputCustomAgentQAPositiveAndHTTPStops(t *testing.T) {
+	for _, mode := range []string{"no_stop", "stop_source_after_entry", "stop_target_after_entry"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h, root, previous, s, _, queue, session := pendingLifecycleFixture(t, mode)
+				follow := h.finishAgentQATurn(context.WithoutCancel(root), previous, s)
+				require.NotNil(t, follow)
+				defer follow.pendingHandoffCancel()
+				session.waitForStop = mode != "no_stop"
+				h.startSteerFollowUp(root, follow)
+				synctest.Wait()
+				var qaCtx context.Context
+				select {
+				case qaCtx = <-session.entered:
+				default:
+				}
+				if qaCtx == nil {
+					follow.pendingHandoffCancel()
+					synctest.Wait()
+					t.Fatal("real custom-agent executeQA never reached AgentQA")
+				}
+				if mode != "no_stop" {
+					id := "m"
+					if mode == "stop_target_after_entry" {
+						id = follow.assistantMessage.ID
+					}
+					response := pendingLifecycleHTTP(root, t, h, http.MethodPost,
+						"/sessions/s/stop", `{"message_id":"`+id+`"}`)
+					frames, _, err := queue.GetEvents(root, "s", follow.assistantMessage.ID, 0)
+					require.NoError(t, err)
+					stopFound := false
+					for _, frame := range frames {
+						stopFound = stopFound || frame.Type == types.ResponseType(event.EventStop)
+					}
+					// Always reclaim the real QA goroutine, including when the old
+					// implementation loses a source-ID stop after its row was sealed.
+					time.Sleep(200 * time.Millisecond)
+					synctest.Wait()
+					canceled := qaCtx.Err()
+					follow.pendingHandoffCancel()
+					synctest.Wait()
+					require.Equal(t, http.StatusOK, response.Code)
+					require.True(t, stopFound, "the stable target receives a distributed stop before acknowledgement")
+					require.ErrorIs(t, canceled, context.Canceled)
+				}
+				select {
+				case <-session.finished:
+				default:
+					follow.pendingHandoffCancel()
+					synctest.Wait()
+					t.Fatal("AgentQA completion was not observed")
+				}
+				require.Equal(t, int64(1), session.calls.Load(), "one logical QA entry, no provider behavior inferred")
+			})
 		})
 	}
 }
