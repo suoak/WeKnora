@@ -38,7 +38,7 @@ func TestOrdinaryAnswerWindowRealPublicationSeal(t *testing.T) {
 				}
 				time.Sleep(160 * time.Second)
 				require.NoError(t, appendBody("first authorized body"))
-				require.NoError(t, window.AuthorizedBody())
+				require.NoError(t, window.AuthorizedBody(time.Now()))
 				time.Sleep(25 * time.Second)
 				if mode == "revoke" {
 					user.IsActive = false

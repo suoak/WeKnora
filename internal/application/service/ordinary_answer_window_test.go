@@ -166,6 +166,14 @@ func (p *windowGuardProvider) ChatStream(ctx context.Context, _ []chat.Message,
 						Name: "search_knowledge", Arguments: `{"query":"too late"}`,
 					}}}
 				}
+				if p.mode == "provider_error" || p.mode == "provider_incomplete" {
+					frame.ResponseType, frame.Content = types.ResponseTypeError, "fixture provider failure"
+					frame.Done, frame.Usage = true, &types.TokenUsage{TotalTokens: 13}
+					if p.mode == "provider_incomplete" {
+						frame.ResponseType, frame.Content = types.ResponseTypeAnswer, ""
+						frame.FinishReason = types.FinishReasonIncomplete
+					}
+				}
 			case 200 * time.Second:
 				frame.Done, frame.FinishReason = true, "stop"
 			}
@@ -174,6 +182,9 @@ func (p *windowGuardProvider) ChatStream(ctx context.Context, _ []chat.Message,
 				p.delivered = ok
 			}
 			if !ok {
+				return
+			}
+			if at == 190*time.Second && (p.mode == "provider_error" || p.mode == "provider_incomplete") {
 				return
 			}
 		}
@@ -185,6 +196,7 @@ func (p *windowGuardProvider) ChatStream(ctx context.Context, _ []chat.Message,
 func TestOrdinaryAnswerWindowRealWebGuard(t *testing.T) {
 	for _, mode := range []string{
 		"success", "membership", "uncited_version", "late_tool", "late_steer", "parent_cancel",
+		"provider_error", "provider_incomplete",
 	} {
 		t.Run(mode, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -268,6 +280,9 @@ func TestOrdinaryAnswerWindowRealWebGuard(t *testing.T) {
 				}
 				if mode == "parent_cancel" {
 					require.ErrorIs(t, err, context.Canceled)
+				}
+				if mode == "provider_error" || mode == "provider_incomplete" {
+					require.Equal(t, 13, state.TurnUsage.TotalTokens)
 				}
 			})
 		})
