@@ -503,6 +503,19 @@ func TestPendingInputCustomAgentQAPositiveAndHTTPStops(t *testing.T) {
 					t.Fatal("AgentQA completion was not observed")
 				}
 				require.Equal(t, int64(1), session.calls.Load(), "one logical QA entry, no provider behavior inferred")
+				select {
+				case <-follow.ctx.Done():
+				case <-time.After(2 * time.Second):
+					follow.pendingHandoffCancel()
+					t.Fatal("the trusted QA invocation did not release its lifetime")
+				}
+				synctest.Wait()
+				require.NotNil(t, follow.streamCtx)
+				select {
+				case <-follow.streamCtx.stopWatcherDone:
+				default:
+					t.Fatal("completed or failed trusted QA left its stop watcher running")
+				}
 			})
 		})
 	}
