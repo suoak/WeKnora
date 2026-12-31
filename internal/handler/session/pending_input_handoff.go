@@ -97,8 +97,10 @@ func (h *Handler) finishAgentQATurn(ctx context.Context,
 				// This call has returned, but its marker may be released only by
 				// the same atomic transition that persists its trusted exit fact.
 				h.finishPendingExit(ctx, req)
-			} else if err := h.releaseAgentMarker(ctx, req.sessionID, s.assistantMessage.ID, req.requestID); err != nil {
-				logger.Warnf(ctx, "stopped turn marker release failed")
+			} else {
+				if err := h.releaseAgentMarker(ctx, req.sessionID, s.assistantMessage.ID, req.requestID); err != nil {
+					logger.Warnf(ctx, "stopped turn marker release failed")
+				}
 			}
 		} else if follow == nil {
 			row, err := h.messageService.GetMessage(ctx, req.sessionID, s.assistantMessage.ID)
