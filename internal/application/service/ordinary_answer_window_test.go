@@ -21,11 +21,13 @@ import (
 type windowMembership struct {
 	*synthesisGuardReads
 	removed atomic.Bool
+	denied  atomic.Bool
 }
 
 func (f *windowMembership) GetMembership(ctx context.Context, user string, tenant uint64) (*types.TenantMember, error) {
 	member, err := f.synthesisGuardReads.GetMembership(ctx, user, tenant)
 	if f.removed.Load() {
+		f.denied.Store(true)
 		return nil, access.ErrForbidden
 	}
 	return member, err
@@ -58,9 +60,13 @@ func windowGuardScope(t *testing.T) (context.Context, *access.WebKnowledgeReadSc
 	return ctx, scope, f
 }
 
-type windowSearch struct{ agenttools.BaseTool }
+type windowSearch struct {
+	agenttools.BaseTool
+	calls atomic.Int64
+}
 
-func (*windowSearch) Execute(ctx context.Context, _ json.RawMessage) (*types.ToolResult, error) {
+func (s *windowSearch) Execute(ctx context.Context, _ json.RawMessage) (*types.ToolResult, error) {
+	s.calls.Add(1)
 	select {
 	case <-time.After(80 * time.Second):
 	case <-ctx.Done():
@@ -79,20 +85,28 @@ func (*windowSearch) Execute(ctx context.Context, _ json.RawMessage) (*types.Too
 	}}, nil
 }
 
-type windowSteer struct{ pending atomic.Bool }
+type windowSteer struct {
+	pending  atomic.Bool
+	consumed atomic.Int64
+}
 
 func (s *windowSteer) HasPendingSteer(context.Context, string, string) (bool, error) {
 	return s.pending.Load(), nil
 }
 
-func (*windowSteer) PollSteer(context.Context, string, string, int) ([]map[string]interface{}, int, error) {
-	return nil, 0, nil // This fixture only admits late input, which must never reach a drain.
+func (s *windowSteer) PollSteer(context.Context, string, string, int) ([]map[string]interface{}, int, error) {
+	if s.pending.Load() {
+		return []map[string]interface{}{{"id": "late", "content": "additional instruction"}}, 1, nil
+	}
+	return nil, 0, nil
 }
 
-func (*windowSteer) PersistSteerMessage(context.Context, string, string, string, string,
+func (s *windowSteer) PersistSteerMessage(context.Context, string, string, string, string,
 	types.MentionedItems, string,
 ) string {
-	panic("late input must not be consumed")
+	s.pending.Store(false)
+	s.consumed.Add(1)
+	return "late-user-message"
 }
 
 type windowGuardProvider struct {
@@ -217,8 +231,9 @@ func TestOrdinaryAnswerWindowRealWebGuard(t *testing.T) {
 					go func() { time.Sleep(170 * time.Second); cancel() }()
 				}
 				registry := agenttools.NewToolRegistry()
-				registry.RegisterTool(&windowSearch{BaseTool: agenttools.NewBaseTool("search_knowledge", "test",
-					json.RawMessage(`{"type":"object"}`))})
+				search := &windowSearch{BaseTool: agenttools.NewBaseTool("search_knowledge", "test",
+					json.RawMessage(`{"type":"object"}`))}
+				registry.RegisterTool(search)
 				bus := event.NewEventBus()
 				engine := agent.NewAgentEngine(&types.AgentConfig{MaxIterations: 10},
 					&webKnowledgeGuardedChat{inner: provider}, registry, bus, nil, nil, "s", "")
@@ -226,6 +241,17 @@ func TestOrdinaryAnswerWindowRealWebGuard(t *testing.T) {
 				engine.SetSteerSink(steer)
 				var firstID, doneID, body string
 				refs := 0
+				var completion *event.AgentCompleteData
+				var errorEvents []event.ErrorData
+				bus.On(event.EventAgentComplete, func(_ context.Context, evt event.Event) error {
+					data := evt.Data.(event.AgentCompleteData)
+					completion = &data
+					return nil
+				})
+				bus.On(event.EventError, func(_ context.Context, evt event.Event) error {
+					errorEvents = append(errorEvents, evt.Data.(event.ErrorData))
+					return nil
+				})
 				bus.On(event.EventAgentFinalAnswer, func(ctx context.Context, evt event.Event) error {
 					work, stop := event.PublicationContext(ctx, root)
 					defer stop()
@@ -247,15 +273,23 @@ func TestOrdinaryAnswerWindowRealWebGuard(t *testing.T) {
 				})
 				bus.On(event.EventAgentReferences, func(context.Context, event.Event) error { refs++; return nil })
 				state, err := engine.Execute(root, "s", "m", "compare", nil)
-				<-provider.finished
+				require.GreaterOrEqual(t, provider.calls, 2, "the target second stream actually started")
+				select {
+				case <-provider.finished:
+				case <-time.After(time.Until(start.Add(240 * time.Second))):
+					t.Fatal("second provider stream did not exit within the original overall bound")
+				}
 				t.Logf("mode=%s elapsed=%s logical=%d forced=%d late_delivered=%t first=%q done=%q body=%q reads=%v",
 					mode, time.Since(start), provider.calls, provider.forced, provider.delivered,
 					firstID, doneID, body, reads.snapshot())
 				require.Equal(t, 2, provider.calls)
+				require.Equal(t, int64(1), search.calls.Load(), "the delivered late search request never executed")
 				require.Zero(t, provider.forced)
 				require.NotEmpty(t, firstID)
+				require.NotNil(t, completion)
 				if mode == "success" {
 					require.NoError(t, err)
+					require.NotNil(t, state)
 					require.True(t, state.IsComplete)
 					require.Equal(t, firstID, doneID)
 					require.Equal(t, body, state.FinalAnswer)
@@ -263,11 +297,15 @@ func TestOrdinaryAnswerWindowRealWebGuard(t *testing.T) {
 					require.Equal(t, "cited", state.KnowledgeRefs[0].KnowledgeID)
 					require.Equal(t, 17, state.TurnUsage.TotalTokens)
 					require.Equal(t, 1, refs)
+					require.Nil(t, completion.Failure)
+					require.Empty(t, errorEvents)
 				} else {
 					require.Error(t, err)
-					require.False(t, state.IsComplete)
-					require.Empty(t, state.FinalAnswer)
-					require.Empty(t, state.KnowledgeRefs)
+					require.Empty(t, completion.FinalAnswer)
+					require.Empty(t, completion.KnowledgeRefs)
+					require.NotNil(t, completion.Failure)
+					require.NotEmpty(t, completion.Failure.Code)
+					require.Len(t, errorEvents, 1)
 					require.Empty(t, doneID)
 					require.Zero(t, refs)
 					require.NotContains(t, body, "Same-stream continuation")
@@ -275,14 +313,20 @@ func TestOrdinaryAnswerWindowRealWebGuard(t *testing.T) {
 				if mode != "parent_cancel" {
 					require.True(t, provider.delivered, "late input actually reached the real guard")
 				}
-				if mode == "membership" || mode == "uncited_version" {
-					require.ErrorIs(t, err, access.ErrForbidden)
+				if mode == "membership" {
+					require.True(t, reads.denied.Load(), "the real membership dependency rejected a lookup")
+				}
+				if mode == "late_steer" {
+					require.True(t, steer.pending.Load(), "late input remains queued")
+					require.Zero(t, steer.consumed.Load(), "a real drain would consume it and is observable")
 				}
 				if mode == "parent_cancel" {
 					require.ErrorIs(t, err, context.Canceled)
 				}
 				if mode == "provider_error" || mode == "provider_incomplete" {
-					require.Equal(t, 13, state.TurnUsage.TotalTokens)
+					usage, ok := completion.Usage.(*types.TokenUsage)
+					require.True(t, ok)
+					require.Equal(t, 13, usage.TotalTokens)
 				}
 			})
 		})

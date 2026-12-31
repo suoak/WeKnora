@@ -24,6 +24,7 @@ func TestStrictSteerSnapshotReadOnlyAndUnknown(t *testing.T) {
 		events, err := reader.ReadSteerEventsStrict(ctx, "s", "m")
 		require.NoError(t, err)
 		require.Empty(t, events)
+		require.NoError(t, mgr.SetLiveRun(ctx, "s", "m", "r"))
 		old := time.Unix(1, 0)
 		require.NoError(t, mgr.AppendSteerEvents(ctx, "s", "m", []interfaces.StreamEvent{{
 			ID: "old-time-late-arrival", Type: types.ResponseTypeSteer, Content: "queued",
@@ -36,6 +37,10 @@ func TestStrictSteerSnapshotReadOnlyAndUnknown(t *testing.T) {
 			require.True(t, old.Equal(events[0].Timestamp))
 			require.NotContains(t, events[0].Data, "consumed")
 		}
+		live, request, err := mgr.GetLiveRun(ctx, "s")
+		require.NoError(t, err)
+		require.Equal(t, "m", live)
+		require.Equal(t, "r", request)
 		original, next, err := mgr.GetSteerEvents(ctx, "s", "m", 0)
 		require.NoError(t, err)
 		require.Equal(t, 1, next)
@@ -57,4 +62,31 @@ func TestStrictSteerSnapshotReadOnlyAndUnknown(t *testing.T) {
 		_, err = reader.ReadSteerEventsStrict(canceled, "s", "m")
 		require.ErrorIs(t, err, context.Canceled)
 	}
+}
+
+func TestStrictSteerSnapshotPreservesRedisLiveMarkerAndTTL(t *testing.T) {
+	mgr, mini := newTestRedisStreamManager(t, time.Hour)
+	ctx := context.Background()
+	require.NoError(t, mgr.SetLiveRun(ctx, "s", "m", "r"))
+	require.NoError(t, mgr.AppendSteerEvents(ctx, "s", "m", []interfaces.StreamEvent{{
+		ID: "queued", Type: types.ResponseTypeSteer, Content: "instruction",
+		Data: map[string]interface{}{"delivery": "inject"},
+	}}))
+	mini.FastForward(17 * time.Minute)
+	markerKey, queueKey := mgr.buildLiveRunKey("s"), mgr.buildSteerKey("s", "m")
+	marker, err := mini.Get(markerKey)
+	require.NoError(t, err)
+	markerTTL, queueTTL := mini.TTL(markerKey), mini.TTL(queueKey)
+	require.Positive(t, markerTTL)
+	require.Positive(t, queueTTL)
+	for range 3 {
+		rows, err := mgr.ReadSteerEventsStrict(ctx, "s", "m")
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+	}
+	require.Equal(t, markerTTL, mini.TTL(markerKey))
+	require.Equal(t, queueTTL, mini.TTL(queueKey))
+	after, err := mini.Get(markerKey)
+	require.NoError(t, err)
+	require.Equal(t, marker, after)
 }

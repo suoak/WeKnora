@@ -22,9 +22,13 @@ func TestWindowAbsoluteCutoffAndStrictSnapshot(t *testing.T) {
 				parent, cancel := context.WithCancel(context.Background())
 				defer cancel()
 				var pending, unknown, crossing atomic.Bool
+				var crossed, crossingStart, crossingEnd atomic.Int64
 				peek := func(context.Context) (bool, error) {
 					if crossing.Load() {
+						crossed.Add(1)
+						crossingStart.Store(time.Now().UnixNano())
 						time.Sleep(2 * time.Second)
+						crossingEnd.Store(time.Now().UnixNano())
 					}
 					if unknown.Load() {
 						return false, errors.New("unavailable")
@@ -59,6 +63,9 @@ func TestWindowAbsoluteCutoffAndStrictSnapshot(t *testing.T) {
 					time.Sleep(19 * time.Second)
 					crossing.Store(true)
 					require.ErrorIs(t, w.Check(), ErrPendingInput)
+					require.Equal(t, int64(1), crossed.Load())
+					require.Equal(t, start.Add(179*time.Second).UnixNano(), crossingStart.Load())
+					require.Equal(t, start.Add(181*time.Second).UnixNano(), crossingEnd.Load())
 					require.False(t, w.Locked())
 					return
 				}
@@ -68,10 +75,12 @@ func TestWindowAbsoluteCutoffAndStrictSnapshot(t *testing.T) {
 					return
 				}
 				if mode == "mixed_denial" {
+					require.Equal(t, start.Add(160*time.Second), time.Now())
 					denied := errors.New("synthetic real denial")
 					w.Reject(errors.Join(denied, context.DeadlineExceeded))
 					require.ErrorIs(t, w.Check(), denied)
 					require.ErrorIs(t, w.Check(), context.DeadlineExceeded)
+					require.False(t, w.Locked(), "mixed reasons alone do not prove a cutoff race")
 					return
 				}
 				time.Sleep(time.Until(start.Add(180 * time.Second)))

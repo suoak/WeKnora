@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -39,4 +40,50 @@ func TestSteerSnapshotDoesNotConsumeOrTrustTimestamp(t *testing.T) {
 	pending, err = sink.HasPendingSteer(ctx, "s", "m")
 	require.NoError(t, err)
 	require.False(t, pending, "after delivery and already injected records are excluded")
+}
+
+type snapshotLegacyReader struct {
+	interfaces.StreamManager
+	reads int
+}
+
+func (s *snapshotLegacyReader) GetSteerEvents(context.Context, string, string,
+	int,
+) ([]interfaces.StreamEvent, int, error) {
+	s.reads++
+	return nil, 0, nil // A fallback would incorrectly interpret failure as an empty queue.
+}
+
+type snapshotFailingReader struct {
+	*snapshotLegacyReader
+	strictReads int
+}
+
+func (s *snapshotFailingReader) ReadSteerEventsStrict(context.Context, string,
+	string,
+) ([]interfaces.StreamEvent, error) {
+	s.strictReads++
+	return nil, errors.New("fixture strict read unavailable")
+}
+
+func TestSteerSnapshotFailureNeverFallsBackToCompatibilityRead(t *testing.T) {
+	ctx := context.Background()
+	for _, strict := range []bool{false, true} {
+		legacy := &snapshotLegacyReader{StreamManager: stream.NewMemoryStreamManager()}
+		var mgr interfaces.StreamManager = legacy
+		failing := &snapshotFailingReader{snapshotLegacyReader: legacy}
+		if strict {
+			mgr = failing
+		}
+		sink := newSteerSink(ctx, "s", "r", &types.Message{ID: "m"}, nil, mgr)
+		pending, err := sink.HasPendingSteer(ctx, "s", "m")
+		require.Error(t, err, "unavailable or failed strict reads are unknown")
+		require.False(t, pending)
+		require.Zero(t, legacy.reads)
+		if strict {
+			require.Equal(t, 1, failing.strictReads)
+		}
+		require.Empty(t, sink.InjectedIDs())
+		require.Zero(t, sink.DrainedOffset())
+	}
 }

@@ -64,11 +64,20 @@ func TestOrdinaryAnswerWindowRealPublicationSeal(t *testing.T) {
 				require.False(t, messages.row.ExecutionContext.KnowledgeEvidenceVerified)
 				require.Empty(t, messages.row.ExecutionContext.KnowledgeEvidence)
 				require.Error(t, appendBody("forbidden tail"))
+				errorTerminals := 0
 				for _, frame := range base.events {
 					require.NotContains(t, frame.Content, "continued authorized body")
 					require.NotContains(t, frame.Content, "forbidden tail")
-					require.False(t, frame.Done)
+					require.NotEqual(t, types.ResponseTypeReferences, frame.Type)
+					if frame.Done {
+						errorTerminals++
+						require.Equal(t, types.ResponseTypeError, frame.Type,
+							"Done belongs only to the failure terminal")
+					}
 				}
+				require.Equal(t, 1, errorTerminals)
+				require.NotNil(t, s.getFailureTerminal())
+				require.Equal(t, types.MessageExecutionTerminalStateFailed, s.getFailureTerminal().State)
 				require.Empty(t, sink.InjectedIDs())
 				require.Zero(t, sink.DrainedOffset())
 			})
