@@ -108,6 +108,9 @@ type synthesisStreamWait struct {
 	// Ordinary pending text must not be promoted by a decoder's EOF flush.
 	// Forced synthesis retains its separately validated terminal contract.
 	rejectIncompleteEOF bool
+	originDecoder       *modelcontext.OriginStreamDecoder
+	originEmit          func(*types.StreamResponse, []modelcontext.OriginSpan, uint64, time.Time) error
+	originFail          func(error)
 }
 
 func (w *synthesisStreamWait) reject() {
@@ -247,6 +250,7 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 	var expiredTimer <-chan time.Time
 	readyWhileTimer := 0
 	const maxReadyWhileTimer = 8
+	var frameOrigin uint64
 	flushTimer := func() (bool, error) {
 		if err := ctx.Err(); err != nil {
 			if terminal == streamStateCompleted {
@@ -390,11 +394,34 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 			}
 			continue
 		}
+		frameOrigin++
+		candidateAt := time.Now()
+		var originSpans []modelcontext.OriginSpan
 		if chunk.ResponseType == types.ResponseTypeThinking {
 			chunk.Content = thinkingDecoder.Feed(chunk.Content)
 			if chunk.Done {
 				chunk.Content += thinkingDecoder.Flush()
 			}
+		} else if wait != nil && wait.originDecoder != nil {
+			var decodeErr error
+			originSpans, decodeErr = wait.originDecoder.Feed(chunk.Content, frameOrigin)
+			if decodeErr != nil {
+				if wait.originFail != nil {
+					wait.originFail(decodeErr)
+				}
+				return result, decodeErr
+			}
+			if chunk.Done {
+				tail, decodeErr := wait.originDecoder.Flush()
+				if decodeErr != nil {
+					if wait.originFail != nil {
+						wait.originFail(decodeErr)
+					}
+					return result, decodeErr
+				}
+				originSpans = append(originSpans, tail...)
+			}
+			chunk.Content = decodedOriginText(originSpans)
 		} else {
 			chunk.Content = answerDecoder.Feed(chunk.Content)
 			if chunk.Done {
@@ -443,7 +470,11 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 			result.ReasoningMetadata = md
 		}
 
-		if emitFunc != nil {
+		if wait != nil && wait.originEmit != nil {
+			if err := wait.originEmit(&chunk, originSpans, frameOrigin, candidateAt); err != nil {
+				return result, err
+			}
+		} else if emitFunc != nil {
 			emitFunc(&chunk, result.Content)
 		}
 		if err := event.PublicationFailure(ctx); err != nil {
@@ -470,11 +501,40 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 	if wait != nil && wait.rejectIncompleteEOF && terminal != streamStateCompleted {
 		wait.reject()
 	}
-	answerTail := answerDecoder.Flush()
+	answerTail := ""
+	var originTail []modelcontext.OriginSpan
+	if wait != nil && wait.originDecoder != nil {
+		var decodeErr error
+		originTail, decodeErr = wait.originDecoder.Flush()
+		if decodeErr != nil {
+			if wait.originFail != nil {
+				wait.originFail(decodeErr)
+			}
+			return result, decodeErr
+		}
+		answerTail = decodedOriginText(originTail)
+	} else {
+		answerTail = answerDecoder.Flush()
+	}
 	thinkingTail := thinkingDecoder.Flush()
 	result.Content += answerTail
 	result.ReasoningContent += thinkingTail
-	if emitFunc != nil {
+	if wait != nil && wait.originEmit != nil {
+		// Release old attributed prose before queued display boundaries. A real
+		// terminal Flush alone decides unresolved private protocol disposition.
+		frameOrigin++
+		tailChunk := &types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: answerTail}
+		if err := wait.originEmit(tailChunk, originTail, frameOrigin, time.Now()); err != nil {
+			return result, err
+		}
+		if thinkingTail != "" {
+			frameOrigin++
+			tailChunk := &types.StreamResponse{ResponseType: types.ResponseTypeThinking, Content: thinkingTail}
+			if err := wait.originEmit(tailChunk, nil, frameOrigin, time.Now()); err != nil {
+				return result, err
+			}
+		}
+	} else if emitFunc != nil {
 		if thinkingTail != "" {
 			emitFunc(&types.StreamResponse{ResponseType: types.ResponseTypeThinking, Content: thinkingTail}, result.Content)
 		}
@@ -739,136 +799,174 @@ func (e *AgentEngine) streamThinkingToEventBus(
 		ordinaryWait = ordinary.wait()
 	}
 
-	llmResult, err := e.streamLLMToEventBusWithWait(
-		ctx,
-		messages,
-		opts,
-		func(chunk *types.StreamResponse, fullContent string) {
-			if ordinary != nil {
-				if ordinary.body.err != nil {
-					return
-				}
-				bodyFrame := chunk.ResponseType == types.ResponseTypeAnswer || chunk.ResponseType == ""
-				if ordinary.body.rejected && bodyFrame {
-					return
-				}
-				boundary := chunk.ResponseType != types.ResponseTypeAnswer && chunk.ResponseType != ""
-				if boundary || len(chunk.ToolCalls) > 0 {
-					if !ordinary.boundary() {
-						return
-					}
-				}
-			}
-			if chunk.ResponseType == types.ResponseTypeToolCall && chunk.Data != nil {
-				toolCallID, _ := chunk.Data["tool_call_id"].(string)
-				toolName, _ := chunk.Data["tool_name"].(string)
-				args, _ := chunk.Data["arguments"].(map[string]any)
-
-				if toolCallID != "" && toolName != "" && !pendingToolCalls[toolCallID] {
-					pendingToolCalls[toolCallID] = true
-					emittedEventTypes["tool_call_pending"]++
-					e.eventBus.Emit(ctx, event.Event{
-						ID:        fmt.Sprintf("%s-tool-call-pending", toolCallID),
-						Type:      event.EventAgentToolCall,
-						SessionID: sessionID,
-						Data: event.AgentToolCallData{
-							ToolCallID: toolCallID,
-							ToolName:   toolName,
-							Arguments:  args,
-							Iteration:  iteration,
-						},
-					})
-				} else if toolCallID != "" && pendingToolCalls[toolCallID] && args != nil {
-					emittedEventTypes["tool_call_progress"]++
-					_ = e.eventBus.Emit(ctx, event.Event{
-						ID:        fmt.Sprintf("%s-tool-call-progress", toolCallID),
-						Type:      event.EventAgentToolCall,
-						SessionID: sessionID,
-						Data: event.AgentToolCallData{
-							ToolCallID: toolCallID,
-							ToolName:   toolName,
-							Arguments:  args,
-							Iteration:  iteration,
-						},
-					})
-				}
-			}
-
-			// Handle thinking tool's streaming thought content
-			if chunk.ResponseType == types.ResponseTypeThinking && chunk.Data != nil {
-				if source, _ := chunk.Data["source"].(string); source == "thinking_tool" {
-					toolCallID, _ := chunk.Data["tool_call_id"].(string)
-					eventID, exists := thinkingToolIDs[toolCallID]
-					if !exists {
-						eventID = generateEventID("thinking-tool")
-						thinkingToolIDs[toolCallID] = eventID
-					}
-					emittedEventTypes["thinking_tool_chunk"]++
-					e.eventBus.Emit(ctx, event.Event{
-						ID:        eventID,
-						Type:      event.EventAgentThought,
-						SessionID: sessionID,
-						Data: event.AgentThoughtData{
-							Content:   chunk.Content,
-							Iteration: iteration,
-							Done:      false,
-						},
-					})
-					return
-				}
-			}
-
-			// reasoning_content (separate thinking channel, e.g. DeepSeek V4) →
-			// thought area. Forward the Done marker the provider sends when it
-			// transitions from reasoning to answer.
-			if chunk.ResponseType == types.ResponseTypeThinking {
-				if chunk.Content != "" {
-					thinkingOpen = true
-					emitThought(chunk.Content, false)
-				} else if chunk.Done && thinkingOpen {
-					closeThinking()
-				}
+	var sourceCandidateAt time.Time
+	emitChunk := func(chunk *types.StreamResponse, fullContent string) {
+		if ordinary != nil {
+			if ordinary.body.err != nil {
 				return
 			}
+			bodyFrame := chunk.ResponseType == types.ResponseTypeAnswer || chunk.ResponseType == ""
+			if ordinary.body.rejected && bodyFrame {
+				return
+			}
+			boundary := chunk.ResponseType != types.ResponseTypeAnswer && chunk.ResponseType != ""
+			if boundary || len(chunk.ToolCalls) > 0 {
+				if !ordinary.boundary() {
+					return
+				}
+			}
+		}
+		if chunk.ResponseType == types.ResponseTypeToolCall && chunk.Data != nil {
+			toolCallID, _ := chunk.Data["tool_call_id"].(string)
+			toolName, _ := chunk.Data["tool_name"].(string)
+			args, _ := chunk.Data["arguments"].(map[string]any)
 
-			// Plain content channel. Streamed live to the answer area
-			// (optimistically rendered as the final answer). If the round turns
-			// out to call tools, this was a preamble; the subsequent tool-call
-			// events let the UI retract it from the answer area and relocate it
-			// into the steps. Split out any inline <think> reasoning so it goes
-			// to the thought area instead.
-			var thinkPart, answerPart, tailThought, tailAnswer string
+			if toolCallID != "" && toolName != "" && !pendingToolCalls[toolCallID] {
+				pendingToolCalls[toolCallID] = true
+				emittedEventTypes["tool_call_pending"]++
+				e.eventBus.Emit(ctx, event.Event{
+					ID:        fmt.Sprintf("%s-tool-call-pending", toolCallID),
+					Type:      event.EventAgentToolCall,
+					SessionID: sessionID,
+					Data: event.AgentToolCallData{
+						ToolCallID: toolCallID,
+						ToolName:   toolName,
+						Arguments:  args,
+						Iteration:  iteration,
+					},
+				})
+			} else if toolCallID != "" && pendingToolCalls[toolCallID] && args != nil {
+				emittedEventTypes["tool_call_progress"]++
+				_ = e.eventBus.Emit(ctx, event.Event{
+					ID:        fmt.Sprintf("%s-tool-call-progress", toolCallID),
+					Type:      event.EventAgentToolCall,
+					SessionID: sessionID,
+					Data: event.AgentToolCallData{
+						ToolCallID: toolCallID,
+						ToolName:   toolName,
+						Arguments:  args,
+						Iteration:  iteration,
+					},
+				})
+			}
+		}
+
+		// Handle thinking tool's streaming thought content
+		if chunk.ResponseType == types.ResponseTypeThinking && chunk.Data != nil {
+			if source, _ := chunk.Data["source"].(string); source == "thinking_tool" {
+				toolCallID, _ := chunk.Data["tool_call_id"].(string)
+				eventID, exists := thinkingToolIDs[toolCallID]
+				if !exists {
+					eventID = generateEventID("thinking-tool")
+					thinkingToolIDs[toolCallID] = eventID
+				}
+				emittedEventTypes["thinking_tool_chunk"]++
+				e.eventBus.Emit(ctx, event.Event{
+					ID:        eventID,
+					Type:      event.EventAgentThought,
+					SessionID: sessionID,
+					Data: event.AgentThoughtData{
+						Content:   chunk.Content,
+						Iteration: iteration,
+						Done:      false,
+					},
+				})
+				return
+			}
+		}
+
+		// reasoning_content (separate thinking channel, e.g. DeepSeek V4) →
+		// thought area. Forward the Done marker the provider sends when it
+		// transitions from reasoning to answer.
+		if chunk.ResponseType == types.ResponseTypeThinking {
 			if chunk.Content != "" {
-				thinkPart, answerPart = splitter.Feed(chunk.Content)
+				thinkingOpen = true
+				emitThought(chunk.Content, false)
+			} else if chunk.Done && thinkingOpen {
+				closeThinking()
 			}
-			if chunk.Done {
-				tailThought, tailAnswer = splitter.Flush()
+			return
+		}
+
+		// Plain content channel. Streamed live to the answer area
+		// (optimistically rendered as the final answer). If the round turns
+		// out to call tools, this was a preamble; the subsequent tool-call
+		// events let the UI retract it from the answer area and relocate it
+		// into the steps. Split out any inline <think> reasoning so it goes
+		// to the thought area instead.
+		var thinkPart, answerPart, tailThought, tailAnswer string
+		if chunk.Content != "" {
+			thinkPart, answerPart = splitter.Feed(chunk.Content)
+		}
+		if chunk.Done {
+			tailThought, tailAnswer = splitter.Flush()
+		}
+		// Both body segments are now known. Associated thought/Done writes
+		// may block on live proof, so neither may move this candidate time.
+		candidateAt := time.Now()
+		if !sourceCandidateAt.IsZero() {
+			candidateAt = sourceCandidateAt
+		}
+		if thinkPart != "" {
+			if ordinary != nil && !ordinary.boundary() {
+				return
 			}
-			// Both body segments are now known. Associated thought/Done writes
-			// may block on live proof, so neither may move this candidate time.
-			candidateAt := time.Now()
-			if thinkPart != "" {
+			thinkingOpen = true
+			emitThought(thinkPart, false)
+		}
+		emitAnswer(answerPart, candidateAt)
+		if chunk.Done {
+			if tailThought != "" {
 				if ordinary != nil && !ordinary.boundary() {
 					return
 				}
 				thinkingOpen = true
-				emitThought(thinkPart, false)
+				emitThought(tailThought, false)
 			}
-			emitAnswer(answerPart, candidateAt)
-			if chunk.Done {
-				if tailThought != "" {
-					if ordinary != nil && !ordinary.boundary() {
-						return
-					}
-					thinkingOpen = true
-					emitThought(tailThought, false)
-				}
-				emitAnswer(tailAnswer, candidateAt)
-				closeThinking()
+			emitAnswer(tailAnswer, candidateAt)
+			closeThinking()
+		}
+	}
+	if ordinary != nil {
+		display := &ordinaryDisplayOrigins{decoder: e.modelContext.OriginStreamDecoder()}
+		defer display.discard()
+		display.emit = func(chunk *types.StreamResponse, at time.Time) error {
+			sourceCandidateAt = at
+			emitChunk(chunk, "")
+			sourceCandidateAt = time.Time{}
+			if ordinary.body.err != nil {
+				return ordinary.body.err
 			}
-		},
-		ordinaryWait,
-	)
+			return ordinary.check()
+		}
+		ordinaryWait.originDecoder = display.decoder
+		ordinaryWait.originFail = ordinary.fail
+		ordinaryWait.originEmit = func(chunk *types.StreamResponse, spans []modelcontext.OriginSpan,
+			origin uint64, at time.Time,
+		) error {
+			if ordinary.body.rejected {
+				return nil // Abort discards undecided body and deferred displays, never replays them.
+			}
+			err := display.push(chunk, spans, origin, at)
+			ordinary.fail(err)
+			return err
+		}
+		timer, fire, abort := ordinaryWait.timer, ordinaryWait.fire, ordinaryWait.abort
+		ordinaryWait.timer = func() <-chan time.Time {
+			if display.blocked() {
+				return nil
+			}
+			return timer()
+		}
+		ordinaryWait.fire = func() error {
+			if display.blocked() {
+				return nil
+			}
+			return fire()
+		}
+		ordinaryWait.abort = func() { abort(); display.discard() }
+	}
+	llmResult, err := e.streamLLMToEventBusWithWait(ctx, messages, opts, emitChunk, ordinaryWait)
 	if ordinary != nil && ordinary.body.err != nil {
 		return nil, ordinary.body.err
 	}
