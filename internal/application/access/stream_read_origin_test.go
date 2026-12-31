@@ -58,3 +58,18 @@ func TestUnobservedNativeReadCannotAcquireFacadeTimestamp(t *testing.T) {
 	require.ErrorIs(t, mapped, ErrForbidden)
 	require.False(t, IsStreamReadInterruption(mapped))
 }
+
+func TestNativeFinishUnobservedRowErrorCannotAcquireFacadeTimestamp(t *testing.T) {
+	control := nativeA0Control()
+	_, pool, call, _ := k1Core(t, control)
+	control.closeErr = context.DeadlineExceeded
+	rows, err := pool.QueryContext(call.ReadContext(), "SELECT 1")
+	require.NoError(t, err)
+	require.ErrorIs(t, rows.Close(), context.DeadlineExceeded)
+	require.EqualValues(t, 1, control.queries.Load())
+	finished := call.Finish(nil)
+	require.ErrorIs(t, finished, context.DeadlineExceeded)
+	mapped := (proofDiagnostics{preserveReadCause: true}).readError(finished)
+	require.ErrorIs(t, mapped, ErrForbidden)
+	require.False(t, IsStreamReadInterruption(mapped), "Finish must retain the unobserved Rows.Err boundary")
+}
