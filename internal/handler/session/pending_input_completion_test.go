@@ -62,7 +62,9 @@ func TestPendingInputHealthySuccessorAdvancesOnlyAfterPersistedCompletion(t *tes
 			nextStream.setKnowledgeEvidenceProvider(func(context.Context) (types.References, error) {
 				return types.References{{
 					KnowledgeID: doc.ID, KnowledgeBaseID: doc.KnowledgeBaseID,
-					Metadata: map[string]string{"tenant_id": "2", "web_source_updated_at": doc.UpdatedAt.Format(time.RFC3339Nano)},
+					Metadata: map[string]string{
+						"tenant_id": "2", "web_source_updated_at": doc.UpdatedAt.Format(time.RFC3339Nano),
+					},
 				}}, nil
 			})
 			next := h.finishAgentQATurn(root, first, nextStream)

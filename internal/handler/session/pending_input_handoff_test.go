@@ -106,7 +106,12 @@ func (s *pendingHandoffMessages) PersistPendingInputPair(ctx context.Context, ke
 ) (*types.Message, *types.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if user.ID == "" || assistant.ID == "" || key.SourceMessage != s.row.ID || key.SourceRun != s.row.RequestID {
+	source := s.row
+	if key.SourceMessage != source.ID {
+		source = s.created.byID[key.SourceMessage]
+	}
+	if user.ID == "" || assistant.ID == "" || source == nil || source.ID != key.SourceMessage ||
+		source.RequestID != key.SourceRun || source.SessionID != key.SessionID || source.Role != "assistant" {
 		return nil, nil, access.ErrForbidden
 	}
 	if s.created.byID != nil && s.created.byID[user.ID] != nil && s.created.byID[assistant.ID] != nil {
