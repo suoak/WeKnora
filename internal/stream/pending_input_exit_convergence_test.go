@@ -63,6 +63,17 @@ func receiptExitRecorded(t *testing.T, manager interfaces.StreamManager, state *
 	return exited
 }
 
+func confirmPendingStop(t *testing.T, manager interfaces.StreamManager, key interfaces.PendingInputKey, token string) {
+	t.Helper()
+	confirmer, ok := manager.(interface {
+		ConfirmPendingInputStop(context.Context, interfaces.PendingInputKey, string) (bool, error)
+	})
+	require.True(t, ok)
+	confirmed, err := confirmer.ConfirmPendingInputStop(t.Context(), key, token)
+	require.NoError(t, err)
+	require.True(t, confirmed)
+}
+
 func TestPendingInputExitAndStopConvergeWithoutReplay(t *testing.T) {
 	for _, backend := range []string{"memory", "redis"} {
 		for _, order := range []string{
@@ -144,6 +155,12 @@ func TestPendingInputExitAndStopConvergeWithoutReplay(t *testing.T) {
 				require.Equal(t, key, state.Key, "including the full-width tenant namespace")
 				require.Equal(t, "owner-nonce", state.Token)
 				require.Equal(t, "stopped", state.Phase)
+				_, heldTarget, heldRun := key.IDs()
+				held, heldID, err := a.GetLiveRun(ctx, "s")
+				require.NoError(t, err)
+				require.Equal(t, heldTarget, held, "exit without SQL stop confirmation retains admission")
+				require.Equal(t, heldRun, heldID)
+				confirmPendingStop(t, b, key, "owner-nonce")
 				unknown := order == "stop_without_exit" || order == "wrong_exit" || order == "legacy_failed"
 				live, run, err := a.GetLiveRun(ctx, "s")
 				require.NoError(t, err)
@@ -260,7 +277,15 @@ func TestPendingInputRedisExitStopMergesReadToCommitRaces(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, state)
 			require.Equal(t, key, state.Key)
-			require.Equal(t, "stopped", state.Phase)
+			if order == "stop_queue_read_then_success" {
+				require.Equal(t, "complete", state.Phase, "success committed before Stop keeps its history")
+				frames, _, err := b.GetEvents(ctx, "s", "m", 0)
+				require.NoError(t, err)
+				require.Empty(t, frames)
+			} else {
+				require.Equal(t, "stopped", state.Phase)
+				confirmPendingStop(t, b, key, "owner-nonce")
+			}
 			require.True(t, receiptExitRecorded(t, b, state))
 			live, run, err := a.GetLiveRun(ctx, "s")
 			require.NoError(t, err)

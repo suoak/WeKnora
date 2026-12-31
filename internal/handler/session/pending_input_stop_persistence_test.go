@@ -1,0 +1,174 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+
+	"github.com/Tencent/WeKnora/internal/event"
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/stretchr/testify/require"
+)
+
+type pendingSuccessfulQA struct{ *pendingLifecycleSession }
+
+func (s *pendingSuccessfulQA) AgentQA(ctx context.Context, _ *types.QARequest, bus *event.EventBus) error {
+	s.calls.Add(1)
+	defer close(s.finished)
+	s.entered <- ctx
+	return bus.Emit(ctx, event.Event{Type: event.EventAgentFinalAnswer, Data: event.AgentFinalAnswerData{
+		Content: "complete ordinary answer", Done: true,
+	}})
+}
+
+func TestPendingInputSuccessfulNilScopeIgnoresLateSourceAndTargetStop(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, root, previous, source, store, queue, session := pendingLifecycleFixture(t, "successful_nil_scope")
+		previous.knowledgeScope = nil
+		source.assistantMessage.ExecutionContext.KnowledgeScope = nil
+		store.row.ExecutionContext.KnowledgeScope = nil
+		for _, id := range []string{"first", "second"} {
+			_, err := queue.DeleteSteerEvent(root, "s", "m", id)
+			require.NoError(t, err)
+		}
+		require.NoError(t, queue.AppendSteerEvents(root, "s", "m", []interfaces.StreamEvent{
+			steerEventWithDelivery("first", "ordinary task", steerDeliveryInject),
+		}))
+		follow := h.finishAgentQATurn(root, previous, source)
+		require.NotNil(t, follow)
+		defer follow.pendingHandoffCancel()
+		qa := &pendingSuccessfulQA{pendingLifecycleSession: session}
+		h.sessionService = qa
+		h.startSteerFollowUp(root, follow)
+		<-follow.ctx.Done()
+		synctest.Wait()
+		state, err := queue.LookupPendingInput(root, "s")
+		require.NoError(t, err)
+		require.NotNil(t, state)
+		require.Equal(t, "complete", state.Phase)
+		before, err := store.GetMessage(root, "s", follow.assistantMessage.ID)
+		require.NoError(t, err)
+		require.True(t, before.IsCompleted)
+		require.Nil(t, before.ExecutionContext.ExecutionTerminal)
+		require.Equal(t, "complete ordinary answer", before.Content)
+		for _, id := range []string{"m", follow.assistantMessage.ID} {
+			framesBefore, _, err := queue.GetEvents(root, "s", id, 0)
+			require.NoError(t, err)
+			response := pendingLifecycleHTTP(root, t, h, http.MethodPost, "/sessions/s/stop", `{"message_id":"`+id+`"}`)
+			require.Equal(t, http.StatusOK, response.Code)
+			framesAfter, _, err := queue.GetEvents(root, "s", id, 0)
+			require.NoError(t, err)
+			require.Equal(t, framesBefore, framesAfter, "late Stop adds no cancellation frame to successful history")
+			after, err := store.GetMessage(root, "s", follow.assistantMessage.ID)
+			require.NoError(t, err)
+			require.Equal(t, before, after, "a completed successful unscoped row never acquires a failure terminal")
+			state, err = queue.LookupPendingInput(root, "s")
+			require.NoError(t, err)
+			require.Equal(t, "complete", state.Phase)
+		}
+		require.Equal(t, int64(1), qa.calls.Load())
+	})
+}
+
+type pendingStopPersistenceFault struct {
+	*pendingLifecycleMessages
+	target, mode string
+	armed        atomic.Bool
+	hits         atomic.Int64
+}
+
+func (m *pendingStopPersistenceFault) ClearMessageEvidence(ctx context.Context, session, id string) error {
+	if id == m.target && m.mode == "clear_failure" && m.armed.CompareAndSwap(true, false) {
+		m.hits.Add(1)
+		return errors.New("fixture clear failed")
+	}
+	return m.pendingLifecycleMessages.ClearMessageEvidence(ctx, session, id)
+}
+
+func (m *pendingStopPersistenceFault) FinalizeMessageFailure(ctx context.Context,
+	session, id, request string, payload []byte,
+) error {
+	if id == m.target && m.mode != "clear_failure" && m.armed.CompareAndSwap(true, false) {
+		m.hits.Add(1)
+		if m.mode == "finalize_unknown" {
+			if err := m.pendingLifecycleMessages.FinalizeMessageFailure(ctx, session, id, request, payload); err != nil {
+				return err
+			}
+		}
+		return errors.New("fixture failure finalization unavailable")
+	}
+	return m.pendingLifecycleMessages.FinalizeMessageFailure(ctx, session, id, request, payload)
+}
+
+func TestPendingInputStopPersistenceFailureRetainsAdmissionUntilBoundRetry(t *testing.T) {
+	for _, backend := range []string{"memory", "redis"} {
+		for _, mode := range []string{"clear_failure", "finalize_failure", "finalize_unknown"} {
+			for _, exitFirst := range []bool{false, true} {
+				name := backend + "/" + mode + map[bool]string{false: "/stop_first", true: "/exit_first"}[exitFirst]
+				t.Run(name, func(t *testing.T) {
+					h, root, previous, source, store, fixtureQueue, session := pendingLifecycleFixture(t, mode)
+					var manager interfaces.StreamManager = fixtureQueue
+					if backend == "redis" {
+						issuer, _ := newPendingExitRedisPair(t)
+						rows, err := fixtureQueue.ReadSteerEventsStrict(root, "s", "m")
+						require.NoError(t, err)
+						require.NoError(t, issuer.SetLiveRun(root, "s", "m", "r"))
+						require.NoError(t, issuer.AppendSteerEvents(root, "s", "m", rows))
+						manager = issuer
+					}
+					h.streamManager = manager
+					follow := h.finishAgentQATurn(root, previous, source)
+					require.NotNil(t, follow)
+					defer follow.pendingHandoffCancel()
+					require.NoError(t, h.issuePendingStartup(follow.ctx, follow, follow.buildQARequest()))
+					gate := manager.(interfaces.PendingInputLifecycle)
+					key, token := *follow.pendingLifecycleKey, follow.pendingLifecycleToken
+					if exitFirst {
+						require.NoError(t, gate.FinishPendingInput(root, key, token, false))
+					}
+					fault := &pendingStopPersistenceFault{
+						pendingLifecycleMessages: store, target: follow.assistantMessage.ID, mode: mode,
+					}
+					fault.armed.Store(true)
+					h.messageService = fault
+					response := pendingLifecycleHTTP(root, t, h, http.MethodPost, "/sessions/s/stop", `{"message_id":"m"}`)
+					require.Equal(t, http.StatusServiceUnavailable, response.Code)
+					require.Equal(t, int64(1), fault.hits.Load(), "the intended persistence failure actually occurred")
+					require.NoError(t, gate.FinishPendingInput(root, key, token, false))
+					live, run, err := manager.GetLiveRun(root, "s")
+					require.NoError(t, err)
+					require.Equal(t, follow.assistantMessage.ID, live, "exit alone cannot release an unconfirmed SQL stop")
+					require.Equal(t, follow.requestID, run)
+					require.Error(t, h.rejectIfOtherAgentRunLive(root, &qaRequestContext{sessionID: "s"}))
+					retained, err := gate.LookupPendingInput(root, "s")
+					require.NoError(t, err)
+					require.NotNil(t, retained)
+					require.Equal(t, key, retained.Key)
+					require.Equal(t, token, retained.Token)
+					retry := pendingLifecycleHTTP(root, t, h, http.MethodPost, "/sessions/s/stop", `{"message_id":"m"}`)
+					require.Equal(t, http.StatusOK, retry.Code)
+					live, run, err = manager.GetLiveRun(root, "s")
+					require.NoError(t, err)
+					require.Empty(t, live)
+					require.Empty(t, run)
+					require.NoError(t, h.rejectIfOtherAgentRunLive(root, &qaRequestContext{sessionID: "s"}))
+					row, err := store.GetMessage(root, "s", follow.assistantMessage.ID)
+					require.NoError(t, err)
+					require.True(t, row.IsCompleted)
+					require.NotNil(t, row.ExecutionContext.ExecutionTerminal)
+					require.Equal(t, types.MessageExecutionTerminalStateFailed, row.ExecutionContext.ExecutionTerminal.State)
+					won, err := gate.StartPendingInput(root, key, token)
+					require.NoError(t, err)
+					require.False(t, won)
+					require.Zero(t, session.calls.Load(), "reconciling SQL confirmation never restarts a model")
+					require.Equal(t, 2, store.created.n)
+					require.Equal(t, int64(1), fault.hits.Load())
+				})
+			}
+		}
+	}
+}

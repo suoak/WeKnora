@@ -258,6 +258,7 @@ func TestPendingInputFinishReleasesOnlyMatchingTerminalRun(t *testing.T) {
 					})
 					require.NoError(t, err)
 					require.True(t, handled)
+					confirmPendingStop(t, b, key, "nonce")
 				case "rebound_request":
 					require.NoError(t, b.ClaimLiveRun(ctx, "s", target, "new-run"))
 				case "rebound_message":
