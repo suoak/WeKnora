@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -15,8 +17,10 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/models/chat"
+	"github.com/Tencent/WeKnora/internal/stream"
 	"github.com/Tencent/WeKnora/internal/synthesistiming"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
 )
 
@@ -47,6 +51,7 @@ type ordinaryLiveChat struct {
 	start         time.Time
 	calls, forced int
 	finished      chan struct{}
+	workers       sync.WaitGroup
 }
 
 func (p *ordinaryLiveChat) ChatStream(ctx context.Context, _ []chat.Message,
@@ -58,7 +63,9 @@ func (p *ordinaryLiveChat) ChatStream(ctx context.Context, _ []chat.Message,
 		p.forced++
 	}
 	out := make(chan types.StreamResponse)
+	p.workers.Add(1)
 	go func() {
+		defer p.workers.Done()
 		defer close(out)
 		send := func(frame types.StreamResponse) bool {
 			select {
@@ -132,11 +139,66 @@ func (g *ordinaryLiveGuard) ChatStream(ctx context.Context, messages []chat.Mess
 type ordinaryLiveSteer struct {
 	windowSteer
 	checks atomic.Int64
+	store  *stream.MemoryStreamManager
 }
 
 func (s *ordinaryLiveSteer) HasPendingSteer(ctx context.Context, session, message string) (bool, error) {
 	s.checks.Add(1)
+	if s.store != nil {
+		events, err := s.store.ReadSteerEventsStrict(ctx, session, message)
+		if err != nil {
+			return false, err
+		}
+		for _, evt := range events {
+			if evt.Data["delivery"] != "after" && evt.Data["consumed"] != true {
+				return true, nil
+			}
+		}
+	}
 	return s.windowSteer.HasPendingSteer(ctx, session, message)
+}
+
+// A failed first request need not create the second stream's finished channel.
+// Cancel before joining workers on failure; neither wait can hide the actual
+// engine error behind a test deadlock. The provider itself honors ctx.
+func joinOrdinaryLiveProvider(p *ordinaryLiveChat, cancel context.CancelFunc, executionErr error) error {
+	var failure error
+	if p.calls < 2 {
+		failure = fmt.Errorf("second model call not entered: calls=%d execution_error=%v", p.calls, executionErr)
+	} else {
+		select {
+		case <-p.finished:
+		case <-time.After(time.Second):
+			failure = fmt.Errorf("second model call did not finish: execution_error=%v", executionErr)
+		}
+	}
+	if failure != nil {
+		cancel()
+	}
+	joined := make(chan struct{})
+	go func() { p.workers.Wait(); close(joined) }()
+	select {
+	case <-joined:
+		return failure
+	case <-time.After(time.Second):
+		cancel()
+		return fmt.Errorf("provider cleanup timed out: join_error=%v execution_error=%v", failure, executionErr)
+	}
+}
+
+func TestOrdinaryLiveJoinReportsEarlierFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		provider := &ordinaryLiveChat{calls: 1, finished: make(chan struct{})}
+		provider.workers.Add(1)
+		go func() { defer provider.workers.Done(); <-ctx.Done() }()
+		start := time.Now()
+		err := joinOrdinaryLiveProvider(provider, cancel, errors.New("synthetic first-call failure"))
+		require.ErrorContains(t, err, "second model call not entered")
+		require.ErrorContains(t, err, "synthetic first-call failure")
+		require.LessOrEqual(t, time.Since(start), time.Second)
+	})
 }
 
 func TestOrdinaryCoalesceLiveSingleSlotGuard(t *testing.T) {
@@ -147,6 +209,7 @@ func TestOrdinaryCoalesceLiveSingleSlotGuard(t *testing.T) {
 		{"below_80ms", 40 * time.Millisecond, 0},
 		{"above_80ms", 120 * time.Millisecond, 0},
 		{"simulated_830ms_guard_no_gain", 830 * time.Millisecond, 0},
+		{"simulated_830ms_guard_plus_4s_publication", 830 * time.Millisecond, 4 * time.Second},
 		{"slow_downstream", 0, 4 * time.Second},
 		{"stop", 120 * time.Millisecond, 0},
 		{"revoked", 120 * time.Millisecond, 0},
@@ -182,7 +245,15 @@ func TestOrdinaryCoalesceLiveSingleSlotGuard(t *testing.T) {
 				engine := agent.NewAgentEngine(&types.AgentConfig{MaxIterations: 10},
 					guard, registry, bus, nil, nil, "s", "")
 				require.NotNil(t, engine)
-				steer := &ordinaryLiveSteer{}
+				store := stream.NewMemoryStreamManager()
+				// The real queue contains an after-turn event, which cannot be
+				// consumed or mistaken for a live inject. The production handler
+				// sink is separately exercised in the session package.
+				require.NoError(t, store.AppendSteerEvents(root, "s", "m", []interfaces.StreamEvent{{
+					ID: "after-turn", Type: types.ResponseTypeSteer,
+					Data: map[string]interface{}{"delivery": "after", "content": "synthetic queued input"},
+				}}))
+				steer := &ordinaryLiveSteer{store: store}
 				engine.SetSteerSink(steer)
 				var body strings.Builder
 				var completion *event.AgentCompleteData
@@ -234,7 +305,7 @@ func TestOrdinaryCoalesceLiveSingleSlotGuard(t *testing.T) {
 					return publish(ctx, func() error { refs++; return nil })
 				})
 				state, err := engine.Execute(root, "s", "m", "compare", nil)
-				<-provider.finished
+				require.NoError(t, joinOrdinaryLiveProvider(provider, cancel, err))
 				synctest.Wait()
 				var guardFrames int64
 				for _, trace := range guard.traces {
@@ -276,12 +347,16 @@ func TestOrdinaryCoalesceLiveSingleSlotGuard(t *testing.T) {
 					require.Equal(t, 1, done)
 					require.Equal(t, 1, refs)
 					require.Less(t, time.Since(start), 240*time.Second)
-					if tc.name == "below_80ms" || tc.name == "slow_downstream" {
+					if tc.name == "below_80ms" || tc.name == "slow_downstream" ||
+						tc.name == "simulated_830ms_guard_plus_4s_publication" {
 						require.Less(t, bodyCalls, 24)
 					} else {
 						require.Equal(t, 24, bodyCalls, "slow guard with fast writer has no expected batching gain")
 					}
 				}
+				queued, queueErr := store.ReadSteerEventsStrict(t.Context(), "s", "m")
+				require.NoError(t, queueErr)
+				require.Len(t, queued, 1, "strict snapshots must not consume queued after-turn input")
 				settled := bodyCalls
 				time.Sleep(time.Second)
 				require.Equal(t, settled, bodyCalls, "no asynchronous publication or replay")

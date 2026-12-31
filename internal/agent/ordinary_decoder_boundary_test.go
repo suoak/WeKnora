@@ -40,6 +40,42 @@ func TestOrdinaryDecoderProseSuffixSource(t *testing.T) {
 	require.Equal(t, "r", decoder.Flush(), "the pre-existing decoder, not the coalescer, holds res:// prefixes")
 }
 
+// These are two indistinguishable prefixes at a display boundary. Restoring
+// literal "re" early makes a subsequent valid resource handle unrecoverable;
+// flushing a known citation drops its pending prefix. A safe optional decoder
+// contract must retain provenance and report resolution, rather than guess
+// from the prefix or discard parser state at the display boundary.
+func TestOrdinaryDecoderMidBoundaryFlushIsUnsafe(t *testing.T) {
+	for _, kind := range []string{"reference", "resource"} {
+		t.Run(kind, func(t *testing.T) {
+			registry := modelcontext.NewRegistry(true)
+			var token string
+			split := 2
+			if kind == "reference" {
+				handle := registry.RegisterChunk(modelcontext.ChunkReference{
+					ChunkID: "synthetic-chunk", KnowledgeID: "synthetic-doc", KnowledgeBaseID: "synthetic-kb",
+				})
+				token = `<ref id="` + handle + `"/>`
+				split = len(`<ref id="`)
+			} else {
+				encoded := registry.EncodeMessages([]chat.Message{{
+					Role: "tool", Content: "![synthetic](resource://AbCdEfGhIjKlMnOpQrStUv)",
+				}})
+				token = regexp.MustCompile(`res://[0-9]+`).FindString(encoded[0].Content)
+			}
+			require.NotEmpty(t, token)
+			decoder := registry.StreamDecoder()
+			before := decoder.Feed(token[:split])
+			middle := decoder.Flush() // Deliberately unsafe control, never used by the product.
+			after := decoder.Feed(token[split:]) + decoder.Flush()
+			want := registry.DecodeOutputText(token)
+			require.NotEmpty(t, want)
+			require.NotEqual(t, want, before+middle+after,
+				"an intermediate Flush cannot replace provenance-aware, non-destructive resolution")
+		})
+	}
+}
+
 func TestOrdinaryProtocolAcrossDisplayBoundaries(t *testing.T) {
 	for _, protocol := range []string{"registered_reference", "registered_resource"} {
 		for _, boundary := range []types.ResponseType{types.ResponseTypeThinking, types.ResponseTypeToolCall} {
