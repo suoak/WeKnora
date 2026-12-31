@@ -15,7 +15,9 @@ type pendingProjectionContractCase struct {
 }
 
 func pendingProjectionContractCases() []pendingProjectionContractCase {
-	failure := &types.MessageExecutionTerminal{State: types.MessageExecutionTerminalStateFailed, Code: "execution_error"}
+	failure := &types.MessageExecutionTerminal{
+		State: types.MessageExecutionTerminalStateFailed, Code: "execution_error",
+	}
 	denial := &types.MessageExecutionTerminal{State: types.MessageExecutionTerminalStateFailed, Code: "access_denied"}
 	return []pendingProjectionContractCase{
 		{name: "success", wantSuccess: true},
@@ -84,7 +86,8 @@ func TestPendingInputExitSuccessChecksFreshTerminalProjection(t *testing.T) {
 					state, err := queue.LookupPendingInput(root, "s")
 					require.NoError(t, err)
 					require.NotNil(t, state)
-					require.Equal(t, *follow.pendingLifecycleKey, state.Key, "failure cannot create a successful source")
+					require.Equal(t, *follow.pendingLifecycleKey, state.Key,
+						"failure cannot create a successful source")
 					completed, err := queue.PendingInputSourceCompleted(root, state.Key, state.Token)
 					require.NoError(t, err)
 					require.False(t, completed)
