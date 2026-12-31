@@ -763,6 +763,8 @@ func (e *AgentEngine) executeLoop(
 	sessionID string,
 	messageID string,
 ) (retState *types.AgentState, retErr error) {
+	ctx, flushOrdinaryReports := synthesistiming.DeferOrdinaryReports(ctx)
+	defer flushOrdinaryReports() // Registered before completion: neither loop decisions nor subscribers wait for logs.
 	startTime := time.Now()
 	common.PipelineInfo(ctx, "Agent", "loop_start", map[string]interface{}{
 		"max_iterations": e.config.MaxIterations,
@@ -1290,7 +1292,7 @@ func (e *AgentEngine) runReActIteration(
 					fields[key] = value
 				}
 				window.Close()
-				common.PipelineInfo(context.Background(), "Agent", "ordinary_window_timing", fields)
+				synthesistiming.RecordOrdinaryReport(streamCtx, fields)
 			}()
 		}
 		resp, err = e.callLLMWithRetry(ctx, messagesPtr, tools, state, query, state.CurrentRound, sessionID)
