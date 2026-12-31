@@ -137,3 +137,46 @@ func TestPendingInputSourceCompletionCannotInventExitOrReverseStop(t *testing.T)
 		})
 	}
 }
+
+func TestPendingInputRedisStopPreservesConcurrentSourceCompletion(t *testing.T) {
+	left, right := pendingLifecycleStores(t, "redis")
+	a, b := left.(*RedisStreamManager), right.(*RedisStreamManager)
+	ctx := t.Context()
+	key := interfaces.PendingInputKey{
+		TenantID: 9007199254741027, OwnerID: "owner", SessionID: "s", SourceMessage: "m", SourceRun: "r",
+	}
+	require.NoError(t, a.SetLiveRun(ctx, "s", "m", "r"))
+	require.NoError(t, a.AppendSteerEvents(ctx, "s", "m", []interfaces.StreamEvent{{
+		ID: "next", Type: types.ResponseTypeSteer, Content: "retained task", Data: map[string]interface{}{},
+	}}))
+	require.NoError(t, a.RetainPendingInputSourceExit(ctx, key))
+	confirmer, supported := any(a).(interface {
+		ConfirmPendingInputSourceCompletion(context.Context, interfaces.PendingInputKey, string) (bool, error)
+	})
+	require.True(t, supported)
+	hook := &exitStopReadHook{command: "get", key: b.pendingStateKey("s"), after: func() error {
+		won, err := confirmer.ConfirmPendingInputSourceCompletion(ctx, key, "")
+		if err == nil && !won {
+			return errPendingHandoff
+		}
+		return err
+	}}
+	b.client.AddHook(hook)
+	hook.armed.Store(true)
+	state, handled, err := b.StopPendingInput(ctx, key, interfaces.StreamEvent{
+		ID: "stop", Type: types.ResponseType("stop"), Done: true,
+	})
+	require.NoError(t, err)
+	require.True(t, handled)
+	require.NotNil(t, state)
+	require.Equal(t, key, state.Key)
+	require.EqualValues(t, 1, hook.hits.Load())
+	require.NoError(t, hook.observed)
+	completed, err := a.PendingInputSourceCompleted(ctx, key, "")
+	require.NoError(t, err)
+	require.True(t, completed, "the Stop CAS uses the live completion fact rather than its earlier read")
+	frames, _, err := a.GetEvents(ctx, "s", "m", 0)
+	require.NoError(t, err)
+	require.Empty(t, frames)
+	confirmPendingStop(t, b, key, "")
+}
