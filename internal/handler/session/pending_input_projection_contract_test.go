@@ -77,6 +77,18 @@ func TestPendingInputExitSuccessChecksFreshTerminalProjection(t *testing.T) {
 				}
 				before := store.finalizeCalls
 				require.Equal(t, tc.wantSuccess, h.finishPendingExit(root, follow))
+				if !tc.wantSuccess {
+					h.finishPendingSource(root, follow, &sseStreamContext{
+						assistantMessage: follow.assistantMessage, asyncCtx: follow.ctx,
+					})
+					state, err := queue.LookupPendingInput(root, "s")
+					require.NoError(t, err)
+					require.NotNil(t, state)
+					require.Equal(t, *follow.pendingLifecycleKey, state.Key, "failure cannot create a successful source")
+					completed, err := queue.PendingInputSourceCompleted(root, state.Key, state.Token)
+					require.NoError(t, err)
+					require.False(t, completed)
+				}
 				require.Equal(t, before, store.finalizeCalls, "an already persisted failure is never replaced")
 			})
 		}
