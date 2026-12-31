@@ -25,9 +25,9 @@ func TestOrdinaryWindowTimingReportsOneSummaryWithoutSynthesis(t *testing.T) {
 		}
 		require.NotContains(t, line, "action=synthesis_timing ")
 	}
-	// Both physical rounds carry an optional Window. The second spans the
-	// cutoff and completes on the same stream; neither is forced synthesis.
-	require.Len(t, summaries, 2)
+	// Only the evidence-qualified second round owns a Window. It spans the
+	// cutoff and completes on the same stream, without forced synthesis.
+	require.Len(t, summaries, 1)
 	for _, line := range summaries {
 		require.Contains(t, line, "durations_overlap=true")
 		require.Contains(t, line, "answer_window_context_cause=none")
