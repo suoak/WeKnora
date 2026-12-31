@@ -16,12 +16,17 @@ import (
 
 type pendingSuccessfulQA struct{ *pendingLifecycleSession }
 
-func (s *pendingSuccessfulQA) AgentQA(ctx context.Context, _ *types.QARequest, bus *event.EventBus) error {
+func (s *pendingSuccessfulQA) AgentQA(ctx context.Context, qa *types.QARequest, bus *event.EventBus) error {
 	s.calls.Add(1)
 	defer close(s.finished)
 	s.entered <- ctx
-	return bus.Emit(ctx, event.Event{Type: event.EventAgentFinalAnswer, Data: event.AgentFinalAnswerData{
+	if err := bus.Emit(ctx, event.Event{ID: "success-answer", Type: event.EventAgentFinalAnswer, Data: event.AgentFinalAnswerData{
 		Content: "complete ordinary answer", Done: true,
+	}}); err != nil {
+		return err
+	}
+	return bus.Emit(ctx, event.Event{ID: "success-complete", Type: event.EventAgentComplete, Data: event.AgentCompleteData{
+		MessageID: qa.AssistantMessageID, FinalAnswer: "complete ordinary answer",
 	}})
 }
 
@@ -138,6 +143,25 @@ func TestPendingInputStopPersistenceFailureRetainsAdmissionUntilBoundRetry(t *te
 					response := pendingLifecycleHTTP(root, t, h, http.MethodPost, "/sessions/s/stop", `{"message_id":"m"}`)
 					require.Equal(t, http.StatusServiceUnavailable, response.Code)
 					require.Equal(t, int64(1), fault.hits.Load(), "the intended persistence failure actually occurred")
+					stored, err := store.GetMessage(root, "s", follow.assistantMessage.ID)
+					require.NoError(t, err)
+					require.NotNil(t, stored)
+					require.Equal(t, follow.requestID, stored.RequestID)
+					switch mode {
+					case "clear_failure":
+						require.False(t, stored.IsCompleted, "failed clear did not seal the actual stored row")
+						require.Nil(t, stored.ExecutionContext.ExecutionTerminal)
+					case "finalize_failure":
+						require.True(t, stored.IsCompleted)
+						require.Nil(t, stored.ExecutionContext.ExecutionTerminal, "seal alone is not a durable failure")
+					case "finalize_unknown":
+						require.True(t, stored.IsCompleted)
+						require.NotNil(t, stored.ExecutionContext.ExecutionTerminal)
+						require.Equal(t, follow.requestID, stored.ExecutionContext.ExecutionTerminal.RequestID)
+						require.Equal(t, "cancelled", stored.ExecutionContext.ExecutionTerminal.Code)
+					}
+					require.Error(t, h.rejectIfOtherAgentRunLive(root, &qaRequestContext{sessionID: "s"}),
+						"a 503 never releases admission, including an already recorded invocation exit")
 					require.NoError(t, gate.FinishPendingInput(root, key, token, false))
 					live, run, err := manager.GetLiveRun(root, "s")
 					require.NoError(t, err)
