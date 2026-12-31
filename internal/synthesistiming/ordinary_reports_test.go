@@ -26,8 +26,6 @@ func TestOrdinaryReportsDetachBoundAndSubmitOnce(t *testing.T) {
 	cancel()
 	_, flush := DeferOrdinaryReports(ctx)
 	flush()
-	_, submitNested := DeferAsyncOrdinaryReports(ctx)
-	submitNested()
 	require.Empty(t, received, "the nested engine cannot flush its QA owner's reports")
 	reports.SubmitOrdinaryReports()
 	reports.SubmitOrdinaryReports()

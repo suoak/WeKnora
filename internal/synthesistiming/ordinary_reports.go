@@ -47,16 +47,6 @@ func DeferOrdinaryReports(ctx context.Context) (context.Context, func()) {
 	return context.WithValue(ctx, ordinaryReportsKey{}, r), func() { logOrdinaryBatch(r.take()) }
 }
 
-// DeferAsyncOrdinaryReports isolates the public engine's complete call from log
-// sinks. A QA-owned collector keeps ownership through its later persistence.
-func DeferAsyncOrdinaryReports(ctx context.Context) (context.Context, func()) {
-	if r, _ := ctx.Value(ordinaryReportsKey{}).(*OrdinaryReports); r != nil {
-		return ctx, func() {}
-	}
-	ctx, reports := BeginOrdinaryReports(ctx)
-	return ctx, reports.SubmitOrdinaryReports
-}
-
 // RecordOrdinaryReport copies fixed fields without logging or external I/O.
 // Only scalar types used by our server snapshots are retained. Unsupported
 // values, such as an error, context, slice or object, are never kept.
