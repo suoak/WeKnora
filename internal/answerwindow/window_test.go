@@ -63,6 +63,8 @@ func TestWindowAbsoluteCutoffAndStrictSnapshot(t *testing.T) {
 					time.Sleep(19 * time.Second)
 					crossing.Store(true)
 					require.ErrorIs(t, w.Check(), ErrPendingInput)
+					time.Sleep(time.Until(start.Add(181 * time.Second)))
+					synctest.Wait() // Reclaim the deliberately uncooperative read before checking its actual end.
 					require.Equal(t, int64(1), crossed.Load())
 					require.Equal(t, start.Add(179*time.Second).UnixNano(), crossingStart.Load())
 					require.Equal(t, start.Add(181*time.Second).UnixNano(), crossingEnd.Load())
