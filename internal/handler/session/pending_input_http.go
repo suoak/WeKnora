@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
@@ -26,11 +27,25 @@ func (h *Handler) listRetainedPending(ctx context.Context, c *gin.Context, owned
 		ReadSteerEventsStrict(context.Context, string, string) ([]interfaces.StreamEvent, error)
 	})
 	source, phase := "", "pending"
+	nextAction := "stop_then_resubmit"
 	if state != nil {
 		if state.Key.TenantID != owned.TenantID || state.Key.OwnerID != owned.UserID ||
 			state.Key.SessionID != owned.ID {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Pending input is unavailable"})
 			return true
+		}
+		if state.Phase == "stopped" || state.Phase == "complete" {
+			live, run, lookupErr := h.streamManager.GetLiveRun(ctx, owned.ID)
+			if lookupErr != nil {
+				pendingHTTPUnknown(c)
+				return true
+			}
+			if live != "" && !pendingMarkerMatches(state.Key, live, run) {
+				return false // A terminal receipt cannot mask a later active queue.
+			}
+			if live != "" && state.Phase == "stopped" && state.Issued {
+				nextAction = "wait_for_stop"
+			}
 		}
 		source, phase = state.Key.SourceMessage, state.Phase
 	} else {
@@ -99,7 +114,7 @@ func (h *Handler) listRetainedPending(ctx context.Context, c *gin.Context, owned
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true, "assistant_message_id": source,
-		"items": items, "pending_input_state": phase, "next_action": "stop_then_resubmit",
+		"items": items, "pending_input_state": phase, "next_action": nextAction,
 	})
 	return true
 }
@@ -113,9 +128,18 @@ func pendingHTTPUnknown(c *gin.Context) {
 func (h *Handler) stopRetainedPending(ctx context.Context, c *gin.Context, owned *types.Session,
 	message *types.Message, stop interfaces.StreamEvent,
 ) bool {
+	if !access.IsScopedMessage(message) {
+		return false // Ordinary agents retain the original stop/teardown owner.
+	}
 	lifecycle, ok := h.streamManager.(interfaces.PendingInputLifecycle)
 	if !ok {
 		return false
+	}
+	proofs, canSeal := h.messageService.(interfaces.MessageStreamEvidenceService)
+	finalizer, canFinalize := h.messageService.(interfaces.MessageFailureTerminalService)
+	if !canSeal || !canFinalize {
+		pendingHTTPUnknown(c)
+		return true
 	}
 	key := interfaces.PendingInputKey{
 		TenantID: owned.TenantID, OwnerID: owned.UserID, SessionID: owned.ID,
@@ -128,16 +152,6 @@ func (h *Handler) stopRetainedPending(ctx context.Context, c *gin.Context, owned
 	}
 	if !handled {
 		return false
-	}
-	proofs, ok := h.messageService.(interfaces.MessageStreamEvidenceService)
-	if !ok {
-		pendingHTTPUnknown(c)
-		return true
-	}
-	finalizer, ok := h.messageService.(interfaces.MessageFailureTerminalService)
-	if !ok {
-		pendingHTTPUnknown(c)
-		return true
 	}
 	bindings := [][2]string{{state.Key.SourceMessage, state.Key.SourceRun}}
 	if state.Key.Valid() {
@@ -165,12 +179,16 @@ func (h *Handler) stopRetainedPending(ctx context.Context, c *gin.Context, owned
 			State: types.MessageExecutionTerminalStateFailed, Code: "cancelled", Stage: "agent_execution",
 			StopReason: "parent_cancelled", RequestID: binding[1],
 		})
-		if marshalErr != nil || finalizer.FinalizeMessageFailure(ctx, owned.ID, binding[0], binding[1], payload) != nil {
+		if marshalErr != nil {
+			pendingHTTPUnknown(c)
+			return true
+		}
+		if finalizer.FinalizeMessageFailure(ctx, owned.ID, binding[0], binding[1], payload) != nil {
 			pendingHTTPUnknown(c)
 			return true
 		}
 	}
-	if release, ok := h.streamManager.(interfaces.PendingInputClaimer); ok {
+	if release, ok := h.streamManager.(interfaces.PendingInputClaimer); ok && !state.Issued {
 		for _, binding := range bindings {
 			if err := release.ReleasePendingInputSource(ctx, owned.ID, binding[0], binding[1]); err != nil {
 				pendingHTTPUnknown(c)
@@ -178,6 +196,12 @@ func (h *Handler) stopRetainedPending(ctx context.Context, c *gin.Context, owned
 			}
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Generation stopped"})
+	messageText := "Generation stopped"
+	if state.Issued {
+		// Issuance may already have crossed the entry check on another node.
+		// The durable fence requests cancellation; it is not an exit ACK.
+		messageText = "Stop requested"
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": messageText})
 	return true
 }

@@ -133,6 +133,25 @@ func memoryPendingStopped(stream *memoryStreamData) (bool, error) {
 	return false, nil
 }
 
+func pendingRowsAwaiting(raw []string) (bool, error) {
+	for _, item := range raw {
+		row, err := strictSteerRecord([]byte(item))
+		if err != nil {
+			return false, err
+		}
+		value, present := row.Data["consumed"]
+		if present {
+			if _, valid := value.(bool); !valid {
+				return false, errPendingHandoff
+			}
+		}
+		if value != true {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func samePendingSource(a, b interfaces.PendingInputKey) bool {
 	return a.TenantID == b.TenantID && a.OwnerID == b.OwnerID && a.SessionID == b.SessionID &&
 		a.SourceMessage == b.SourceMessage && a.SourceRun == b.SourceRun
@@ -306,7 +325,7 @@ func (m *MemoryStreamManager) FinishPendingInput(ctx context.Context, key interf
 		return errPendingHandoff
 	}
 	if state.Phase == "stopped" || state.Phase == "complete" {
-		return nil
+		return m.releasePendingTerminal(state)
 	}
 	if success {
 		if !state.Issued {
@@ -334,13 +353,76 @@ func (m *MemoryStreamManager) FinishPendingInput(ctx context.Context, key interf
 				}
 				source.steerEvents[i] = rows[0]
 				state.Phase = "complete"
-				return nil
+				return m.releasePendingTerminal(state)
 			}
 		}
 		return errPendingHandoff
 	}
 	state.Phase = "failed"
 	return nil
+}
+
+// Called under m.mu: only a terminal binding may release its exact marker.
+// A healthy completion with further queued input retains the source for the
+// next atomic preparation, rather than dropping that input between turns.
+func (m *MemoryStreamManager) releasePendingTerminal(state *interfaces.PendingInputState) error {
+	key := state.Key
+	_, target, run := key.IDs()
+	if state.Phase == "complete" {
+		if stream := m.streams[key.SessionID][target]; stream != nil {
+			stream.mu.RLock()
+			raw, err := memorySteerRaw(stream)
+			stream.mu.RUnlock()
+			if err != nil {
+				return err
+			}
+			awaiting, err := pendingRowsAwaiting(raw)
+			if err != nil || awaiting {
+				return err
+			}
+		}
+	}
+	marker := m.liveRuns[key.SessionID]
+	if marker.assistantMessageID == key.SourceMessage && marker.requestID == key.SourceRun ||
+		marker.assistantMessageID == target && marker.requestID == run {
+		delete(m.liveRuns, key.SessionID)
+	}
+	return nil
+}
+
+// ConfirmPendingInputStartup checks the committed fence after Start returns.
+// A stop ordered after this check remains a cancellation request, not proof
+// that a provider/function invocation has physically exited.
+func (m *MemoryStreamManager) ConfirmPendingInputStartup(ctx context.Context, key interfaces.PendingInputKey,
+	token string,
+) (bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	state := m.pendingInputs[key.SessionID]
+	if state == nil || state.Key != key || state.Token != token || state.Phase != "issued" || !state.Issued {
+		return false, nil
+	}
+	_, target, run := key.IDs()
+	marker := m.liveRuns[key.SessionID]
+	if marker.assistantMessageID != target || marker.requestID != run {
+		return false, nil
+	}
+	for _, id := range []string{key.SourceMessage, target} {
+		stream := m.streams[key.SessionID][id]
+		if stream == nil {
+			return false, errPendingHandoff
+		}
+		stream.mu.RLock()
+		stopped, err := memoryPendingStopped(stream)
+		stream.mu.RUnlock()
+		if err != nil || stopped {
+			return false, err
+		}
+	}
+	return true, ctx.Err()
 }
 
 // StopPendingInput also handles a sealed source whose queued task has not yet
@@ -500,6 +582,22 @@ end
 local function source_marker(key)
   return marker and marker.assistant_message_id == key.SourceMessage and marker.request_id == key.SourceRun
 end
+local function release_matching(key)
+  if source_marker(key) or marker and marker.assistant_message_id == cmd.target
+      and marker.request_id == cmd.targetRun then
+    redis.call('DEL',KEYS[2])
+  end
+end
+local function queue_awaiting(key)
+  for _,v in ipairs(redis.call('LRANGE',key,0,-1)) do
+    local ok,e = pcall(cjson.decode,v)
+    if not ok or type(e) ~= 'table' or e.type ~= 'steer' or type(e.data) ~= 'table' then return nil end
+    if type(e.id) ~= 'string' or e.id == '' then return nil end
+    if e.data.consumed ~= nil and type(e.data.consumed) ~= 'boolean' then return nil end
+    if e.data.consumed ~= true then return true end
+  end
+  return false
+end
 if mode == 'prepare' then
   if state and (same_source(state.key,cmd.key) or state.phase ~= 'complete' and state.phase ~= 'stopped') then
     return 0
@@ -512,6 +610,14 @@ if mode == 'prepare' then
   return 1
 end
 if (raw or '') ~= cmd.previous then return -2 end
+if mode == 'confirm' then
+  if not state or state.phase ~= 'issued' or not state.issued or state.token ~= cmd.token then return 0 end
+  if not marker or marker.assistant_message_id ~= cmd.target or marker.request_id ~= cmd.targetRun then return 0 end
+  local s,t = stopped(KEYS[3]), stopped(KEYS[5])
+  if s == nil or t == nil then return -1 end
+  if s or t then return 0 end
+  return 1
+end
 if mode == 'start' then
   if not state or state.phase ~= 'prepared' or state.token ~= cmd.token then return 0 end
   if not source_marker(state.key) then return 0 end
@@ -526,10 +632,19 @@ if mode == 'start' then
   redis.call('SET',KEYS[2],cmd.marker,'PX',cmd.ttl)
 elseif mode == 'finish' then
   if not state or state.token ~= cmd.token then return -2 end
-  if state.phase == 'stopped' or state.phase == 'complete' then return 1 end
+  if state.phase == 'stopped' then release_matching(state.key) return 1 end
+  if state.phase == 'complete' then
+    local awaiting = queue_awaiting(KEYS[6])
+    if awaiting == nil then return -1 end
+    if not awaiting then release_matching(state.key) end
+    return 1
+  end
   if cmd.success then
     if not state.issued or not exact(KEYS[4],cmd.expected) then return -2 end
+    local awaiting = queue_awaiting(KEYS[6])
+    if awaiting == nil then return -1 end
     for i,v in ipairs(cmd.source) do redis.call('LSET',KEYS[4],i-1,v) end
+    if not awaiting then release_matching(state.key) end
   end
 elseif mode == 'stop' then
   if cmd.replace then
@@ -555,7 +670,8 @@ return 1
 func (r *RedisStreamManager) pendingAction(ctx context.Context, key interfaces.PendingInputKey,
 	mode string, cmd map[string]any,
 ) (bool, error) {
-	_, target, _ := key.IDs()
+	_, target, run := key.IDs()
+	cmd["target"], cmd["targetRun"] = target, run
 	cmd["ttl"] = r.ttl.Milliseconds()
 	raw, err := json.Marshal(cmd)
 	if err != nil {
@@ -637,7 +753,10 @@ func (r *RedisStreamManager) FinishPendingInput(ctx context.Context, key interfa
 		return errPendingHandoff
 	}
 	if state.Phase == "stopped" || state.Phase == "complete" {
-		return nil
+		_, err := r.pendingAction(ctx, key, "finish", map[string]any{
+			"previous": state.StorageRaw, "token": token,
+		})
+		return err
 	}
 	previous := state.StorageRaw
 	raw, source := []string{}, []string{}
@@ -673,6 +792,21 @@ func (r *RedisStreamManager) FinishPendingInput(ctx context.Context, key interfa
 		"success": success, "expected": raw, "source": source, "state": encodedPendingState(state),
 	})
 	return err
+}
+
+// ConfirmPendingInputStartup uses the same backend gate, without changing
+// stored protocol, TTL or queue delivery. Unknown reads never grant entry.
+func (r *RedisStreamManager) ConfirmPendingInputStartup(ctx context.Context, key interfaces.PendingInputKey,
+	token string,
+) (bool, error) {
+	state, err := r.LookupPendingInput(ctx, key.SessionID)
+	if err != nil {
+		return false, err
+	}
+	if state == nil || state.Key != key || state.Token != token || state.Phase != "issued" || !state.Issued {
+		return false, nil
+	}
+	return r.pendingAction(ctx, key, "confirm", map[string]any{"previous": state.StorageRaw, "token": token})
 }
 
 // StopPendingInput atomically fences issuance and locates the possible target.

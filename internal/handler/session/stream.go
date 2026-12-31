@@ -330,6 +330,10 @@ func (h *Handler) StopSession(c *gin.Context) {
 
 	// Check if message is already completed (stopped)
 	if message.IsCompleted {
+		if err := h.releaseAgentMarker(ctx, sessionID, assistantMessageID, message.RequestID); err != nil {
+			pendingHTTPUnknown(c)
+			return
+		}
 		logger.Infof(ctx, "Message %s is already completed, no need to stop", assistantMessageID)
 		c.JSON(200, gin.H{
 			"success": true,

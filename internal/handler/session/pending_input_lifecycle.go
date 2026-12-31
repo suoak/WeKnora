@@ -37,6 +37,12 @@ func (h *Handler) publishPendingOrLiveRun(ctx context.Context, req *qaRequestCon
 	return h.streamManager.SetLiveRun(logger.CloneContext(ctx), req.sessionID, req.assistantMessage.ID, req.requestID)
 }
 
+// Optional, read-only admission after the unique Start acknowledgement. This
+// does not change stored records or the shared StreamManager interface.
+type pendingInputStartupChecker interface {
+	ConfirmPendingInputStartup(context.Context, interfaces.PendingInputKey, string) (bool, error)
+}
+
 func (h *Handler) issuePendingStartup(ctx context.Context, req *qaRequestContext, qa *types.QARequest) error {
 	if req.pendingLifecycleKey == nil {
 		return nil
@@ -58,6 +64,17 @@ func (h *Handler) issuePendingStartup(ctx context.Context, req *qaRequestContext
 		return err
 	} // Lost acknowledgement is not permission to enter QA.
 	if !won {
+		return apperrors.NewConflictError("Pending input was stopped or needs review")
+	}
+	checker, ok := h.streamManager.(pendingInputStartupChecker)
+	if !ok {
+		return apperrors.NewServiceUnavailableError("Pending input startup could not be verified")
+	}
+	confirmed, err := checker.ConfirmPendingInputStartup(ctx, *req.pendingLifecycleKey, req.pendingLifecycleToken)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
 		return apperrors.NewConflictError("Pending input was stopped or needs review")
 	}
 	qa.CustomAgent, qa.KnowledgeScope = fresh.customAgent, fresh.knowledgeScope.Clone()

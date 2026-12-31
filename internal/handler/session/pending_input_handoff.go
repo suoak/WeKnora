@@ -92,6 +92,20 @@ func (h *Handler) finishAgentQATurn(ctx context.Context,
 			h.discardSteerBacklog(ctx, req.sessionID, s.assistantMessage.ID, injected)
 		}
 		h.completeStreamAssistantMessage(ctx, s, req.query, req.userMessageID)
+		if mode == steerExitDiscard {
+			if err := h.releaseAgentMarker(ctx, req.sessionID, s.assistantMessage.ID, req.requestID); err != nil {
+				logger.Warnf(ctx, "stopped turn marker release failed")
+			}
+		} else if follow == nil {
+			row, err := h.messageService.GetMessage(ctx, req.sessionID, s.assistantMessage.ID)
+			if err == nil && row != nil && row.IsCompleted && row.ID == s.assistantMessage.ID &&
+				row.SessionID == req.sessionID && row.RequestID == req.requestID && row.Role == "assistant" &&
+				h.retainPendingSource(ctx, req.sessionID, row.ID, req.requestID, row) == nil {
+				if err := h.releaseAgentMarker(ctx, req.sessionID, row.ID, req.requestID); err != nil {
+					logger.Warnf(ctx, "completed turn marker release failed")
+				}
+			}
+		}
 		// Keep the source and its retained receipt reachable until an explicit
 		// stop or verified completion resolves the pending input.
 		return follow
@@ -148,7 +162,7 @@ func (h *Handler) finishAgentQATurn(ctx context.Context,
 			follow = nil
 		}
 	}
-	if err := h.streamManager.ClearLiveRun(ctx, req.sessionID, s.assistantMessage.ID); err != nil {
+	if err := h.releaseAgentMarker(ctx, req.sessionID, s.assistantMessage.ID, req.requestID); err != nil {
 		logger.Warnf(ctx, "live run cleanup failed for session %s: %v", req.sessionID, err)
 	}
 	return follow

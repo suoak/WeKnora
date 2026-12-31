@@ -369,7 +369,7 @@ func (s *steerSink) LastPersistedUserMessageID() string {
 // SteerMessage would answer new_run and the client would POST a second AgentQA
 // while the first is still generating.
 func (h *Handler) liveAgentRun(ctx context.Context, sessionID string) (string, error) {
-	assistantID, _, err := h.streamManager.GetLiveRun(ctx, sessionID)
+	assistantID, requestID, err := h.streamManager.GetLiveRun(ctx, sessionID)
 	if err != nil {
 		return "", err
 	}
@@ -381,9 +381,13 @@ func (h *Handler) liveAgentRun(ctx context.Context, sessionID string) (string, e
 	if err != nil {
 		return "", err
 	}
+	if err := h.retainPendingSource(ctx, sessionID, assistantID, requestID, msg); err != nil {
+		return "", err
+	}
 	if msg == nil || msg.IsCompleted {
-		if err := h.streamManager.ClearLiveRun(ctx, sessionID, assistantID); err != nil {
+		if err := h.releaseAgentMarker(ctx, sessionID, assistantID, requestID); err != nil {
 			logger.Warnf(ctx, "stale live run cleanup failed for session %s: %v", sessionID, err)
+			return "", err
 		}
 		return "", nil
 	}
@@ -397,6 +401,10 @@ func (h *Handler) resolveLiveAgentRun(ctx context.Context, c *gin.Context, sessi
 	assistantID, err := h.liveAgentRun(ctx, sessionID)
 	if err != nil {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{"session_id": sessionID})
+		if conflict, ok := err.(*errors.AppError); ok && conflict.Code == errors.ErrConflict {
+			_ = c.Error(conflict)
+			return "", false
+		}
 		_ = c.Error(errors.NewServiceUnavailableError("Failed to look up running turn"))
 		return "", false
 	}
