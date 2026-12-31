@@ -203,17 +203,18 @@ func TestOrdinaryLiveJoinReportsEarlierFailure(t *testing.T) {
 
 func TestOrdinaryCoalesceLiveSingleSlotGuard(t *testing.T) {
 	for _, tc := range []struct {
-		name              string
-		guard, downstream time.Duration
+		name                          string
+		guard, downstream, proofDelay time.Duration
 	}{
-		{"below_80ms", 40 * time.Millisecond, 0},
-		{"above_80ms", 120 * time.Millisecond, 0},
-		{"simulated_830ms_guard_no_gain", 830 * time.Millisecond, 0},
-		{"simulated_830ms_guard_plus_4s_publication", 830 * time.Millisecond, 4 * time.Second},
-		{"slow_downstream", 0, 4 * time.Second},
-		{"stop", 120 * time.Millisecond, 0},
-		{"revoked", 120 * time.Millisecond, 0},
-		{"unknown_ack", 120 * time.Millisecond, 0},
+		{"below_80ms", 40 * time.Millisecond, 0, 0},
+		{"above_80ms", 120 * time.Millisecond, 0, 0},
+		{"simulated_830ms_guard_no_gain", 830 * time.Millisecond, 0, 0},
+		{"simulated_830ms_guard_plus_4s_publication", 830 * time.Millisecond, 4 * time.Second, 0},
+		{"simulated_830ms_guard_plus_4s_prewrite_proof", 830 * time.Millisecond, 0, 4 * time.Second},
+		{"slow_downstream", 0, 4 * time.Second, 0},
+		{"stop", 120 * time.Millisecond, 0, 0},
+		{"revoked", 120 * time.Millisecond, 0, 0},
+		{"unknown_ack", 120 * time.Millisecond, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -257,7 +258,7 @@ func TestOrdinaryCoalesceLiveSingleSlotGuard(t *testing.T) {
 				engine.SetSteerSink(steer)
 				var body strings.Builder
 				var completion *event.AgentCompleteData
-				bodyCalls, proofs, writes, done, refs := 0, 0, 0, 0, 0
+				bodyCalls, proofs, writes, done, refs, fresh := 0, 0, 0, 0, 0, 0
 				bus.On(event.EventAgentComplete, func(_ context.Context, evt event.Event) error {
 					data := evt.Data.(event.AgentCompleteData)
 					completion = &data
@@ -267,8 +268,16 @@ func TestOrdinaryCoalesceLiveSingleSlotGuard(t *testing.T) {
 				publish := func(phase context.Context, appendFrame func() error) error {
 					return ordinaryLivePublication(phase, root, tc.downstream, func(work context.Context) error {
 						proofs++
-						return scope.ValidateOutput(work)
-					}, appendFrame)
+						if err := scope.ValidateOutput(work); err != nil {
+							return err
+						}
+						// Retain the old prewrite position as a distinct slow-proof
+						// experiment, including its exact-fresh retry observation.
+						if tc.proofDelay > 0 {
+							time.Sleep(tc.proofDelay)
+						}
+						return nil
+					}, appendFrame, func() { fresh++ })
 				}
 				bus.On(event.EventAgentFinalAnswer, func(ctx context.Context, evt event.Event) error {
 					data := evt.Data.(event.AgentFinalAnswerData)
@@ -312,9 +321,9 @@ func TestOrdinaryCoalesceLiveSingleSlotGuard(t *testing.T) {
 					billed = usage.TotalTokens
 				}
 				t.Logf("mode=%s elapsed=%s calls=%d forced=%d guard_frames=%d guard_docs=%d queue=%d "+
-					"body_publications=%d publication_proofs=%d writes=%d done=%d refs=%d billed=%d read_vector=%v",
+					"body_publications=%d publication_proofs=%d writes=%d done=%d refs=%d billed=%d fresh=%d read_vector=%v",
 					tc.name, time.Since(start), provider.calls, provider.forced, guardFrames, docs.guard.Load(),
-					steer.checks.Load(), bodyCalls, proofs, writes, done, refs, billed, reads.snapshot())
+					steer.checks.Load(), bodyCalls, proofs, writes, done, refs, billed, fresh, reads.snapshot())
 				require.Equal(t, 2, provider.calls)
 				require.Zero(t, provider.forced)
 				require.Equal(t, int64(1), search.calls.Load())
@@ -341,10 +350,13 @@ func TestOrdinaryCoalesceLiveSingleSlotGuard(t *testing.T) {
 					require.Equal(t, 1, refs)
 					require.Less(t, time.Since(start), 240*time.Second)
 					if tc.name == "below_80ms" || tc.name == "slow_downstream" ||
-						tc.name == "simulated_830ms_guard_plus_4s_publication" {
+						tc.name == "simulated_830ms_guard_plus_4s_publication" || tc.proofDelay > 0 {
 						require.Less(t, bodyCalls, 24)
 					} else {
 						require.Equal(t, 24, bodyCalls, "slow guard with fast writer has no expected batching gain")
+					}
+					if tc.proofDelay > 0 {
+						require.Greater(t, fresh, 0, "the retained prewrite delay must really cross a stale snapshot")
 					}
 				}
 				queued, queueErr := store.ReadSteerEventsStrict(t.Context(), "s", "m")

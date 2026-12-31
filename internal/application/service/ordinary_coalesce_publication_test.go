@@ -17,7 +17,7 @@ import (
 // sentinel on the same frame while nothing was written. Slow downstream work
 // belongs inside CommitPublication, never between its proof and local check.
 func ordinaryLivePublication(phase, root context.Context, delay time.Duration,
-	proof func(context.Context) error, appendFrame func() error,
+	proof func(context.Context) error, appendFrame func() error, onFresh ...func(),
 ) error {
 	work, stop := event.PublicationContext(phase, root)
 	defer stop()
@@ -39,6 +39,9 @@ func ordinaryLivePublication(phase, root context.Context, delay time.Duration,
 			return appendFrame()
 		})
 		if event.NeedsFreshPublicationProof(work, err) {
+			for _, observe := range onFresh {
+				observe()
+			}
 			continue
 		}
 		return err
@@ -51,7 +54,7 @@ func TestOrdinaryCoalescePublicationFreshContract(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				start := time.Now()
 				pending := false
-				queue, proofs, writes := 0, 0, 0
+				queue, proofs, writes, fresh := 0, 0, 0, 0
 				ctx, window := answerwindow.New(t.Context(), t.Context(), start.Add(180*time.Second),
 					start.Add(240*time.Second), 60*time.Second, true, func(context.Context) (bool, error) {
 						queue++
@@ -84,7 +87,7 @@ func TestOrdinaryCoalescePublicationFreshContract(t *testing.T) {
 						return ack
 					}
 					return nil
-				})
+				}, func() { fresh++ })
 				switch mode {
 				case "allow":
 					require.NoError(t, err)
@@ -107,6 +110,11 @@ func TestOrdinaryCoalescePublicationFreshContract(t *testing.T) {
 					require.ErrorIs(t, err, access.ErrForbidden)
 					require.Equal(t, 1, proofs)
 					require.Zero(t, writes)
+				}
+				if mode == "mixed_denial" {
+					require.Zero(t, fresh, "mixed errors are never a retry signal")
+				} else {
+					require.Equal(t, 1, fresh, "the stale first proof must actually reach exact-fresh Commit rejection")
 				}
 				require.Greater(t, queue, 1, "refresh must use the strict queue seam")
 				t.Logf("mode=%s elapsed=%s queue=%d proofs=%d writes=%d error=%v",
