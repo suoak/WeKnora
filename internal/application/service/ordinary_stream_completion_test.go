@@ -123,7 +123,8 @@ func TestOrdinaryGuardDenialCancelsConcurrentPublicationProof(t *testing.T) {
 		<-phase.Done()
 		require.ErrorIs(t, context.Cause(phase), access.ErrForbidden, "a real guard denial is the first cancel cause")
 		require.NoError(t, root.Err())
-		require.ErrorIs(t, <-publication, access.ErrForbidden)
+		require.ErrorIs(t, <-publication, context.Canceled,
+			"the concurrent proof sees cancellation; the real denial remains the separate first cause")
 		for frame := range out {
 			require.Equal(t, types.ResponseTypeError, frame.ResponseType)
 		}
