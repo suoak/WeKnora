@@ -17,6 +17,7 @@ type ordinaryReviewAppend struct {
 	interfaces.StreamManager
 	attempts        int
 	freshAfterWrite bool
+	beforeAppend    func()
 }
 
 func (s *ordinaryReviewAppend) AppendEvent(ctx context.Context, session, message string,
@@ -24,6 +25,9 @@ func (s *ordinaryReviewAppend) AppendEvent(ctx context.Context, session, message
 ) error {
 	if ev.Type == types.ResponseTypeAnswer {
 		s.attempts++
+		if s.beforeAppend != nil {
+			s.beforeAppend()
+		}
 	}
 	err := s.StreamManager.AppendEvent(ctx, session, message, ev)
 	if err == nil && s.freshAfterWrite && ev.Type == types.ResponseTypeAnswer {
@@ -49,10 +53,21 @@ func TestOrdinaryCoalesceSessionSameFrameFresh(t *testing.T) {
 				require.NoError(t, w.AuthorizedBody(time.Now()))
 				time.Sleep(19 * time.Second)
 				entered, queries := false, 0
+				var proofReads []int
+				firstProofQueue, appendReads, appendQueries, appendQueue := 0, 0, 0, 0
+				output.beforeAppend = func() {
+					appendReads = messages.gets
+					appendQueries = queries
+					appendQueue = queue
+				}
 				h.messageService = &checkpointProofMessages{
 					streamProofMessages: messages,
 					afterRead: func(_ context.Context, reads int) error {
+						if reads >= 3 && reads <= 4 {
+							proofReads = append(proofReads, reads)
+						}
 						if reads == 3 {
+							firstProofQueue = queue
 							entered = true
 						}
 						return nil
@@ -85,12 +100,17 @@ func TestOrdinaryCoalesceSessionSameFrameFresh(t *testing.T) {
 				})
 				if mode == "proof_crossing" {
 					require.NoError(t, err)
-					require.GreaterOrEqual(t, queries, 2)
-					require.GreaterOrEqual(t, queue, 2)
+					require.Equal(t, 2, appendQueries)
+					require.Equal(t, []int{3, 4}, proofReads)
+					require.Equal(t, 4, appendReads)
+					require.Greater(t, appendQueue, firstProofQueue,
+						"queue must be rechecked between the two full message-bound authorizations")
 					require.Equal(t, "synthetic same frame", handler.finalAnswer)
 				} else {
 					require.Error(t, err)
 					require.True(t, s.proofSealed)
+					require.Equal(t, 3, appendReads)
+					require.Equal(t, 1, appendQueries)
 				}
 				require.Equal(t, 1, output.attempts,
 					"once append starts, exact fresh must never replay the source frame")

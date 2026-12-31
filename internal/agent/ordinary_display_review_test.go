@@ -85,11 +85,14 @@ func TestOrdinaryReviewProgressAndLeadingSpace(t *testing.T) {
 func TestOrdinaryReviewInlineTailKeepsCandidate(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
-		model := &ordinaryBoundaryChat{started: start, finished: make(chan struct{}), frames: []ordinaryBoundaryFrame{
-			{150 * time.Second, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "first"}},
-			{160 * time.Second, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "<thi"}},
-			{170 * time.Second, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: " "}},
-		}}
+		model := &ordinaryBoundaryChat{
+			started: start, finished: make(chan struct{}),
+			frames: []ordinaryBoundaryFrame{
+				{150 * time.Second, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "first"}},
+				{160 * time.Second, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "<thi"}},
+				{170 * time.Second, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: " "}},
+			},
+		}
 		e := newTestEngine(t, model)
 		e.config.LLMCallTimeout = 300
 		ctx, window := ordinaryCoalesceContext(t.Context())
@@ -105,4 +108,44 @@ func TestOrdinaryReviewInlineTailKeepsCandidate(t *testing.T) {
 		require.Equal(t, start.Add(220*time.Second), model.closedAt)
 		require.Equal(t, "first<thi ", body.String())
 	})
+}
+
+func TestOrdinaryReviewInlineMixedThoughtTailSource(t *testing.T) {
+	for _, visible := range []bool{false, true} {
+		t.Run(map[bool]string{false: "hidden_only", true: "new_visible"}[visible], func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				suffix := " <think>hidden</think>"
+				limit := 220 * time.Second
+				want := "first<thi "
+				if visible {
+					suffix += "new"
+					limit = 230 * time.Second
+					want += "new"
+				}
+				model := &ordinaryBoundaryChat{
+					started: start, finished: make(chan struct{}),
+					frames: []ordinaryBoundaryFrame{
+						{150 * time.Second, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "first"}},
+						{160 * time.Second, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "<thi"}},
+						{170 * time.Second, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: suffix}},
+					},
+				}
+				e := newTestEngine(t, model)
+				e.config.LLMCallTimeout = 300
+				ctx, window := ordinaryCoalesceContext(t.Context())
+				defer window.Close()
+				var body strings.Builder
+				e.eventBus.On(event.EventAgentFinalAnswer, func(_ context.Context, ev event.Event) error {
+					body.WriteString(ev.Data.(event.AgentFinalAnswerData).Content)
+					return nil
+				})
+				_, err := e.streamThinkingToEventBus(ctx, emptyMessages(), nil, 0, "s")
+				<-model.finished
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+				require.Equal(t, start.Add(limit), model.closedAt)
+				require.Equal(t, want, body.String())
+			})
+		})
+	}
 }
