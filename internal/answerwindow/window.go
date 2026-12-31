@@ -352,10 +352,10 @@ func (w *Window) AuthorizedBody(firstAt time.Time) error {
 		w.invalid.Store(true)
 		return nil
 	}
+	w.lastBody = firstAt
 	if !end.After(w.answerEnd) {
 		return nil
 	}
-	w.lastBody = firstAt
 	w.answerEnd = end
 	w.reserved.Store(end.UnixNano())
 	if w.answer != nil {
