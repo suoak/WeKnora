@@ -88,8 +88,12 @@ func TestOrdinaryReviewInlineTailKeepsCandidate(t *testing.T) {
 		model := &ordinaryBoundaryChat{
 			started: start, finished: make(chan struct{}),
 			frames: []ordinaryBoundaryFrame{
-				{150 * time.Second, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "first"}},
-				{160 * time.Second, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "<thi"}},
+				{150 * time.Second, types.StreamResponse{
+					ResponseType: types.ResponseTypeAnswer, Content: "first",
+				}},
+				{160 * time.Second, types.StreamResponse{
+					ResponseType: types.ResponseTypeAnswer, Content: "<thi",
+				}},
 				{170 * time.Second, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: " "}},
 			},
 		}
@@ -126,9 +130,15 @@ func TestOrdinaryReviewInlineMixedThoughtTailSource(t *testing.T) {
 				model := &ordinaryBoundaryChat{
 					started: start, finished: make(chan struct{}),
 					frames: []ordinaryBoundaryFrame{
-						{150 * time.Second, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "first"}},
-						{160 * time.Second, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "<thi"}},
-						{170 * time.Second, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: suffix}},
+						{150 * time.Second, types.StreamResponse{
+							ResponseType: types.ResponseTypeAnswer, Content: "first",
+						}},
+						{160 * time.Second, types.StreamResponse{
+							ResponseType: types.ResponseTypeAnswer, Content: "<thi",
+						}},
+						{170 * time.Second, types.StreamResponse{
+							ResponseType: types.ResponseTypeAnswer, Content: suffix,
+						}},
 					},
 				}
 				e := newTestEngine(t, model)
