@@ -86,3 +86,54 @@ func TestPendingInputRetainedSourceStoredResultIsMonotonic(t *testing.T) {
 		}
 	}
 }
+
+func TestPendingInputSourceCompletionCannotInventExitOrReverseStop(t *testing.T) {
+	for _, backend := range []string{"memory", "redis"} {
+		t.Run(backend, func(t *testing.T) {
+			a, b := pendingLifecycleStores(t, backend)
+			ctx := t.Context()
+			key := interfaces.PendingInputKey{
+				TenantID: 1, OwnerID: "owner", SessionID: "s", SourceMessage: "m", SourceRun: "r",
+			}
+			require.NoError(t, a.SetLiveRun(ctx, "s", "m", "r"))
+			require.NoError(t, a.AppendSteerEvents(ctx, "s", "m", []interfaces.StreamEvent{{
+				ID: "next", Type: types.ResponseTypeSteer, Content: "retained task", Data: map[string]interface{}{},
+			}}))
+			gate := b.(interfaces.PendingInputLifecycle)
+			_, handled, err := gate.StopPendingInput(ctx, key, interfaces.StreamEvent{
+				ID: "stop", Type: types.ResponseType("stop"), Done: true,
+			})
+			require.NoError(t, err)
+			require.True(t, handled)
+			confirmer, supported := a.(interface {
+				ConfirmPendingInputSourceCompletion(context.Context, interfaces.PendingInputKey, string) (bool, error)
+			})
+			require.True(t, supported)
+			confirmed, err := confirmer.ConfirmPendingInputSourceCompletion(ctx, key, "")
+			require.Error(t, err, "SQL completion cannot manufacture a missing owning exit")
+			require.False(t, confirmed)
+			writer, supported := a.(interface {
+				RetainPendingInputSourceResult(context.Context, interfaces.PendingInputKey, bool) error
+			})
+			require.True(t, supported)
+			require.NoError(t, writer.RetainPendingInputSourceResult(ctx, key, true))
+			confirmed, err = confirmer.ConfirmPendingInputSourceCompletion(ctx, key, "")
+			require.NoError(t, err)
+			require.False(t, confirmed, "a Stop that already won is not reclassified by a later draft")
+			reader := a.(interface {
+				PendingInputSourceCompleted(context.Context, interfaces.PendingInputKey, string) (bool, error)
+			})
+			completed, err := reader.PendingInputSourceCompleted(ctx, key, "")
+			require.NoError(t, err)
+			require.False(t, completed)
+			confirmPendingStop(t, b, key, "")
+			require.NoError(t, a.SetLiveRun(ctx, "s", "m", "new-run"))
+			require.NoError(t, writer.RetainPendingInputSourceResult(ctx, key, true))
+			confirmPendingStop(t, b, key, "")
+			live, run, err := a.GetLiveRun(ctx, "s")
+			require.NoError(t, err)
+			require.Equal(t, "m", live)
+			require.Equal(t, "new-run", run)
+		})
+	}
+}
