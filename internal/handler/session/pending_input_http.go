@@ -134,6 +134,11 @@ func (h *Handler) stopRetainedPending(ctx context.Context, c *gin.Context, owned
 		pendingHTTPUnknown(c)
 		return true
 	}
+	finalizer, ok := h.messageService.(interfaces.MessageFailureTerminalService)
+	if !ok {
+		pendingHTTPUnknown(c)
+		return true
+	}
 	bindings := [][2]string{{state.Key.SourceMessage, state.Key.SourceRun}}
 	if state.Key.Valid() {
 		_, target, run := state.Key.IDs()
@@ -160,7 +165,7 @@ func (h *Handler) stopRetainedPending(ctx context.Context, c *gin.Context, owned
 			State: types.MessageExecutionTerminalStateFailed, Code: "cancelled", Stage: "agent_execution",
 			StopReason: "parent_cancelled", RequestID: binding[1],
 		})
-		if marshalErr != nil || proofs.FinalizeMessageFailure(ctx, owned.ID, binding[0], binding[1], payload) != nil {
+		if marshalErr != nil || finalizer.FinalizeMessageFailure(ctx, owned.ID, binding[0], binding[1], payload) != nil {
 			pendingHTTPUnknown(c)
 			return true
 		}

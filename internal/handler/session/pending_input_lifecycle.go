@@ -73,6 +73,10 @@ func (h *Handler) sealUnstartedPending(ctx context.Context, req *qaRequestContex
 	if !ok || req.pendingLifecycleKey == nil {
 		return
 	}
+	finalizer, ok := h.messageService.(interfaces.MessageFailureTerminalService)
+	if !ok {
+		return
+	}
 	key := *req.pendingLifecycleKey
 	_, id, run := key.IDs()
 	row, err := proofs.GetMessageStreamAuth(ctx, key.SessionID, id)
@@ -90,7 +94,7 @@ func (h *Handler) sealUnstartedPending(ctx context.Context, req *qaRequestContex
 	if err != nil {
 		return
 	}
-	_ = proofs.FinalizeMessageFailure(ctx, key.SessionID, id, run, payload)
+	_ = finalizer.FinalizeMessageFailure(ctx, key.SessionID, id, run, payload)
 }
 
 func (h *Handler) finishPendingExit(ctx context.Context, req *qaRequestContext) bool {
