@@ -72,6 +72,7 @@ func TestWindowUnpromotedSnapshotCallerReturnsAtRetrievalCutoff(t *testing.T) {
 		returnedAt := time.Now()
 		close(release) // Cleanup also happens when the old synchronous implementation fails.
 		<-reclaimed
+		synctest.Wait() // The worker must finish merging its late result before the next check.
 		if !returned {
 			err = <-result
 		}
