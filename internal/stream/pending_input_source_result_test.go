@@ -38,7 +38,9 @@ func TestPendingInputRetainedSourceStoredResultIsMonotonic(t *testing.T) {
 				require.Equal(t, result == "success", completed)
 				if result == "unknown_then_confirmed" {
 					confirmer, ok := b.(interface {
-						ConfirmPendingInputSourceCompletion(context.Context, interfaces.PendingInputKey, string) (bool, error)
+						ConfirmPendingInputSourceCompletion(
+							context.Context, interfaces.PendingInputKey, string,
+						) (bool, error)
 					})
 					require.True(t, ok)
 					wrong := key
