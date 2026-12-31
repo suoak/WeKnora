@@ -120,6 +120,24 @@ func (m *pendingLifecycleMessages) GetMessage(ctx context.Context, session, id s
 	return m.GetMessageStreamAuth(ctx, session, id)
 }
 
+func (m *pendingLifecycleMessages) UpdateMessage(ctx context.Context, row *types.Message) error {
+	if row.ID == m.row.ID {
+		return m.streamProofMessages.UpdateMessage(ctx, row)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	stored := m.created.byID[row.ID]
+	if stored == nil || stored.SessionID != row.SessionID || stored.RequestID != row.RequestID {
+		return access.ErrForbidden
+	}
+	if stored.ExecutionContext.KnowledgeScope != nil && stored.IsCompleted {
+		return access.ErrForbidden // Match the repository's scoped late-writer seal.
+	}
+	detached := *row
+	m.created.byID[row.ID] = &detached
+	return nil
+}
+
 func (m *pendingLifecycleMessages) GetMessageStreamAuth(ctx context.Context,
 	session, id string,
 ) (*types.Message, error) {
