@@ -30,7 +30,7 @@ type MemoryStreamManager struct {
 	// which is exactly why the memory backend is not suitable for a
 	// multi-replica deployment (see stream.NewStreamManager).
 	liveRuns      map[string]liveRunMarker
-	pendingInputs map[string]*interfaces.PendingInputState
+	pendingInputs map[string]*pendingLifecycleReceipt
 	mu            sync.RWMutex
 }
 
@@ -39,7 +39,7 @@ func NewMemoryStreamManager() *MemoryStreamManager {
 	return &MemoryStreamManager{
 		streams:       make(map[string]map[string]*memoryStreamData),
 		liveRuns:      make(map[string]liveRunMarker),
-		pendingInputs: make(map[string]*interfaces.PendingInputState),
+		pendingInputs: make(map[string]*pendingLifecycleReceipt),
 	}
 }
 

@@ -101,13 +101,24 @@ func (h *Handler) sealUnstartedPending(ctx context.Context, req *qaRequestContex
 		row.SessionID != key.SessionID || row.IsCompleted && row.ExecutionContext.KnowledgeEvidenceVerified {
 		return
 	}
-	if err := proofs.ClearMessageEvidence(ctx, key.SessionID, id); err != nil {
-		return
+	if access.IsScopedMessage(row) {
+		if err := proofs.ClearMessageEvidence(ctx, key.SessionID, id); err != nil {
+			return
+		}
 	}
-	payload, err := json.Marshal(&types.MessageExecutionTerminal{
+	terminal := &types.MessageExecutionTerminal{
 		State: types.MessageExecutionTerminalStateFailed, Code: "execution_error",
 		Stage: "agent_execution", RequestID: run,
-	})
+	}
+	if req.streamCtx != nil {
+		if cause := req.streamCtx.getFailureTerminal(); cause != nil {
+			terminal = types.CloneMessageExecutionTerminal(cause)
+			terminal.RequestID = run
+		} else if req.streamCtx.userStopped.Load() {
+			terminal.Code, terminal.StopReason = "cancelled", "parent_cancelled"
+		}
+	}
+	payload, err := json.Marshal(terminal)
 	if err != nil {
 		return
 	}
@@ -124,14 +135,20 @@ func (h *Handler) finishPendingExit(ctx context.Context, req *qaRequestContext) 
 	}
 	proofs, ok := h.messageService.(interfaces.MessageStreamEvidenceService)
 	if !ok {
+		// Invocation exit is known independently of a failed metadata capability.
+		_ = lifecycle.FinishPendingInput(ctx, *req.pendingLifecycleKey, req.pendingLifecycleToken, false)
 		return false
 	}
 	key := *req.pendingLifecycleKey
 	_, id, run := key.IDs()
 	row, err := proofs.GetMessageStreamAuth(ctx, key.SessionID, id)
 	success := err == nil && row != nil && row.ID == id && row.RequestID == run && row.SessionID == key.SessionID &&
-		row.Role == "assistant" && row.IsCompleted && row.ExecutionContext.KnowledgeEvidenceVerified &&
-		row.ExecutionContext.ExecutionTerminal == nil
+		row.Role == "assistant" && row.IsCompleted && row.ExecutionContext.ExecutionTerminal == nil &&
+		(!access.IsScopedMessage(row) || row.ExecutionContext.KnowledgeEvidenceVerified)
+	if req.streamCtx != nil && (req.streamCtx.userStopped.Load() || req.streamCtx.getFailureTerminal() != nil ||
+		req.streamCtx.asyncCtx != nil && req.streamCtx.asyncCtx.Err() != nil) {
+		success = false
+	}
 	if !success {
 		h.sealUnstartedPending(ctx, req)
 	}

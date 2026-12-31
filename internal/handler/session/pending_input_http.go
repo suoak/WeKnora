@@ -128,12 +128,24 @@ func pendingHTTPUnknown(c *gin.Context) {
 func (h *Handler) stopRetainedPending(ctx context.Context, c *gin.Context, owned *types.Session,
 	message *types.Message, stop interfaces.StreamEvent,
 ) bool {
-	if !access.IsScopedMessage(message) {
-		return false // Ordinary agents retain the original stop/teardown owner.
-	}
 	lifecycle, ok := h.streamManager.(interfaces.PendingInputLifecycle)
 	if !ok {
 		return false
+	}
+	if !access.IsScopedMessage(message) {
+		receipt, err := lifecycle.LookupPendingInput(ctx, owned.ID)
+		if err != nil {
+			pendingHTTPUnknown(c)
+			return true
+		}
+		if receipt == nil || !pendingMarkerMatches(receipt.Key, message.ID, message.RequestID) {
+			return false // A normal unscoped turn has no trusted handoff receipt.
+		}
+		if receipt.Key.TenantID != owned.TenantID || receipt.Key.OwnerID != owned.UserID ||
+			receipt.Key.SessionID != owned.ID {
+			pendingHTTPUnknown(c)
+			return true
+		}
 	}
 	proofs, canSeal := h.messageService.(interfaces.MessageStreamEvidenceService)
 	finalizer, canFinalize := h.messageService.(interfaces.MessageFailureTerminalService)
@@ -171,9 +183,11 @@ func (h *Handler) stopRetainedPending(ctx context.Context, c *gin.Context, owned
 		if row.IsCompleted && row.ExecutionContext.KnowledgeEvidenceVerified {
 			continue
 		}
-		if err := proofs.ClearMessageEvidence(ctx, owned.ID, binding[0]); err != nil {
-			pendingHTTPUnknown(c)
-			return true
+		if access.IsScopedMessage(row) {
+			if err := proofs.ClearMessageEvidence(ctx, owned.ID, binding[0]); err != nil {
+				pendingHTTPUnknown(c)
+				return true
+			}
 		}
 		payload, marshalErr := json.Marshal(&types.MessageExecutionTerminal{
 			State: types.MessageExecutionTerminalStateFailed, Code: "cancelled", Stage: "agent_execution",
