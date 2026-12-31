@@ -87,6 +87,10 @@ func TestOrdinaryAnswerCancellationDuringRealMetadataProof(t *testing.T) {
 					result := make(chan error, 1)
 					go func() { result <- appendBody("withheld body") }()
 					proof := <-docs.entered
+					docs.mu.Lock()
+					readsAtBlock := docs.reads
+					docs.mu.Unlock()
+					require.Equal(t, 3, readsAtBlock, "the metadata dependency, after KB and reference reads, was reached")
 					require.NoError(t, proof.Err())
 					switch mode {
 					case "answer_limit":

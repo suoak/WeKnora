@@ -62,7 +62,8 @@ func TestWindowOnlyNewAuthorizedBodyAdvancesIdleBound(t *testing.T) {
 				require.Equal(t, start.Add(300*time.Second), deadline, "the hard deadline never changes")
 				time.Sleep(30 * time.Second)
 				require.ErrorIs(t, w.Check(), context.DeadlineExceeded)
-				require.Equal(t, start.Add(250*time.Second), time.Now(), "candidate time, not the delayed acknowledgement")
+				require.Equal(t, start.Add(250*time.Second), time.Now(),
+					"candidate time, not the delayed acknowledgement")
 			})
 		})
 	}

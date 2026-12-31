@@ -67,8 +67,6 @@ func TestOrdinaryGuardProducerCloseDoesNotCancelInflightProof(t *testing.T) {
 		}
 		// Entry runs first. The provider then installs a hook for the first
 		// frame's actual ValidateOutput, after the raw frame has been received.
-		provider.frames[0].Content = "complete body"
-		provider.synthesisGuardProvider.open = nil
 		guard := &webKnowledgeGuardedChat{inner: provider}
 		provider.open = func() {
 			reads.mu.Lock()
