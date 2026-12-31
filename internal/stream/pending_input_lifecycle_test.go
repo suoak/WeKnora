@@ -224,3 +224,64 @@ func TestPendingInputLifecycleConcurrentStartupAndRetainedFailure(t *testing.T) 
 		})
 	}
 }
+
+func TestPendingInputFinishReleasesOnlyMatchingTerminalRun(t *testing.T) {
+	for _, backend := range []string{"memory", "redis"} {
+		for _, mode := range []string{"complete", "stopped", "failed_unknown", "rebound_request", "rebound_message"} {
+			t.Run(backend+"/"+mode, func(t *testing.T) {
+				a, b := pendingLifecycleStores(t, backend)
+				ctx := t.Context()
+				key := interfaces.PendingInputKey{
+					TenantID: 1, OwnerID: "owner", SessionID: "s",
+					SourceMessage: "m", SourceRun: "r", EventID: "first",
+				}
+				require.NoError(t, a.SetLiveRun(ctx, "s", "m", "r"))
+				require.NoError(t, a.AppendSteerEvents(ctx, "s", "m", []interfaces.StreamEvent{{
+					ID: "first", Type: types.ResponseTypeSteer, Content: "only task",
+					Data: map[string]interface{}{"delivery": "inject"},
+				}}))
+				rows, err := a.(strictSteerReader).ReadSteerEventsStrict(ctx, "s", "m")
+				require.NoError(t, err)
+				gate := a.(interfaces.PendingInputLifecycle)
+				won, err := gate.PreparePendingInput(ctx, key, "nonce", rows, rows)
+				require.NoError(t, err)
+				require.True(t, won)
+				won, err = gate.StartPendingInput(ctx, key, "nonce")
+				require.NoError(t, err)
+				require.True(t, won)
+				_, target, run := key.IDs()
+				switch mode {
+				case "stopped":
+					peer := b.(interfaces.PendingInputLifecycle)
+					_, handled, err := peer.StopPendingInput(ctx, key, interfaces.StreamEvent{
+						ID: "stop", Type: types.ResponseType("stop"), Done: true,
+					})
+					require.NoError(t, err)
+					require.True(t, handled)
+				case "rebound_request":
+					require.NoError(t, b.ClaimLiveRun(ctx, "s", target, "new-run"))
+				case "rebound_message":
+					require.NoError(t, b.ClaimLiveRun(ctx, "s", "new-message", "new-run"))
+				}
+				success := mode != "stopped" && mode != "failed_unknown"
+				require.NoError(t, gate.FinishPendingInput(ctx, key, "nonce", success))
+				live, liveRun, err := b.GetLiveRun(ctx, "s")
+				require.NoError(t, err)
+				switch mode {
+				case "failed_unknown":
+					require.Equal(t, target, live)
+					require.Equal(t, run, liveRun)
+				case "rebound_request":
+					require.Equal(t, target, live)
+					require.Equal(t, "new-run", liveRun)
+				case "rebound_message":
+					require.Equal(t, "new-message", live)
+					require.Equal(t, "new-run", liveRun)
+				default:
+					require.Empty(t, live)
+					require.Empty(t, liveRun)
+				}
+			})
+		}
+	}
+}
