@@ -93,7 +93,9 @@ func TestPublicationLaterDocumentReadPreservesOnlyBoundPureInterruption(t *testi
 						started: make(chan context.Context, 1), raw: make(chan error, 1),
 					}
 					h.knowledgeService = lookup
-					storeMessages := &renewedAuthorityMessages{ordinaryProgressMessages: ordinaryProgressMessages{messages}}
+					storeMessages := &renewedAuthorityMessages{
+						ordinaryProgressMessages: ordinaryProgressMessages{messages},
+					}
 					h.messageService = storeMessages
 					parent, cancel := context.WithCancel(root)
 					defer cancel()
