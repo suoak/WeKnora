@@ -94,7 +94,7 @@ func (s *pendingChainQA) waitForEntry(t *testing.T) pendingChainInvocation {
 	}
 }
 
-func seedPendingChain(t *testing.T, ctx context.Context, previous *qaRequestContext, source *sseStreamContext,
+func seedPendingChain(ctx context.Context, t *testing.T, previous *qaRequestContext, source *sseStreamContext,
 	store *pendingLifecycleMessages, queue *pendingLifecycleQueue, agentConfigHash string,
 	rows ...interfaces.StreamEvent,
 ) {
@@ -116,7 +116,7 @@ func TestPendingInputChainedNilScopeStopPreservesSuccessfulSource(t *testing.T) 
 		t.Run(side, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				h, root, previous, source, store, queue, session := pendingLifecycleFixture(t, "chain_stop")
-				seedPendingChain(t, root, previous, source, store, queue, "",
+				seedPendingChain(root, t, previous, source, store, queue, "",
 					steerEventWithDelivery("first", pendingChainFirstQuery, steerDeliveryInject),
 					steerEventWithDelivery("second", pendingChainSecondQuery, steerDeliveryAfter))
 				first := h.finishAgentQATurn(root, previous, source)
@@ -228,7 +228,7 @@ func TestPendingInputNilScopeStopWatcherPreservesConfirmedTerminal(t *testing.T)
 	synctest.Test(t, func(t *testing.T) {
 		const configHash = "inherited-agent-config-hash"
 		h, root, previous, source, store, queue, session := pendingLifecycleFixture(t, "late_stop_writer")
-		seedPendingChain(t, root, previous, source, store, queue, configHash,
+		seedPendingChain(root, t, previous, source, store, queue, configHash,
 			steerEventWithDelivery("first", pendingChainFirstQuery, steerDeliveryInject))
 		follow := h.finishAgentQATurn(root, previous, source)
 		require.NotNil(t, follow)

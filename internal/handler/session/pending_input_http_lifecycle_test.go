@@ -91,7 +91,7 @@ type pendingLifecycleTenants struct {
 }
 
 func (s *pendingLifecycleTenants) GetTenantByID(ctx context.Context, id uint64) (*types.Tenant, error) {
-	rows, err := s.TenantService.GetTenantsByIDs(ctx, []uint64{id})
+	rows, err := s.GetTenantsByIDs(ctx, []uint64{id})
 	if err != nil {
 		return nil, err
 	}

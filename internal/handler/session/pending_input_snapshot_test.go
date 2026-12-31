@@ -60,13 +60,14 @@ func TestPendingInputClaimsExactExplicitKBSnapshot(t *testing.T) {
 				require.NoError(t, err)
 				require.NotNil(t, scope)
 				require.Equal(t, []string{"kb-b1"}, scope.KnowledgeBaseIDs)
-				if mode == "stored_scope_changed" {
+				switch mode {
+				case "stored_scope_changed":
 					scope.KnowledgeBaseIDs = []string{"kb-other"}
 					updated, err := manager.UpdateSteerEventData(ctx, key.SessionID, key.SourceMessage, key.EventID,
 						map[string]interface{}{"knowledge_scope": scope})
 					require.NoError(t, err)
 					require.True(t, updated)
-				} else if mode == "snapshot_scope_changed" {
+				case "snapshot_scope_changed":
 					scope.KnowledgeBaseIDs = []string{"kb-other"}
 					snapshot[0].Data["knowledge_scope"] = scope
 				}

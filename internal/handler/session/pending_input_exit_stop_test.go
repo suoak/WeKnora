@@ -37,7 +37,7 @@ func waitForPendingExitSignal(t *testing.T, signal <-chan struct{}, description 
 	}
 }
 
-func requirePendingExitMarker(t *testing.T, ctx context.Context, queue *stream.RedisStreamManager,
+func requirePendingExitMarker(ctx context.Context, t *testing.T, queue *stream.RedisStreamManager,
 	message, request string,
 ) {
 	t.Helper()
@@ -89,7 +89,7 @@ func TestPendingInputStopAfterUnknownStartupExitRestoresAdmission(t *testing.T) 
 			require.True(t, state.Issued)
 			require.Equal(t, "failed", state.Phase)
 			_, target, targetRun := state.Key.IDs()
-			requirePendingExitMarker(t, peerRoot, stopper, target, targetRun)
+			requirePendingExitMarker(peerRoot, t, stopper, target, targetRun)
 
 			list := func() (string, []string) {
 				response := pendingLifecycleHTTP(peerRoot, t, peer, http.MethodGet, "/sessions/s/steer", "")
@@ -119,7 +119,7 @@ func TestPendingInputStopAfterUnknownStartupExitRestoresAdmission(t *testing.T) 
 			action, ids = list()
 			require.Empty(t, ids)
 			require.NotEqual(t, "wait_for_stop", action, "the only possible issuer has already exited")
-			requirePendingExitMarker(t, peerRoot, stopper, "", "")
+			requirePendingExitMarker(peerRoot, t, stopper, "", "")
 			require.NoError(t, peer.rejectIfOtherAgentRunLive(peerRoot, fresh))
 			won, err := stopper.StartPendingInput(peerRoot, state.Key, state.Token)
 			require.NoError(t, err)
@@ -158,7 +158,7 @@ func TestPendingInputNilScopeSourceStopCancelsIssuedSuccessor(t *testing.T) {
 	require.NoError(t, issuer.AppendSteerEvents(root, "s", "m", []interfaces.StreamEvent{
 		steerEventWithDelivery("first", "unscoped successor", steerDeliveryInject),
 	}))
-	requirePendingExitMarker(t, peerRoot, stopper, "m", "r")
+	requirePendingExitMarker(peerRoot, t, stopper, "m", "r")
 
 	follow := h.finishAgentQATurn(root, previous, source)
 	require.NotNil(t, follow, "a real durable handoff must exist before testing the nil-scope stop")
@@ -198,7 +198,7 @@ func TestPendingInputNilScopeSourceStopCancelsIssuedSuccessor(t *testing.T) {
 		t.Fatal("nil-scope successor never entered AgentQA")
 	}
 	require.NoError(t, live.Err())
-	requirePendingExitMarker(t, peerRoot, stopper, target, targetRun)
+	requirePendingExitMarker(peerRoot, t, stopper, target, targetRun)
 	issued, err := stopper.LookupPendingInput(peerRoot, "s")
 	require.NoError(t, err)
 	require.NotNil(t, issued)
@@ -217,15 +217,15 @@ func TestPendingInputNilScopeSourceStopCancelsIssuedSuccessor(t *testing.T) {
 	require.ErrorIs(t, live.Err(), context.Canceled)
 	require.NotNil(t, follow.streamCtx)
 	waitForPendingExitSignal(t, follow.streamCtx.stopWatcherDone, "the real stop watcher to finish")
-	requirePendingExitMarker(t, peerRoot, stopper, target, targetRun)
+	requirePendingExitMarker(peerRoot, t, stopper, target, targetRun)
 	fresh := &qaRequestContext{sessionID: "s"}
 	require.Error(t, peer.rejectIfOtherAgentRunLive(peerRoot, fresh), "cancellation is not an exit acknowledgement")
 	releaseExit()
 	waitForPendingExitSignal(t, qa.finished, "AgentQA to return after cancellation")
 	waitForPendingExitSignal(t, follow.ctx.Done(), "the trusted successor to finish teardown")
 	require.EqualValues(t, 1, qa.calls.Load())
-	requirePendingExitMarker(t, root, issuer, "", "")
-	requirePendingExitMarker(t, peerRoot, stopper, "", "")
+	requirePendingExitMarker(root, t, issuer, "", "")
+	requirePendingExitMarker(peerRoot, t, stopper, "", "")
 	require.NoError(t, peer.rejectIfOtherAgentRunLive(peerRoot, fresh))
 
 	newRow := &types.Message{ID: "new-message", SessionID: "s", RequestID: "new-request", Role: "assistant"}
@@ -237,7 +237,7 @@ func TestPendingInputNilScopeSourceStopCancelsIssuedSuccessor(t *testing.T) {
 		require.NoError(t, err)
 		response = pendingLifecycleHTTP(peerRoot, t, peer, http.MethodPost, "/sessions/s/stop", string(payload))
 		require.Equal(t, http.StatusOK, response.Code)
-		requirePendingExitMarker(t, peerRoot, stopper, newRow.ID, newRow.RequestID)
+		requirePendingExitMarker(peerRoot, t, stopper, newRow.ID, newRow.RequestID)
 	}
 	frames, _, err := stopper.GetEvents(peerRoot, "s", newRow.ID, 0)
 	require.NoError(t, err)
