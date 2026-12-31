@@ -7,7 +7,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/answerwindow"
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/sirupsen/logrus"
@@ -52,10 +54,21 @@ func TestNativeKBReadInterruptionPrecedesSynchronousErrorLog(t *testing.T) {
 		var release sync.Once
 		defer release.Do(func() { close(hook.release) })
 		start := time.Now()
-		time.Sleep(9 * time.Second)
+		parent := context.Background()
+		phase, window := answerwindow.New(parent, parent, start.Add(5*time.Second),
+			start.Add(12*time.Second), 4*time.Second, true,
+			func(context.Context) (bool, error) { return false, nil })
+		defer window.Close()
+		for _, at := range []time.Duration{3 * time.Second, 6 * time.Second, 9 * time.Second} {
+			time.Sleep(time.Until(start.Add(at)))
+			require.NoError(t, window.AuthorizedBody(time.Now()))
+		}
+		work, done := event.PublicationContext(phase, parent)
+		defer done()
+		require.NoError(t, phase.Err())
 		read := interruptedNativeKBRead{returned: make(chan time.Time, 1)}
 		result := make(chan error, 1)
-		go func() { _, err := nativeKBGetByIDOnly(context.Background(), read, "log-boundary-kb"); result <- err }()
+		go func() { _, err := nativeKBGetByIDOnly(phase, read, "log-boundary-kb"); result <- err }()
 		select {
 		case <-hook.entered:
 		case <-time.After(time.Second):
@@ -76,5 +89,10 @@ func TestNativeKBReadInterruptionPrecedesSynchronousErrorLog(t *testing.T) {
 		cause, observed := access.StreamReadInterruptionCause(err)
 		require.ErrorIs(t, cause, context.DeadlineExceeded)
 		require.Equal(t, returned, observed, "the raw read interruption preceded logging and the 12s hard boundary")
+		require.Error(t, phase.Err(), "the real server hard timer expired during the synchronous log")
+		require.NoError(t, parent.Err())
+		marked := event.BindOverallPublicationReadDeadline(work, cause, observed)
+		require.False(t, event.IsOverallPublicationReadDeadline(work, marked),
+			"the earlier SQL timeout cannot acquire the later overall cancellation")
 	})
 }
