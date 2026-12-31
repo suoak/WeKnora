@@ -21,19 +21,20 @@ import (
 // These are behavioral regressions against the existing engine API. They do
 // not depend on the proposed controller, replace authorization, or prewarm it.
 type ordinaryWindowChat struct {
-	mu             sync.Mutex
-	mode           string
-	started        time.Time
-	calls, forced  int
-	first, closed  time.Time
-	searchErrors   []error
-	firstPublished chan struct{}
-	finished       chan struct{}
-	afterFirst     func()
-	requests       []string
-	requestTimes   []time.Time
-	lateAttempted  bool
-	lateDelivered  bool
+	mu                sync.Mutex
+	mode              string
+	started           time.Time
+	calls, forced     int
+	first, closed     time.Time
+	searchErrors      []error
+	firstPublished    chan struct{}
+	finished          chan struct{}
+	afterFirst        func()
+	requests          []string
+	requestTimes      []time.Time
+	lateAttempted     bool
+	lateDelivered     bool
+	aliveAtFirstLimit bool
 }
 
 func (*ordinaryWindowChat) GetModelName() string { return "ordinary-window-fixture" }
@@ -174,6 +175,19 @@ func (m *ordinaryWindowChat) ChatStream(ctx context.Context, messages []chat.Mes
 		if !m.wait(ctx, 190*time.Second) {
 			return
 		}
+		if m.mode == "first_body_idle" {
+			for _, frame := range []types.StreamResponse{
+				{ResponseType: types.ResponseTypeThinking, Content: "still active"},
+				{ResponseType: types.ResponseTypeAnswer, Content: " \n"},
+				{ResponseType: types.ResponseTypeAnswer, Usage: &types.TokenUsage{TotalTokens: 13}},
+			} {
+				if !send(frame) {
+					return
+				}
+			}
+			<-ctx.Done()
+			return
+		}
 		if m.afterFirst != nil {
 			m.afterFirst()
 		}
@@ -190,10 +204,17 @@ func (m *ordinaryWindowChat) ChatStream(ctx context.Context, messages []chat.Mes
 			return
 		}
 		if m.mode == "window_limit" || m.mode == "overall_limit" {
+			if m.mode == "window_limit" && m.wait(ctx, 220*time.Second) {
+				m.aliveAtFirstLimit = ctx.Err() == nil
+			}
 			<-ctx.Done()
 			return
 		}
-		if m.wait(ctx, 200*time.Second) {
+		completedAt := 200 * time.Second
+		if m.mode == "progress_past_first_limit" {
+			completedAt = 230 * time.Second
+		}
+		if m.wait(ctx, completedAt) {
 			if !send(types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Done: true, FinishReason: "stop"}) {
 				return
 			}
@@ -245,7 +266,7 @@ func TestOrdinaryAnswerWindowContinuityAndBoundaries(t *testing.T) {
 	for _, mode := range []string{
 		"continuous", "before_tool", "before_steer", "late_tool", "late_steer",
 		"no_progress", "thinking_only", "empty_only", "at_cutoff", "unqualified", "pending_before_cutoff",
-		"window_limit", "overall_limit",
+		"window_limit", "overall_limit", "first_body_idle", "progress_past_first_limit",
 		"parent_cancel", "parent_deadline", "revoke_uncited", "uncited_version", "mixed_denial",
 	} {
 		t.Run(mode, func(t *testing.T) {
@@ -402,7 +423,8 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 	require.True(t, completeSearchBatch(state.RoundSteps[0].ToolCalls) == (mode != "unqualified"))
 	fallback := mode == "no_progress" || mode == "thinking_only" || mode == "empty_only" ||
 		mode == "at_cutoff" || mode == "unqualified"
-	positive := mode == "continuous" || mode == "before_tool" || mode == "before_steer" || fallback
+	positive := mode == "continuous" || mode == "progress_past_first_limit" ||
+		mode == "before_tool" || mode == "before_steer" || fallback
 	if positive {
 		require.NoError(t, err)
 		require.True(t, state.IsComplete)
@@ -433,6 +455,16 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 		require.Equal(t, start.Add(160*time.Second), model.first)
 		require.Equal(t, start.Add(200*time.Second), model.closed)
 		require.Equal(t, 17, state.TurnUsage.TotalTokens)
+	}
+	if mode == "progress_past_first_limit" {
+		require.Equal(t, firstEventID, doneEventID)
+		require.True(t, model.lateDelivered)
+		require.Contains(t, state.FinalAnswer, "Continued verified body.")
+		require.Equal(t, start.Add(230*time.Second), model.closed)
+		require.Equal(t, 17, state.TurnUsage.TotalTokens)
+	}
+	if mode == "window_limit" {
+		require.True(t, model.aliveAtFirstLimit, "the successful 190s body moves the idle bound past 220s")
 	}
 	if mode == "before_tool" || mode == "before_steer" {
 		require.Equal(t, 3, model.calls)
@@ -481,8 +513,9 @@ func runOrdinaryAnswerWindow(t *testing.T, mode string) {
 		"no_progress": 180 * time.Second, "thinking_only": 180 * time.Second,
 		"empty_only": 180 * time.Second, "at_cutoff": 180 * time.Second,
 		"unqualified": 180 * time.Second, "pending_before_cutoff": 180 * time.Second,
-		"window_limit": 220 * time.Second, "overall_limit": 200 * time.Second,
-		"parent_cancel": 170 * time.Second, "parent_deadline": 185 * time.Second,
+		"window_limit": 240 * time.Second, "overall_limit": 200 * time.Second,
+		"first_body_idle": 220 * time.Second,
+		"parent_cancel":   170 * time.Second, "parent_deadline": 185 * time.Second,
 	}
 	if limit, ok := limits[mode]; ok {
 		require.Equal(t, start.Add(limit), model.closed)
