@@ -53,7 +53,9 @@ func (m *publicationCleanupReadback) GetMessageStreamAuth(
 }
 
 func TestPublicationCleanupReadbackArbitratesDenialWithoutLosingStateProtection(t *testing.T) {
-	for _, mode := range []string{"late_denial", "early_denial_committed", "early_denial_unconfirmed"} {
+	for _, mode := range []string{
+		"late_denial", "early_denial_committed", "early_denial_unconfirmed", "denial_before_binding",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				h, root, s, messages, base, user, refs := scopedStreamFixture(t)
@@ -94,7 +96,12 @@ func TestPublicationCleanupReadbackArbitratesDenialWithoutLosingStateProtection(
 				if mode != "late_denial" {
 					reject()
 				}
-				if mode == "early_denial_committed" {
+				if mode == "denial_before_binding" {
+					cause = event.BindOverallPublicationReadDeadline(work, context.Canceled, time.Now())
+					require.False(t, event.IsOverallPublicationReadDeadline(work, cause),
+						"the real refusal prevents even creating the deadline result")
+				}
+				if mode == "early_denial_committed" || mode == "denial_before_binding" {
 					messages.row.IsCompleted, messages.row.Content = true, "already committed successful body"
 				}
 				result := make(chan error, 1)
@@ -131,7 +138,7 @@ func TestPublicationCleanupReadbackArbitratesDenialWithoutLosingStateProtection(
 				}
 				synctest.Wait()
 				require.Equal(t, 1, m.reads)
-				if mode == "early_denial_committed" {
+				if mode == "early_denial_committed" || mode == "denial_before_binding" {
 					require.Empty(t, base.events)
 					require.Nil(t, s.getFailureTerminal())
 					require.False(t, s.proofSealed)
