@@ -68,14 +68,14 @@ func (k publicationTimeoutKBs) GetKnowledgeBaseByIDOnly(ctx context.Context, id 
 type publicationTimeoutDocs struct {
 	streamProofDocuments
 	barrier *publicationReadBarrier
+	reads   atomic.Int64
 }
 
-func (d publicationTimeoutDocs) GetKnowledgeByIDOnly(ctx context.Context, id string) (*types.Knowledge, error) {
+func (d *publicationTimeoutDocs) GetKnowledgeByIDOnly(ctx context.Context, id string) (*types.Knowledge, error) {
 	// One pending proof reads the document for KB selection, scope references,
 	// then metadata. The interrupted lookup is the real metadata dependency.
 	if d.barrier.armed.Load() {
-		if d.barrier.reads.Add(1) == 3 {
-			d.barrier.reads.Store(0)
+		if d.reads.Add(1) == 3 {
 			if err, interrupted := d.barrier.interrupt(ctx); interrupted {
 				return nil, err
 			}
@@ -135,7 +135,9 @@ func TestSessionPublicationReadTimeoutKeepsDenialPrecedenceAndSeals(t *testing.T
 					release: make(chan struct{}), raw: make(chan error, 1),
 				}
 				if mode == "metadata_deadline" {
-					h.knowledgeService = publicationTimeoutDocs{h.knowledgeService.(streamProofDocuments), barrier}
+					h.knowledgeService = &publicationTimeoutDocs{
+						streamProofDocuments: h.knowledgeService.(streamProofDocuments), barrier: barrier,
+					}
 				} else {
 					h.knowledgebaseService = publicationTimeoutKBs{h.knowledgebaseService.(streamProofKBs), barrier}
 				}
@@ -201,6 +203,10 @@ func TestSessionPublicationReadTimeoutKeepsDenialPrecedenceAndSeals(t *testing.T
 					t.Fatal("publication did not enter the intended operation")
 				}
 				require.NoError(t, readContext.Err(), "the in-flight operation started before the hard boundary")
+				if mode == "metadata_deadline" {
+					reads := h.knowledgeService.(*publicationTimeoutDocs).reads.Load()
+					require.EqualValues(t, 3, reads, "the interrupted query is the metadata lookup")
+				}
 				switch mode {
 				case "bare_query":
 					time.Sleep(256 * time.Millisecond)
