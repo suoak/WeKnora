@@ -190,12 +190,12 @@ func uploadOnlyQuery(ctx context.Context, req *CreateKnowledgeQARequest) string 
 func (h *Handler) parseQARequest(c *gin.Context, logPrefix string) (*qaRequestContext, *CreateKnowledgeQARequest, error) {
 	receivedAt := time.Now()
 	ctx := logger.CloneContext(c.Request.Context())
-	requestID := secutils.SanitizeForLog(c.GetString(types.RequestIDContextKey.String()))
+	requestID := c.GetString(types.RequestIDContextKey.String())
 	logger.Infof(ctx, "[%s] TTFB:start request_id=%s received_at=%d",
-		logPrefix, requestID, receivedAt.UnixMilli())
+		logPrefix, secutils.SanitizeForLog(requestID), receivedAt.UnixMilli())
 
 	// Get session ID from URL parameter
-	sessionID := secutils.SanitizeForLog(c.Param("session_id"))
+	sessionID := c.Param("session_id")
 	if sessionID == "" {
 		logger.Error(ctx, "Session ID is empty")
 		return nil, nil, errors.NewBadRequestError(errors.ErrInvalidSessionID.Error())
@@ -258,7 +258,7 @@ func (h *Handler) parseQARequest(c *gin.Context, logPrefix string) (*qaRequestCo
 	// Log request details
 	if requestJSON, err := json.Marshal(request); err == nil {
 		logger.Infof(ctx, "[%s] Request: session_id=%s, request=%s",
-			logPrefix, sessionID, secutils.SanitizeForLog(secutils.CompactImageDataURLForLog(string(requestJSON))))
+			logPrefix, secutils.SanitizeForLog(sessionID), secutils.SanitizeForLog(secutils.CompactImageDataURLForLog(string(requestJSON))))
 	}
 
 	// Get session. QA writes new messages into the session, so use the strict
@@ -267,7 +267,7 @@ func (h *Handler) parseQARequest(c *gin.Context, logPrefix string) (*qaRequestCo
 	// creation with a 500 instead of a clean not-found).
 	session, err := h.sessionService.GetOwnedSession(ctx, sessionID)
 	if err != nil {
-		logger.Errorf(ctx, "Failed to get session, session ID: %s, error: %v", sessionID, err)
+		logger.Errorf(ctx, "Failed to get session, session ID: %s, error: %v", secutils.SanitizeForLog(sessionID), err)
 		return nil, nil, errors.NewNotFoundError("Session not found")
 	}
 
@@ -307,7 +307,7 @@ func (h *Handler) parseQARequest(c *gin.Context, logPrefix string) (*qaRequestCo
 		// from one workspace while the UI claims several.
 		logger.Warnf(ctx,
 			"[%s] scoped QA is not wired to retrieval yet, rejecting session=%s mode=%s",
-			logPrefix, sessionID, requestScope.Mode)
+			logPrefix, secutils.SanitizeForLog(sessionID), requestScope.Mode)
 		return nil, nil, errors.NewServiceUnavailableError("cross-workspace retrieval is not available yet")
 	}
 
@@ -2367,10 +2367,18 @@ func (h *Handler) persistFailureTerminal(ctx context.Context, streamCtx *sseStre
 		return
 	}
 	message := streamCtx.assistantMessage
+	var usageCut *types.AgentUsageSettlement
+	if handler := streamCtx.streamHandler; handler != nil {
+		handler.mu.Lock()
+		if cut := handler.usageSettlement; cut.Matches(message.SessionID, message.ID, message.RequestID) {
+			usageCut = types.CloneAgentUsageSettlement(cut)
+		}
+		handler.mu.Unlock()
+	}
 	if h.streamHandlerUsage(message) != nil && terminal.Usage == nil {
 		terminal.Usage = types.NormalizeTerminalUsage(message.Usage)
 	}
-	terminal.UsageComplete = terminal.Usage != nil
+	terminal.UsageComplete = terminal.Usage != nil && !terminal.UsagePartial
 	terminal.RequestID = message.RequestID
 	if streamCtx.streamHandler != nil {
 		streamCtx.streamHandler.mu.Lock()
@@ -2381,7 +2389,8 @@ func (h *Handler) persistFailureTerminal(ctx context.Context, streamCtx *sseStre
 				terminal.DurationMs = max(terminal.DurationMs, base.DurationMs)
 				if terminal.Usage == nil {
 					terminal.Usage = base.Usage
-					terminal.UsageComplete = base.Usage != nil
+					terminal.UsageComplete = base.Usage != nil && !base.UsagePartial
+					terminal.UsagePartial = base.UsagePartial
 				}
 				if base.Stage != "" && base.Stage != "unknown" {
 					terminal.Stage = base.Stage
@@ -2397,6 +2406,13 @@ func (h *Handler) persistFailureTerminal(ctx context.Context, streamCtx *sseStre
 	// merged as one consistent pair.
 	if sealed := streamCtx.getFailureTerminal(); sealed != nil {
 		mergeSealedFailureCause(terminal, sealed)
+	}
+	if usageCut != nil {
+		terminal.Usage = types.NormalizeTerminalUsage(usageCut.Usage)
+		terminal.UsagePartial = usageCut.Partial
+		terminal.UsageComplete = terminal.Usage != nil && !usageCut.Partial
+		message.Usage = types.CloneUsage(usageCut.Usage)
+		message.ExecutionContext.UsagePartial = usageCut.Partial
 	}
 	terminal = types.NormalizeMessageExecutionTerminal(terminal)
 	if terminal == nil {
@@ -2416,6 +2432,9 @@ func (h *Handler) persistFailureTerminal(ctx context.Context, streamCtx *sseStre
 			return 0
 		}())
 	persistCtx = context.WithoutCancel(persistCtx)
+	if usageCut != nil {
+		persistCtx = types.WithBoundFailureUsageCut(persistCtx, usageCut)
+	}
 	messageService := h.messageService
 	if finalizer, ok := messageService.(interfaces.MessageFailureTerminalService); ok {
 		payload, err := json.Marshal(terminal)
@@ -2694,4 +2713,19 @@ func (h *Handler) recordAnswerSources(ctx context.Context, assistantMessage *typ
 		})
 	}
 	h.memoryService.RecordAnswerSources(ctx, refs)
+}
+
+// projectBoundFailureUsage updates accounting on an existing failure seal only.
+// Its cause/proof and authorization meaning remain unchanged.
+func (s *sseStreamContext) projectBoundFailureUsage(cut *types.AgentUsageSettlement) {
+	if s == nil || s.assistantMessage == nil || !cut.Matches(s.assistantMessage.SessionID, s.assistantMessage.ID, s.assistantMessage.RequestID) {
+		return
+	}
+	s.failureMu.Lock()
+	defer s.failureMu.Unlock()
+	if s.failureTerminal != nil {
+		s.failureTerminal.Usage = types.NormalizeTerminalUsage(cut.Usage)
+		s.failureTerminal.UsagePartial = cut.Partial
+		s.failureTerminal.UsageComplete = s.failureTerminal.Usage != nil && !cut.Partial
+	}
 }

@@ -429,6 +429,7 @@ func (e *AgentEngine) emitCompletionEvent(
 			KnowledgeRefs:   knowledgeRefsInterface,
 			AgentSteps:      steps,
 			Usage:           turnUsage(state),
+			UsageSettlement: types.CloneAgentUsageSettlement(state.UsageSettlement),
 			TotalSteps:      len(state.RoundSteps),
 			TotalDurationMs: time.Since(startTime).Milliseconds(),
 			MessageID:       messageID, // Include message ID for proper message update

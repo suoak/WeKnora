@@ -482,13 +482,14 @@ func (s *AgentStep) GetObservations() []string {
 
 // AgentState tracks the execution state of an agent across iterations
 type AgentState struct {
-	PendingSteerMessages []string        `json:"-"`
-	CurrentRound         int             `json:"current_round"`  // Current round number
-	RoundSteps           []AgentStep     `json:"round_steps"`    // All steps taken so far in the current round
-	IsComplete           bool            `json:"is_complete"`    // Whether agent has finished
-	FinalAnswer          string          `json:"final_answer"`   // The final answer to the query
-	KnowledgeRefs        []*SearchResult `json:"knowledge_refs"` // Collected knowledge references
-	TurnUsage            TokenUsage      `json:"turn_usage"`     // LLM usage accumulated across this turn
+	PendingSteerMessages []string              `json:"-"`
+	CurrentRound         int                   `json:"current_round"`  // Current round number
+	RoundSteps           []AgentStep           `json:"round_steps"`    // All steps taken so far in the current round
+	IsComplete           bool                  `json:"is_complete"`    // Whether agent has finished
+	FinalAnswer          string                `json:"final_answer"`   // The final answer to the query
+	KnowledgeRefs        []*SearchResult       `json:"knowledge_refs"` // Collected knowledge references
+	UsageSettlement      *AgentUsageSettlement `json:"-"`
+	TurnUsage            TokenUsage            `json:"turn_usage"` // LLM usage accumulated across this turn
 	// LifecycleFailure is safe terminal metadata when the turn ended without
 	// a validated answer. Nil on every successful completion.
 	LifecycleFailure *MessageExecutionTerminal `json:"-"`
@@ -499,4 +500,28 @@ type FunctionDefinition struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	Parameters  json.RawMessage `json:"parameters"`
+}
+
+// AgentUsageSettlement is internal trusted lifecycle data, never source proof
+// or a new persistent ledger. Session/message/request must all match before a
+// handler may use its immutable post-cut snapshot to override old accounting.
+type AgentUsageSettlement struct {
+	SessionID, MessageID, RequestID string
+	TurnID                          uint64
+	Usage                           *TokenUsage
+	Partial                         bool
+}
+
+func CloneAgentUsageSettlement(in *AgentUsageSettlement) *AgentUsageSettlement {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	out.Usage = CloneUsage(in.Usage)
+	return &out
+}
+
+func (s *AgentUsageSettlement) Matches(session, message, request string) bool {
+	return s != nil && s.TurnID != 0 && session != "" && message != "" && request != "" &&
+		s.SessionID == session && s.MessageID == message && s.RequestID == request
 }
