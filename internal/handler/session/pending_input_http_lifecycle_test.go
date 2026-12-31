@@ -178,15 +178,27 @@ func (m *pendingLifecycleMessages) FinalizeMessageFailure(ctx context.Context,
 
 type pendingLifecycleQueue struct {
 	*stream.MemoryStreamManager
-	mode         string
-	afterClaim   func()
-	claims       atomic.Int64
-	commits      atomic.Int64
-	fault        atomic.Bool
-	starts       atomic.Int64
-	startCommits atomic.Int64
-	beforeStart  chan struct{}
-	allowStart   chan struct{}
+	mode             string
+	afterClaim       func()
+	claims           atomic.Int64
+	commits          atomic.Int64
+	fault            atomic.Bool
+	starts           atomic.Int64
+	startCommits     atomic.Int64
+	terminalFailures atomic.Int64
+	beforeStart      chan struct{}
+	allowStart       chan struct{}
+}
+
+func (q *pendingLifecycleQueue) AppendEvent(ctx context.Context, session, message string,
+	row interfaces.StreamEvent,
+) error {
+	if q.mode == "terminal_write_failure" && row.Done &&
+		(row.Type == types.ResponseTypeError || row.Type == types.ResponseTypeComplete) {
+		q.terminalFailures.Add(1)
+		return errors.New("fixture terminal append failed")
+	}
+	return q.MemoryStreamManager.AppendEvent(ctx, session, message, row)
 }
 
 func (q *pendingLifecycleQueue) ClaimPendingInput(ctx context.Context, key interfaces.PendingInputKey,
@@ -448,14 +460,17 @@ func TestPendingInputUnknownHandoffRemainsHTTPVisibleWithoutGhostHistory(t *test
 }
 
 func TestPendingInputCustomAgentQAPositiveAndHTTPStops(t *testing.T) {
-	for _, mode := range []string{"no_stop", "stop_source_after_entry", "stop_target_after_entry"} {
+	for _, mode := range []string{
+		"no_stop", "terminal_write_failure", "stop_source_after_entry", "stop_target_after_entry",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				h, root, previous, s, _, queue, session := pendingLifecycleFixture(t, mode)
 				follow := h.finishAgentQATurn(context.WithoutCancel(root), previous, s)
 				require.NotNil(t, follow)
 				defer follow.pendingHandoffCancel()
-				session.waitForStop = mode != "no_stop"
+				stopping := mode == "stop_source_after_entry" || mode == "stop_target_after_entry"
+				session.waitForStop = stopping
 				h.startSteerFollowUp(root, follow)
 				synctest.Wait()
 				var qaCtx context.Context
@@ -468,7 +483,7 @@ func TestPendingInputCustomAgentQAPositiveAndHTTPStops(t *testing.T) {
 					synctest.Wait()
 					t.Fatal("real custom-agent executeQA never reached AgentQA")
 				}
-				if mode != "no_stop" {
+				if stopping {
 					id := "m"
 					if mode == "stop_target_after_entry" {
 						id = follow.assistantMessage.ID
@@ -503,6 +518,15 @@ func TestPendingInputCustomAgentQAPositiveAndHTTPStops(t *testing.T) {
 					t.Fatal("AgentQA completion was not observed")
 				}
 				require.Equal(t, int64(1), session.calls.Load(), "one logical QA entry, no provider behavior inferred")
+				if mode == "terminal_write_failure" {
+					require.Positive(t, queue.terminalFailures.Load(), "the missing terminal was actually attempted")
+					frames, _, err := queue.GetEvents(root, "s", follow.assistantMessage.ID, 0)
+					require.NoError(t, err)
+					for _, frame := range frames {
+						require.False(t, frame.Done && (frame.Type == types.ResponseTypeError ||
+							frame.Type == types.ResponseTypeComplete), "watcher exit cannot depend on an absent terminal")
+					}
+				}
 				select {
 				case <-follow.ctx.Done():
 				case <-time.After(2 * time.Second):
