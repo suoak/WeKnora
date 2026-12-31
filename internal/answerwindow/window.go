@@ -340,11 +340,13 @@ func (w *Window) AuthorizedBody(firstAt time.Time) error {
 	w.reserved.Store(end.UnixNano())
 	// This independent cancellation also interrupts a blocked snapshot/query;
 	// it cannot be delayed by the controller mutex or snapshot completion.
-	w.answer = time.AfterFunc(time.Until(end), func() {
-		w.answerFired.Store(true)
-		w.cancel(context.DeadlineExceeded)
-	})
+	w.answer = time.AfterFunc(time.Until(end), w.expireAnswer)
 	return nil
+}
+
+func (w *Window) expireAnswer() {
+	w.answerFired.Store(true)
+	w.cancel(context.DeadlineExceeded)
 }
 
 // Tools revokes a provisional candidate before the cutoff, or rejects tools
