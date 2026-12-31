@@ -38,7 +38,8 @@ func TestPendingInputSQLConfirmationAndExitCommute(t *testing.T) {
 				}
 				_, target, run := key.IDs()
 				held := func() {
-					require.NoError(t, b.(interfaces.PendingInputClaimer).ReleasePendingInputSource(ctx, "s", target, run))
+					require.NoError(t, b.(interfaces.PendingInputClaimer).ReleasePendingInputSource(
+						ctx, "s", target, run))
 					live, liveRun, err := a.GetLiveRun(ctx, "s")
 					require.NoError(t, err)
 					require.Equal(t, target, live, "generic cleanup cannot supply the missing acknowledgement")

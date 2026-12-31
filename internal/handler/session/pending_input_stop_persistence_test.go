@@ -20,14 +20,16 @@ func (s *pendingSuccessfulQA) AgentQA(ctx context.Context, qa *types.QARequest, 
 	s.calls.Add(1)
 	defer close(s.finished)
 	s.entered <- ctx
-	if err := bus.Emit(ctx, event.Event{ID: "success-answer", Type: event.EventAgentFinalAnswer, Data: event.AgentFinalAnswerData{
-		Content: "complete ordinary answer", Done: true,
-	}}); err != nil {
+	if err := bus.Emit(ctx, event.Event{
+		ID: "success-answer", Type: event.EventAgentFinalAnswer,
+		Data: event.AgentFinalAnswerData{Content: "complete ordinary answer", Done: true},
+	}); err != nil {
 		return err
 	}
-	return bus.Emit(ctx, event.Event{ID: "success-complete", Type: event.EventAgentComplete, Data: event.AgentCompleteData{
-		MessageID: qa.AssistantMessageID, FinalAnswer: "complete ordinary answer",
-	}})
+	return bus.Emit(ctx, event.Event{
+		ID: "success-complete", Type: event.EventAgentComplete,
+		Data: event.AgentCompleteData{MessageID: qa.AssistantMessageID, FinalAnswer: "complete ordinary answer"},
+	})
 }
 
 func TestPendingInputSuccessfulNilScopeIgnoresLateSourceAndTargetStop(t *testing.T) {
@@ -107,7 +109,8 @@ func (m *pendingStopPersistenceFault) FinalizeMessageFailure(ctx context.Context
 	if id == m.target && m.mode != "clear_failure" && m.armed.CompareAndSwap(true, false) {
 		m.hits.Add(1)
 		if m.mode == "finalize_unknown" {
-			if err := m.pendingLifecycleMessages.FinalizeMessageFailure(ctx, session, id, request, payload); err != nil {
+			if err := m.pendingLifecycleMessages.FinalizeMessageFailure(
+				ctx, session, id, request, payload); err != nil {
 				return err
 			}
 		}
@@ -147,14 +150,16 @@ func TestPendingInputStopPersistenceFailureRetainsAdmissionUntilBoundRetry(t *te
 					}
 					fault.armed.Store(true)
 					h.messageService = fault
-					response := pendingLifecycleHTTP(root, t, h, http.MethodPost, "/sessions/s/stop", `{"message_id":"m"}`)
+					response := pendingLifecycleHTTP(root, t, h,
+						http.MethodPost, "/sessions/s/stop", `{"message_id":"m"}`)
 					require.Equal(t, http.StatusServiceUnavailable, response.Code)
 					require.Equal(t, int64(1), fault.hits.Load(), "the intended persistence failure actually occurred")
 					stored, err := store.GetMessage(root, "s", follow.assistantMessage.ID)
 					require.NoError(t, err)
 					require.NotNil(t, stored)
 					require.Equal(t, follow.requestID, stored.RequestID)
-					terminalBeforeRetry := types.CloneMessageExecutionTerminal(stored.ExecutionContext.ExecutionTerminal)
+					terminalBeforeRetry := types.CloneMessageExecutionTerminal(
+						stored.ExecutionContext.ExecutionTerminal)
 					switch mode {
 					case "clear_failure":
 						require.False(t, stored.IsCompleted, "failed clear did not seal the actual stored row")
@@ -173,7 +178,8 @@ func TestPendingInputStopPersistenceFailureRetainsAdmissionUntilBoundRetry(t *te
 					require.NoError(t, gate.FinishPendingInput(root, key, token, false))
 					live, run, err := manager.GetLiveRun(root, "s")
 					require.NoError(t, err)
-					require.Equal(t, follow.assistantMessage.ID, live, "exit alone cannot release an unconfirmed SQL stop")
+					require.Equal(t, follow.assistantMessage.ID, live,
+						"exit alone cannot release an unconfirmed SQL stop")
 					require.Equal(t, follow.requestID, run)
 					require.Error(t, h.rejectIfOtherAgentRunLive(root, &qaRequestContext{sessionID: "s"}))
 					retained, err := gate.LookupPendingInput(root, "s")
@@ -192,7 +198,8 @@ func TestPendingInputStopPersistenceFailureRetainsAdmissionUntilBoundRetry(t *te
 					require.NoError(t, err)
 					require.True(t, row.IsCompleted)
 					require.NotNil(t, row.ExecutionContext.ExecutionTerminal)
-					require.Equal(t, types.MessageExecutionTerminalStateFailed, row.ExecutionContext.ExecutionTerminal.State)
+					require.Equal(t, types.MessageExecutionTerminalStateFailed,
+						row.ExecutionContext.ExecutionTerminal.State)
 					require.Equal(t, follow.requestID, row.RequestID)
 					require.Equal(t, follow.requestID, row.ExecutionContext.ExecutionTerminal.RequestID)
 					if mode == "finalize_unknown" {
