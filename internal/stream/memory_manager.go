@@ -29,15 +29,17 @@ type MemoryStreamManager struct {
 	// Map: sessionID -> the run currently generating. Single-process only,
 	// which is exactly why the memory backend is not suitable for a
 	// multi-replica deployment (see stream.NewStreamManager).
-	liveRuns map[string]liveRunMarker
-	mu       sync.RWMutex
+	liveRuns      map[string]liveRunMarker
+	pendingInputs map[string]*pendingLifecycleReceipt
+	mu            sync.RWMutex
 }
 
 // NewMemoryStreamManager creates a new in-memory stream manager
 func NewMemoryStreamManager() *MemoryStreamManager {
 	return &MemoryStreamManager{
-		streams:  make(map[string]map[string]*memoryStreamData),
-		liveRuns: make(map[string]liveRunMarker),
+		streams:       make(map[string]map[string]*memoryStreamData),
+		liveRuns:      make(map[string]liveRunMarker),
+		pendingInputs: make(map[string]*pendingLifecycleReceipt),
 	}
 }
 
@@ -311,6 +313,12 @@ func (m *MemoryStreamManager) DropMessageStreams(
 	defer m.mu.Unlock()
 	sessionMap := m.streams[sessionID]
 	for _, messageID := range messageIDs {
+		if state := m.pendingInputs[sessionID]; state != nil {
+			_, target, _ := state.Key.IDs()
+			if messageID == state.Key.SourceMessage || messageID == target {
+				delete(m.pendingInputs, sessionID)
+			}
+		}
 		if sessionMap != nil {
 			delete(sessionMap, messageID)
 		}

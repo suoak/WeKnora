@@ -312,8 +312,28 @@ func (h *Handler) StopSession(c *gin.Context) {
 		return
 	}
 
+	stopEvent := interfaces.StreamEvent{
+		ID:        fmt.Sprintf("stop-%d", time.Now().UnixNano()),
+		Type:      types.ResponseType(event.EventStop),
+		Content:   "",
+		Done:      true,
+		Timestamp: time.Now(),
+		Data: safeStopStreamData(map[string]interface{}{
+			"session_id": sessionID,
+			"message_id": assistantMessageID,
+			"reason":     "user_requested",
+		}),
+	}
+	if h.stopRetainedPending(ctx, c, session, message, stopEvent) {
+		return
+	}
+
 	// Check if message is already completed (stopped)
 	if message.IsCompleted {
+		if err := h.releaseAgentMarker(ctx, sessionID, assistantMessageID, message.RequestID); err != nil {
+			pendingHTTPUnknown(c)
+			return
+		}
 		logger.Infof(ctx, "Message %s is already completed, no need to stop", assistantMessageID)
 		c.JSON(200, gin.H{
 			"success": true,
@@ -332,18 +352,6 @@ func (h *Handler) StopSession(c *gin.Context) {
 	// Write stop event to StreamManager for distributed support. The safe
 	// cancellation terminal travels with the event so both live SSE and
 	// continue-stream replay carry explicit stop metadata.
-	stopEvent := interfaces.StreamEvent{
-		ID:        fmt.Sprintf("stop-%d", time.Now().UnixNano()),
-		Type:      types.ResponseType(event.EventStop),
-		Content:   "",
-		Done:      true,
-		Timestamp: time.Now(),
-		Data: safeStopStreamData(map[string]interface{}{
-			"session_id": sessionID,
-			"message_id": assistantMessageID,
-			"reason":     "user_requested",
-		}),
-	}
 
 	if err := h.streamManager.AppendEvent(ctx, sessionID, assistantMessageID, stopEvent); err != nil {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{

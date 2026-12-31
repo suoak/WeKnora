@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/answerwindow"
+
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	eventbus "github.com/Tencent/WeKnora/internal/event"
@@ -382,20 +384,34 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 	}
 	// Includes cross-process terminal clearing and live grant revocation even
 	// when this producer's closure has not changed since the last append.
-	started = time.Now()
-	if err := m.liveProofMeasured(store, session, message); err != nil {
-		failed("live_proof", started, err)
-		return m.failLocked(store, session, message, service, err)
+	// Queue reads precede the last live proof; after that proof only local
+	// publication checks may run before the actual source write.
+	windowed := answerwindow.FromContext(ctx) != nil
+	for {
+		if windowed {
+			if err := eventbus.PreparePublication(ctx); err != nil {
+				failed("control_input_before_live_proof", time.Now(), err)
+				return m.failLocked(store, session, message, service, err)
+			}
+		}
+		started = time.Now()
+		if err := m.liveProofMeasured(store, session, message); err != nil {
+			failed("live_proof", started, err)
+			return m.failLocked(store, session, message, service, err)
+		}
+		started = time.Now()
+		err = eventbus.CommitPublication(ctx, func() error {
+			return m.appendMeasured(ctx, session, message, event)
+		})
+		if eventbus.NeedsFreshPublicationProof(ctx, err) {
+			continue // Nothing was written; refresh the queue, then redo the final live proof.
+		}
+		if err != nil {
+			failed("source_append", started, err)
+			return m.failLocked(store, session, message, service, err)
+		}
+		return nil
 	}
-	started = time.Now()
-	err = eventbus.CommitPublication(ctx, func() error {
-		return m.appendMeasured(ctx, session, message, event)
-	})
-	if err != nil {
-		failed("source_append", started, err)
-		return m.failLocked(store, session, message, service, err)
-	}
-	return nil
 }
 
 // failLocked seals a scoped stream whose source proof cannot be verified. The
@@ -410,6 +426,13 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 	for _, err := range cause {
 		denied = denied || errors.Is(err, access.ErrForbidden) || errors.Is(err, access.ErrUnauthorized) ||
 			access.IsNonTimeoutWebKnowledgeCoverageFailure(err)
+	}
+	if denied || access.IsWebKnowledgeAuthorizationDenial(causes) {
+		m.stream.pendingInputDenied.Store(true)
+		m.stream.pendingInputFailure.Store(false)
+	}
+	if !m.stream.pendingInputDenied.Load() && errors.Is(causes, answerwindow.ErrPendingInput) {
+		m.stream.pendingInputFailure.Store(true)
 	}
 	// Only a pending frame cancelled by its own verified phase timer can
 	// leave the authorization parent alive for the existing bounded finalizer.

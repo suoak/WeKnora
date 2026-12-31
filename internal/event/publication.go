@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/Tencent/WeKnora/internal/answerwindow"
 )
 
 // All publication state lives in server-owned contexts. It is never carried
@@ -211,6 +213,7 @@ type publicationFrame struct {
 	phaseOnly bool
 	writing   bool
 	published bool
+	control   *answerwindow.Proof
 }
 
 // PublicationContext binds one frame to its actual operation deadline while
@@ -249,6 +252,45 @@ func CheckPublication(ctx context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.check(ctx)
+}
+
+// PreparePublication refreshes control input before the final live permission
+// proof. It must never be called between that proof and its source append.
+func PreparePublication(ctx context.Context) error {
+	committed, _ := ctx.Value(answerCommittedKey{}).(bool)
+	if window := answerwindow.FromContext(ctx); window != nil {
+		if committed {
+			if err := window.CheckLocal(); err != nil {
+				return err
+			}
+		} else {
+			proof, err := window.BeginProof()
+			if err != nil {
+				return err
+			}
+			if f, _ := ctx.Value(publicationKey{}).(*publicationFrame); f != nil {
+				f.mu.Lock()
+				f.control = proof
+				f.mu.Unlock()
+			}
+		}
+	}
+	return CheckPublication(ctx)
+}
+
+// NeedsFreshPublicationProof accepts only a still-unsubmitted source frame.
+// It never retries a failed authorization or a write with an uncertain result.
+func NeedsFreshPublicationProof(ctx context.Context, err error) bool {
+	if err != answerwindow.ErrFreshSnapshotRequired {
+		return false
+	}
+	f, _ := ctx.Value(publicationKey{}).(*publicationFrame)
+	if f == nil {
+		return false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return !f.writing && !f.published
 }
 
 // CheckSynthesisEvidencePublication runs after the evidence provider's live
@@ -306,6 +348,23 @@ func (f *publicationFrame) check(ctx context.Context) error {
 // unsubmitted timeout. A successful append remains published if time expires
 // while its acknowledgement is returning.
 func CommitPublication(ctx context.Context, appendFrame func() error) error {
+	committed, _ := ctx.Value(answerCommittedKey{}).(bool)
+	if window := answerwindow.FromContext(ctx); window != nil {
+		f, _ := ctx.Value(publicationKey{}).(*publicationFrame)
+		var proof *answerwindow.Proof
+		if f != nil {
+			f.mu.Lock()
+			proof = f.control
+			f.mu.Unlock()
+		}
+		check := window.CheckLocal
+		if !committed && proof != nil {
+			check = proof.CheckLocal
+		}
+		if err := check(); err != nil {
+			return err
+		}
+	}
 	f, _ := ctx.Value(publicationKey{}).(*publicationFrame)
 	if f == nil {
 		return appendFrame()

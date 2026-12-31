@@ -12,6 +12,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/agent/skills"
 	agenttoken "github.com/Tencent/WeKnora/internal/agent/token"
 	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
+	"github.com/Tencent/WeKnora/internal/answerwindow"
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/common"
 	appconfig "github.com/Tencent/WeKnora/internal/config"
@@ -432,7 +433,16 @@ func (e *AgentEngine) Execute(
 		if errorCode == "" || errorCode == "unknown" {
 			errorCode = ""
 		}
-		e.eventBus.Emit(ctx, event.Event{
+		errorCtx := ctx
+		if errors.Is(err, answerwindow.ErrPendingInput) && !isNonTimeoutAccessDenied(err) {
+			errorCtx = event.WithPendingInputFailure(ctx)
+		}
+		if isNonTimeoutAccessDenied(err) && !event.IsPublicationFailure(err) {
+			// Producer failures keep their own raw provenance; their public
+			// Forbidden mapping alone cannot turn pending input into revocation.
+			errorCtx = event.WithPendingInputDenial(errorCtx)
+		}
+		if emitErr := e.eventBus.Emit(errorCtx, event.Event{
 			ID:        generateEventID("error"),
 			Type:      event.EventError,
 			SessionID: sessionID,
@@ -447,7 +457,9 @@ func (e *AgentEngine) Execute(
 				ToolCalls:      failure.ToolCalls,
 				DurationMs:     failure.DurationMs,
 			},
-		})
+		}); emitErr != nil {
+			err = errors.Join(err, emitErr) // Never replace the original cause or lose a real denial.
+		}
 		finishAgentSpan(agentSpan, state, err)
 		return nil, err
 	}
@@ -544,10 +556,16 @@ type loopGuards struct {
 // while the engine continues. truncated rides along on the marker because an
 // answer streamed live only finds out about the completion cap at the close.
 func (e *AgentEngine) closeAnswerStream(ctx context.Context, sessionID, answerID string, truncated bool) {
+	_ = e.closeAnswerStreamChecked(ctx, sessionID, answerID, truncated)
+}
+
+func (e *AgentEngine) closeAnswerStreamChecked(ctx context.Context,
+	sessionID, answerID string, truncated bool,
+) error {
 	if e.eventBus == nil || answerID == "" {
-		return
+		return nil
 	}
-	_ = e.eventBus.Emit(ctx, event.Event{
+	err := e.eventBus.Emit(ctx, event.Event{
 		ID:        answerID,
 		Type:      event.EventAgentFinalAnswer,
 		SessionID: sessionID,
@@ -557,6 +575,10 @@ func (e *AgentEngine) closeAnswerStream(ctx context.Context, sessionID, answerID
 			Truncated: truncated,
 		},
 	})
+	if failure := event.PublicationFailure(ctx); failure != nil {
+		return failure
+	}
+	return err
 }
 
 // finishStalledTurn ends a turn that a guard stopped rather than the model.
@@ -834,6 +856,9 @@ loop:
 		if iterErr != nil && turn.synthesis != synthesisIdle {
 			// An error-recovery synthesis already spent this turn's sole attempt.
 			// Its failure must not be reinterpreted as permission for another one.
+			if isNonTimeoutAccessDenied(iterErr) {
+				return state, iterErr
+			}
 			if err := ctx.Err(); err != nil {
 				return state, err
 			}
@@ -1245,7 +1270,35 @@ func (e *AgentEngine) runReActIteration(
 		// complete before synthesis can be admitted.
 		ctx = decisionCtx
 	} else {
+		retrievalCtx := ctx
+		streamCtx, window := e.ordinaryAnswerContext(ctx, parentCtx, &guards.retrieval,
+			sessionID, assistantMessageID)
+		if window != nil {
+			ctx = streamCtx
+			defer func() {
+				if window.NoFurtherRequests() {
+					turn := executionFromContext(ctx)
+					turn.finishSynthesis(retErr)
+				}
+				window.Close()
+			}()
+		}
 		resp, err = e.callLLMWithRetry(ctx, messagesPtr, tools, state, query, state.CurrentRound, sessionID)
+		if window != nil {
+			if window.NoFurtherRequests() {
+				if err != nil {
+					return iterOutcomeBreak, err
+				}
+				if failure := window.Check(); failure != nil {
+					return iterOutcomeBreak, failure
+				}
+				if resp == nil || len(resp.ToolCalls) != 0 || !isNaturalStopFinishReason(resp.FinishReason) {
+					return iterOutcomeBreak, errIncompleteAgentTurn
+				}
+			} else {
+				ctx = retrievalCtx
+			}
+		}
 	}
 	if err != nil {
 		retErr = err
@@ -1260,7 +1313,9 @@ func (e *AgentEngine) runReActIteration(
 	// the window. Compacting and retrying once turns that into a recovered
 	// round instead of a wasted one. Once per turn: if the retry overflows
 	// too, the problem is not the history size.
-	if !decisionRound && !e.overflowRecovered && e.responseHitContextLimit(resp) {
+	window := answerwindow.FromContext(ctx)
+	continuingAnswer := window != nil && window.Locked()
+	if !decisionRound && !continuingAnswer && !e.overflowRecovered && e.responseHitContextLimit(resp) {
 		e.overflowRecovered = true
 		logger.Warnf(ctx, "[Agent][Round-%d] Response hit the context window (finish=%s, "+
 			"completion=%d of %d requested); compacting and retrying once",
@@ -1437,7 +1492,7 @@ func (e *AgentEngine) runReActIteration(
 		// Content-filter stops are terminal and do not take this path.
 		// Past MaxIterations only the first inject gets an extra round;
 		// anything after that stays in the queue for a follow-up turn.
-		if response.FinishReason != "content_filter" {
+		if response.FinishReason != "content_filter" && !continuingAnswer {
 			nextRound := state.CurrentRound + 1
 			canContinue := e.withinIterationBudget(nextRound) || e.steerOverruns < maxSteerOverruns
 			if canContinue {
@@ -1469,12 +1524,23 @@ func (e *AgentEngine) runReActIteration(
 			return iterOutcomeBreak, err
 		}
 		if err := parentCtx.Err(); err != nil {
+			state.KnowledgeRefs = nil
 			return iterOutcomeBreak, err
 		}
 		state.FinalAnswer = verdict.finalAnswer
 		state.IsComplete = true
 		state.RoundSteps = append(state.RoundSteps, verdict.step)
-		e.closeAnswerStream(event.AnswerCommitted(ctx), sessionID, verdict.answerID, verdict.truncated)
+		if continuingAnswer {
+			if err := e.closeAnswerStreamChecked(event.AnswerCommitted(ctx),
+				sessionID, verdict.answerID, verdict.truncated); err != nil {
+				state.IsComplete = false
+				state.FinalAnswer = ""
+				state.KnowledgeRefs = nil
+				return iterOutcomeBreak, err
+			}
+		} else {
+			e.closeAnswerStream(event.AnswerCommitted(ctx), sessionID, verdict.answerID, verdict.truncated)
+		}
 		return iterOutcomeBreak, nil
 	}
 

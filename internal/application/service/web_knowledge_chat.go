@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/Tencent/WeKnora/internal/answerwindow"
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/models/rerank"
@@ -80,8 +81,15 @@ func (c *webKnowledgeGuardedChat) ChatStream(ctx context.Context, messages []cha
 	opts *chat.ChatOptions,
 ) (<-chan types.StreamResponse, error) {
 	lifetime := synthesistiming.Start(ctx, synthesistiming.GuardStream)
+	if err := answerwindow.CheckContext(ctx); err != nil {
+		lifetime.End(err)
+		return nil, err
+	}
 	if err := validateWebModelEvidence(ctx); err != nil {
 		lifetime.End(err)
+		if window := answerwindow.FromContext(ctx); window != nil {
+			window.Reject(err)
+		}
 		return nil, err
 	}
 	providerCtx, cancel := context.WithCancel(ctx)
@@ -110,28 +118,65 @@ func (c *webKnowledgeGuardedChat) ChatStream(ctx context.Context, messages []cha
 					streamErr = ctx.Err()
 					return
 				}
+				var controlProof *answerwindow.Proof
+				if window := answerwindow.FromContext(ctx); window != nil {
+					if len(chunk.ToolCalls) != 0 || chunk.ResponseType == types.ResponseTypeToolCall {
+						if err := window.Tools(); err != nil {
+							streamErr = err
+							return
+						}
+					}
+					var err error
+					controlProof, err = window.BeginProof()
+					if err != nil {
+						streamErr = err
+						return
+					}
+				}
 				synthesistiming.Observe(ctx, synthesistiming.FirstGuardFrame)
 				if chunk.ResponseType == types.ResponseTypeAnswer && chunk.Content != "" {
 					synthesistiming.Observe(ctx, synthesistiming.FirstGuardContent)
 				}
-				if err := validateWebModelEvidenceAt(providerCtx, synthesistiming.GuardValidateFrame); err != nil {
-					streamErr = err
-					cancel()
-					message := "Knowledge access changed; this answer was stopped. Please retry."
-					if errors.Is(err, access.ErrWebKnowledgeCoverageIncomplete) {
-						message = "Authorized knowledge coverage is incomplete; this answer was stopped. Please retry."
+				for {
+					if err := validateWebModelEvidenceAt(providerCtx, synthesistiming.GuardValidateFrame); err != nil {
+						streamErr = err
+						if window := answerwindow.FromContext(ctx); window != nil {
+							window.Reject(err)
+						}
+						cancel()
+						message := "Knowledge access changed; this answer was stopped. Please retry."
+						if errors.Is(err, access.ErrWebKnowledgeCoverageIncomplete) {
+							message = "Authorized knowledge coverage is incomplete; " +
+								"this answer was stopped. Please retry."
+						}
+						send := synthesistiming.Start(ctx, synthesistiming.GuardSend)
+						select {
+						case out <- types.StreamResponse{
+							ResponseType: types.ResponseTypeError, Done: true,
+							Content: message, FinishReason: types.FinishReasonIncomplete,
+						}:
+							send.End(nil)
+						case <-ctx.Done():
+							send.End(ctx.Err())
+						}
+						return
 					}
-					send := synthesistiming.Start(ctx, synthesistiming.GuardSend)
-					select {
-					case out <- types.StreamResponse{
-						ResponseType: types.ResponseTypeError, Done: true,
-						Content: message, FinishReason: types.FinishReasonIncomplete,
-					}:
-						send.End(nil)
-					case <-ctx.Done():
-						send.End(ctx.Err())
+					if window := answerwindow.FromContext(ctx); window != nil && controlProof != nil {
+						if err := controlProof.CheckLocal(); err != nil {
+							if err == answerwindow.ErrFreshSnapshotRequired {
+								var err error
+								controlProof, err = window.BeginProof()
+								if err != nil {
+									streamErr = err
+									return
+								}
+								continue // Queue refresh is followed by a new full live proof.
+							}
+							streamErr = err
+							return
+						}
 					}
-					return
+					break
 				}
 				send := synthesistiming.Start(ctx, synthesistiming.GuardSend)
 				select {

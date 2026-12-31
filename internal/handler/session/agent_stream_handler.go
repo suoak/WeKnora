@@ -694,6 +694,13 @@ func (h *AgentStreamHandler) handleError(ctx context.Context, evt event.Event) e
 
 	// Record safe failure metadata for the single terminal write and ignore
 	// duplicate error emissions from engine/service layers.
+	if s := h.streamContext; s != nil {
+		if event.HasPendingInputDenial(ctx) || data.ErrorCode == "access_denied" &&
+			!s.pendingInputFailure.Load() && !event.HasPendingInputFailure(ctx) {
+			s.pendingInputDenied.Store(true)
+			s.pendingInputFailure.Store(false)
+		}
+	}
 	duplicate := h.errorEmitted && h.failureTerminal != nil
 	if !duplicate {
 		h.errorEmitted = true
@@ -710,6 +717,9 @@ func (h *AgentStreamHandler) handleError(ctx context.Context, evt event.Event) e
 	}
 	if s := h.streamContext; s != nil {
 		s.setFailureTerminal(h.failureTerminal)
+		if event.HasPendingInputFailure(ctx) && !s.pendingInputDenied.Load() {
+			s.pendingInputFailure.Store(true)
+		}
 	}
 
 	// Append error event to stream

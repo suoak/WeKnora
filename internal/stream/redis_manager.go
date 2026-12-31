@@ -176,7 +176,7 @@ func (r *RedisStreamManager) AppendSteerEvents(
 	if err := steerAppendUnique.Run(ctx, r.client, []string{key}, args...).Err(); err != nil {
 		return fmt.Errorf("failed to append steer events to Redis: %w", err)
 	}
-	_ = r.client.Expire(ctx, r.buildLiveRunKey(sessionID), r.ttl).Err()
+	r.touchLiveRun(ctx, sessionID)
 	return nil
 }
 
@@ -458,6 +458,7 @@ func (r *RedisStreamManager) touchLiveRun(ctx context.Context, sessionID string)
 		return
 	}
 	_ = r.client.Expire(ctx, r.buildLiveRunKey(sessionID), r.ttl).Err()
+	_ = r.client.Expire(ctx, r.pendingStateKey(sessionID), r.ttl).Err()
 }
 
 // clearLiveRunCAS deletes the marker only when it still names the run being
@@ -527,7 +528,7 @@ func (r *RedisStreamManager) DropMessageStreams(
 			return err
 		}
 	}
-	return nil
+	return r.dropPendingReceipt(ctx, sessionID, wantLive)
 }
 
 // Close closes the Redis connection

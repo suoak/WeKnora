@@ -139,6 +139,44 @@ func (s *steerSink) PollSteer(
 	return out, total, nil
 }
 
+// HasPendingSteer is an optional strict, non-consuming snapshot for same-stream
+// continuation. The engine uses its own absolute deadline, never event times.
+// The original PollSteer remains the sole consumer and retains delivery rules.
+func (s *steerSink) HasPendingSteer(ctx context.Context, sessionID, messageID string) (bool, error) {
+	reader, ok := s.streamManager.(interface {
+		ReadSteerEventsStrict(context.Context, string, string) ([]interfaces.StreamEvent, error)
+	})
+	if !ok {
+		return false, fmt.Errorf("strict steer snapshot unavailable")
+	}
+	events, err := reader.ReadSteerEventsStrict(ctx, sessionID, messageID)
+	if err != nil {
+		return false, err
+	}
+	for _, evt := range events {
+		if raw, present := evt.Data["delivery"]; present && raw != steerDeliveryInject && raw != steerDeliveryAfter {
+			return false, fmt.Errorf("queued steer delivery is uncertain")
+		}
+		if raw, present := evt.Data[steerDataConsumed]; present {
+			if _, valid := raw.(bool); !valid {
+				return false, fmt.Errorf("queued steer consumption is uncertain")
+			}
+		}
+		if steerDeliveryOfEvent(evt) == steerDeliveryAfter || s.hasInjected(evt.ID) || steerEventConsumed(evt) {
+			continue
+		}
+		if s.assistantMessage != nil {
+			scope, err := steerKnowledgeScope(evt.Data)
+			if err != nil || (scope != nil &&
+				!knowledgeScopesEquivalent(scope, s.assistantMessage.ExecutionContext.KnowledgeScope)) {
+				return false, fmt.Errorf("queued knowledge scope differs from the running turn")
+			}
+		}
+		return true, nil
+	}
+	return false, ctx.Err()
+}
+
 func (s *steerSink) hasInjected(id string) bool {
 	if id == "" {
 		return false
@@ -331,7 +369,7 @@ func (s *steerSink) LastPersistedUserMessageID() string {
 // SteerMessage would answer new_run and the client would POST a second AgentQA
 // while the first is still generating.
 func (h *Handler) liveAgentRun(ctx context.Context, sessionID string) (string, error) {
-	assistantID, _, err := h.streamManager.GetLiveRun(ctx, sessionID)
+	assistantID, requestID, err := h.streamManager.GetLiveRun(ctx, sessionID)
 	if err != nil {
 		return "", err
 	}
@@ -343,9 +381,13 @@ func (h *Handler) liveAgentRun(ctx context.Context, sessionID string) (string, e
 	if err != nil {
 		return "", err
 	}
+	if err := h.retainPendingSource(ctx, sessionID, assistantID, requestID, msg); err != nil {
+		return "", err
+	}
 	if msg == nil || msg.IsCompleted {
-		if err := h.streamManager.ClearLiveRun(ctx, sessionID, assistantID); err != nil {
+		if err := h.releaseAgentMarker(ctx, sessionID, assistantID, requestID); err != nil {
 			logger.Warnf(ctx, "stale live run cleanup failed for session %s: %v", sessionID, err)
+			return "", err
 		}
 		return "", nil
 	}
@@ -359,6 +401,10 @@ func (h *Handler) resolveLiveAgentRun(ctx context.Context, c *gin.Context, sessi
 	assistantID, err := h.liveAgentRun(ctx, sessionID)
 	if err != nil {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{"session_id": sessionID})
+		if conflict, ok := err.(*errors.AppError); ok && conflict.Code == errors.ErrConflict {
+			_ = c.Error(conflict)
+			return "", false
+		}
 		_ = c.Error(errors.NewServiceUnavailableError("Failed to look up running turn"))
 		return "", false
 	}
@@ -742,9 +788,14 @@ func (h *Handler) ListSteerMessages(c *gin.Context) {
 		return
 	}
 
-	if _, err := h.sessionService.GetOwnedSession(ctx, sessionID); err != nil {
+	owned, err := h.sessionService.GetOwnedSession(ctx, sessionID)
+	if err != nil {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{"session_id": sessionID})
 		_ = c.Error(errors.NewNotFoundError("Session not found"))
+		return
+	}
+
+	if h.listRetainedPending(ctx, c, owned) {
 		return
 	}
 
@@ -881,34 +932,16 @@ func (h *Handler) discardSteerBacklog(
 		len(backlog), sessionID)
 }
 
-// kickNextRunFromSteerBacklog drains steer messages that arrived after the
-// loop could no longer inject them (final answer already streaming, max
-// iterations reached, or a user stop) and starts a follow-up run with the
-// first message as its query. Remaining messages stay queued on the NEW run's
-// steer sub-list, so the follow-up run injects them at its own round
-// boundaries.
-//
-// The follow-up is published as the session's live run before this function
-// returns, so the finished run's subsequent ClearLiveRun cannot open a
-// window where POST /steer answers new_run. executeQA is started afterwards
-// and skips message creation that claimNextSteerFollowUp already did.
-//
-// Runs on the executeQA teardown path with a WithoutCancel context, so a
-// user-initiated stop doesn't cancel the follow-up run.
-func (h *Handler) kickNextRunFromSteerBacklog(
-	ctx context.Context,
-	prevReqCtx *qaRequestContext,
-	prevStreamCtx *sseStreamContext,
-) bool {
-	followUp, ok := h.claimNextSteerFollowUp(ctx, prevReqCtx, prevStreamCtx)
-	if !ok {
-		followUp, ok = h.claimNextSteerFollowUp(ctx, prevReqCtx, prevStreamCtx)
-	}
-	if !ok {
-		return false
-	}
-
+// Start only a follow-up already admitted and claimed by the QA teardown.
+func (h *Handler) startSteerFollowUp(ctx context.Context, followUp *qaRequestContext) {
 	go func() {
+		if followUp.pendingHandoffCancel != nil {
+			defer followUp.pendingHandoffCancel()
+			defer h.finishPendingExit(context.WithoutCancel(followUp.ctx), followUp)
+			if followUp.ctx.Err() != nil {
+				return
+			}
+		}
 		defer func() {
 			if r := recover(); r != nil {
 				logger.Errorf(ctx, "steer follow-up run panicked: %v", r)
@@ -916,7 +949,6 @@ func (h *Handler) kickNextRunFromSteerBacklog(
 		}()
 		h.executeQA(followUp, qaModeAgent, false)
 	}()
-	return true
 }
 
 // claimNextSteerFollowUp persists the follow-up turn and SetLiveRun's it so
@@ -958,6 +990,8 @@ func (h *Handler) claimNextSteerFollowUp(
 
 	followUp := *prevReqCtx
 	followUp.ctx = ctx
+	followUp.pendingHandoffCancel = nil // Only a fresh trusted atomic handoff may install this capability.
+	followUp.pendingLifecycleKey, followUp.pendingLifecycleToken = nil, ""
 	followUp.query = first.Content
 	followUp.userInput = first.Content
 	followUp.requestID = uuid.New().String()
