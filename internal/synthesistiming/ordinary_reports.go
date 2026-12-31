@@ -36,7 +36,7 @@ func BeginOrdinaryReports(ctx context.Context) (context.Context, *OrdinaryReport
 	return context.WithValue(ctx, ordinaryReportsKey{}, r), r
 }
 
-// DeferOrdinaryReports gives direct engine callers the original synchronous
+// DeferOrdinaryReports gives direct loop callers the original synchronous
 // delivery, but only after all loop decisions and completion events. A QA-owned
 // collector defers delivery further, until its caller has persisted the turn.
 func DeferOrdinaryReports(ctx context.Context) (context.Context, func()) {
@@ -45,6 +45,16 @@ func DeferOrdinaryReports(ctx context.Context) (context.Context, func()) {
 	}
 	r := &OrdinaryReports{}
 	return context.WithValue(ctx, ordinaryReportsKey{}, r), func() { logOrdinaryBatch(r.take()) }
+}
+
+// DeferAsyncOrdinaryReports isolates the public engine's complete call from log
+// sinks. A QA-owned collector keeps ownership through its later persistence.
+func DeferAsyncOrdinaryReports(ctx context.Context) (context.Context, func()) {
+	if r, _ := ctx.Value(ordinaryReportsKey{}).(*OrdinaryReports); r != nil {
+		return ctx, func() {}
+	}
+	ctx, reports := BeginOrdinaryReports(ctx)
+	return ctx, reports.SubmitOrdinaryReports
 }
 
 // RecordOrdinaryReport copies fixed fields without logging or external I/O.

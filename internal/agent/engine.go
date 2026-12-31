@@ -335,6 +335,8 @@ func (e *AgentEngine) Execute(
 	llmContext []chat.Message,
 	imageURLs ...[]string,
 ) (*types.AgentState, error) {
+	ctx, submitOrdinaryReports := synthesistiming.DeferAsyncOrdinaryReports(ctx)
+	defer submitOrdinaryReports()
 	logger.Infof(ctx, "[Agent] Starting execution: session=%s, message=%s, query_len=%d, context_msgs=%d",
 		sessionID, messageID, len(query), len(llmContext))
 	// Ensure tools are cleaned up after execution
