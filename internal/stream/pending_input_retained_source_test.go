@@ -119,3 +119,59 @@ func TestPendingInputChainStopKeepsCompletedSourceFrames(t *testing.T) {
 		}
 	}
 }
+
+func TestPendingInputRedisRetainedExitMergesReadToStopRace(t *testing.T) {
+	for _, order := range []string{"exit_read_then_stop", "stop_read_then_exit"} {
+		t.Run(order, func(t *testing.T) {
+			left, right := pendingLifecycleStores(t, "redis")
+			a, b := left.(*RedisStreamManager), right.(*RedisStreamManager)
+			ctx := t.Context()
+			key := interfaces.PendingInputKey{
+				TenantID: 9007199254741027, OwnerID: "owner", SessionID: "s", SourceMessage: "m", SourceRun: "r",
+			}
+			require.NoError(t, a.SetLiveRun(ctx, "s", "m", "r"))
+			require.NoError(t, a.AppendSteerEvents(ctx, "s", "m", []interfaces.StreamEvent{{
+				ID: "first", Type: types.ResponseTypeSteer, Content: "pending task",
+				Data: map[string]interface{}{"delivery": "after"},
+			}}))
+			exiter, supported := any(a).(interface {
+				RetainPendingInputSourceExit(context.Context, interfaces.PendingInputKey) error
+			})
+			require.True(t, supported)
+			exit := func() error { return exiter.RetainPendingInputSourceExit(ctx, key) }
+			stop := func() error {
+				_, handled, err := b.StopPendingInput(ctx, key, interfaces.StreamEvent{
+					ID: "stop", Type: types.ResponseType("stop"), Done: true,
+				})
+				if err == nil && !handled {
+					return errPendingHandoff
+				}
+				return err
+			}
+			hook := &exitStopReadHook{command: "get", key: a.pendingStateKey("s")}
+			if order == "exit_read_then_stop" {
+				hook.after = stop
+				a.client.AddHook(hook)
+				hook.armed.Store(true)
+				require.NoError(t, exit())
+			} else {
+				hook.after = exit
+				b.client.AddHook(hook)
+				hook.armed.Store(true)
+				require.NoError(t, stop())
+			}
+			require.EqualValues(t, 1, hook.hits.Load())
+			require.NoError(t, hook.observed)
+			confirmPendingStop(t, b, key, "")
+			state, err := b.LookupPendingInput(ctx, "s")
+			require.NoError(t, err)
+			require.NotNil(t, state)
+			require.Equal(t, key, state.Key)
+			require.True(t, receiptExitRecorded(t, b, state))
+			live, run, err := a.GetLiveRun(ctx, "s")
+			require.NoError(t, err)
+			require.Empty(t, live)
+			require.Empty(t, run)
+		})
+	}
+}
