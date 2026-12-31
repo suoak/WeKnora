@@ -25,12 +25,16 @@ import (
 )
 
 type publicationTraceControl struct {
-	mode        string
-	entered     chan context.Context
-	release     chan struct{}
-	queries     atomic.Int64
-	interrupted chan time.Time
+	mode          string
+	entered       chan context.Context
+	release       chan struct{}
+	queries       atomic.Int64
+	interrupted   chan time.Time
+	driverEntered chan context.Context
+	driverRelease chan struct{}
 }
+
+type publicationTraceCancelKey struct{}
 
 type publicationTraceConnector struct{ control *publicationTraceControl }
 
@@ -56,6 +60,17 @@ func (publicationTraceConn) Prepare(string) (driver.Stmt, error) {
 
 func (c publicationTraceConn) QueryContext(ctx context.Context, _ string, _ []driver.NamedValue) (driver.Rows, error) {
 	c.control.queries.Add(1)
+	if c.control.mode == "independent_child_late" {
+		cancel, ok := ctx.Value(publicationTraceCancelKey{}).(context.CancelFunc)
+		if !ok {
+			return nil, errors.New("missing child cancel fixture")
+		}
+		cancel()
+		c.control.driverEntered <- ctx
+		<-c.control.driverRelease
+		c.control.interrupted <- time.Now()
+		return nil, ctx.Err()
+	}
 	if c.control.mode == "overall" {
 		<-ctx.Done()
 		c.control.interrupted <- time.Now()
@@ -82,9 +97,10 @@ func (l publicationTraceLogger) Trace(ctx context.Context, begin time.Time,
 
 type publicationRegularKB struct {
 	interfaces.KnowledgeBaseService
-	fallback streamProofKBs
-	armed    *atomic.Bool
-	child    bool
+	fallback  streamProofKBs
+	armed     *atomic.Bool
+	child     bool
+	childLate bool
 }
 
 func (s publicationRegularKB) GetKnowledgeBaseByIDOnly(ctx context.Context, id string) (*types.KnowledgeBase, error) {
@@ -93,17 +109,23 @@ func (s publicationRegularKB) GetKnowledgeBaseByIDOnly(ctx context.Context, id s
 	}
 	if s.child {
 		child, cancel := context.WithCancel(ctx)
-		cancel()
-		ctx = child
+		defer cancel()
+		if s.childLate {
+			ctx = context.WithValue(child, publicationTraceCancelKey{}, cancel)
+		} else {
+			cancel()
+			ctx = child
+		}
 	}
 	return s.KnowledgeBaseService.GetKnowledgeBaseByIDOnly(ctx, id)
 }
 
 type publicationRegularDocument struct {
 	interfaces.KnowledgeService
-	fallback streamProofDocuments
-	armed    *atomic.Bool
-	child    bool
+	fallback  streamProofDocuments
+	armed     *atomic.Bool
+	child     bool
+	childLate bool
 }
 
 func (s publicationRegularDocument) GetKnowledgeByIDOnly(ctx context.Context, id string) (*types.Knowledge, error) {
@@ -112,24 +134,31 @@ func (s publicationRegularDocument) GetKnowledgeByIDOnly(ctx context.Context, id
 	}
 	if s.child {
 		child, cancel := context.WithCancel(ctx)
-		cancel()
-		ctx = child
+		defer cancel()
+		if s.childLate {
+			ctx = context.WithValue(child, publicationTraceCancelKey{}, cancel)
+		} else {
+			cancel()
+			ctx = child
+		}
 	}
 	return s.KnowledgeService.GetKnowledgeByIDOnly(ctx, id)
 }
 
 func TestPublicationRegularGormTraceCannotCreateReadProvenance(t *testing.T) {
 	for _, kind := range []string{"kb", "document"} {
-		for _, mode := range []string{"early_sql", "overall", "independent_child"} {
+		for _, mode := range []string{"early_sql", "overall", "independent_child", "independent_child_late"} {
 			t.Run(kind+"/"+mode, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					h, root, s, messages, base, _, refs := scopedStreamFixture(t)
 					control := &publicationTraceControl{
 						mode: mode, entered: make(chan context.Context, 1), release: make(chan struct{}),
-						interrupted: make(chan time.Time, 1),
+						interrupted:   make(chan time.Time, 1),
+						driverEntered: make(chan context.Context, 1), driverRelease: make(chan struct{}),
 					}
-					var release sync.Once
+					var release, releaseDriver sync.Once
 					defer release.Do(func() { close(control.release) })
+					defer releaseDriver.Do(func() { close(control.driverRelease) })
 					// Real ordinary GORM repositories construct against SQLite, then
 					// use an instrumented database/sql driver only for the failed First.
 					template, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: gormlog.Discard})
@@ -150,12 +179,14 @@ func TestPublicationRegularGormTraceCannotCreateReadProvenance(t *testing.T) {
 					if kind == "kb" {
 						h.knowledgebaseService = publicationRegularKB{
 							KnowledgeBaseService: kbService, fallback: h.knowledgebaseService.(streamProofKBs),
-							armed: &armed, child: mode == "independent_child",
+							armed: &armed, child: mode == "independent_child" || mode == "independent_child_late",
+							childLate: mode == "independent_child_late",
 						}
 					} else {
 						h.knowledgeService = publicationRegularDocument{
 							KnowledgeService: docService, fallback: h.knowledgeService.(streamProofDocuments),
-							armed: &armed, child: mode == "independent_child",
+							armed: &armed, child: mode == "independent_child" || mode == "independent_child_late",
+							childLate: mode == "independent_child_late",
 						}
 					}
 					parent, cancel := context.WithCancel(root)
@@ -191,6 +222,7 @@ func TestPublicationRegularGormTraceCannotCreateReadProvenance(t *testing.T) {
 					resultRead := false
 					defer func() {
 						release.Do(func() { close(control.release) })
+						releaseDriver.Do(func() { close(control.driverRelease) })
 						cancel()
 						if !resultRead {
 							select {
@@ -200,6 +232,18 @@ func TestPublicationRegularGormTraceCannotCreateReadProvenance(t *testing.T) {
 							}
 						}
 					}()
+					if mode == "independent_child_late" {
+						select {
+						case child := <-control.driverEntered:
+							require.ErrorIs(t, context.Cause(child), context.Canceled)
+							require.NoError(t, phase.Err())
+							require.Equal(t, start.Add(9*time.Second), time.Now())
+						case <-time.After(time.Second):
+							t.Fatal("the real driver did not observe the independent child cancellation")
+						}
+						time.Sleep(time.Until(start.Add(13 * time.Second)))
+						releaseDriver.Do(func() { close(control.driverRelease) })
+					}
 					var queryCtx context.Context
 					select {
 					case queryCtx = <-control.entered:
@@ -212,6 +256,9 @@ func TestPublicationRegularGormTraceCannotCreateReadProvenance(t *testing.T) {
 					traceAt := time.Now()
 					if mode == "overall" {
 						require.Equal(t, start.Add(12*time.Second), traceAt)
+					} else if mode == "independent_child_late" {
+						require.Equal(t, start.Add(13*time.Second), traceAt)
+						require.ErrorIs(t, context.Cause(queryCtx), context.Canceled)
 					} else {
 						require.Equal(t, start.Add(9*time.Second), traceAt)
 						require.NoError(t, phase.Err(), "the real phase was still healthy when the error occurred")
