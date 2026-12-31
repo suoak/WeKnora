@@ -50,7 +50,9 @@ func (m *ordinaryCoalesceChat) ChatStream(ctx context.Context, _ []chat.Message,
 }
 
 func ordinaryCoalesceFrames() (string, []types.StreamResponse) {
-	body := []rune(strings.Repeat("合", 500) + `<ref id="c1"/>`)
+	// This performance-only input is visible prose, not an unregistered private
+	// citation handle. Protocol filtering has its own exact-text regression.
+	body := []rune(strings.Repeat("合", 514))
 	body = append(body, []rune(strings.Repeat("。", 524-len(body)))...)
 	frames := make([]types.StreamResponse, 0, 25)
 	for i := 0; i < 24; i++ {
