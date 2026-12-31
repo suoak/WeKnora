@@ -24,7 +24,7 @@ var ErrScopedStreamEvidencePending = errors.New("scoped stream evidence pending"
 func AuthorizeScopedMessageStream(
 	ctx context.Context, message *types.Message, deps WebScopedMessageDeps,
 ) (context.Context, *WebKnowledgeReadScope, error) {
-	diag := proofDiagnostics{enabled: true, notFound: deps.StreamProofNotFound}
+	diag := proofDiagnostics{enabled: true, notFound: deps.StreamProofNotFound, preserveReadCause: true}
 
 	if message == nil || message.ExecutionContext.KnowledgeScope == nil {
 		diag.failure(ctx, stepMessage, detailInvalidShape, ErrForbidden)

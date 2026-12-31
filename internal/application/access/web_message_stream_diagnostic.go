@@ -44,8 +44,9 @@ const (
 // failure sites. Each site reports once, before wrappers normalize its error.
 // Successful steps have no diagnostic work.
 type proofDiagnostics struct {
-	enabled  bool
-	notFound func(error) bool
+	enabled           bool
+	notFound          func(error) bool
+	preserveReadCause bool
 }
 
 func (d proofDiagnostics) failure(ctx context.Context, step proofStep, detail proofDetail, cause error) {

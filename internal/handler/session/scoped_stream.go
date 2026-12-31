@@ -43,6 +43,10 @@ func scopedStreamErrorMessage(terminal *types.MessageExecutionTerminal) string {
 		}
 		return "Final answer generation failed; please retry."
 	case "deadline_exceeded":
+		if terminal.DeadlineOrigin == "retrieval_overall" {
+			return "This turn reached its time limit; " +
+				"please retry with a narrower question or fewer selected documents."
+		}
 		return "This turn timed out before completion; please retry."
 	default:
 		return scopedStreamRetry
@@ -396,6 +400,9 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 		}
 		started = time.Now()
 		if err := m.liveProofMeasured(store, session, message); err != nil {
+			if readCause, at := access.StreamReadInterruptionCause(err); readCause != nil {
+				err = eventbus.BindOverallPublicationReadDeadline(ctx, readCause, at)
+			}
 			failed("live_proof", started, err)
 			return m.failLocked(store, session, message, service, err)
 		}
@@ -414,12 +421,28 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 	}
 }
 
+// A guard or strict input decision can fail while this publication's query is
+// blocked. Only the pure server deadline may specialize a failed read. This is
+// a local observation, not a reused grant or another authorization request.
+func publicationControlFailure(ctx context.Context) error {
+	if window := answerwindow.FromContext(ctx); window != nil {
+		err := window.CheckLocal()
+		if err != nil && err != context.DeadlineExceeded {
+			return err
+		}
+	}
+	return nil
+}
+
 // failLocked seals a scoped stream whose source proof cannot be verified. The
 // terminal distinguishes a strict coverage timeout (no authorization denial)
 // from an authorization/revocation denial while keeping both fail-closed.
 func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, message string,
 	service interfaces.MessageStreamEvidenceService, cause ...error,
 ) error {
+	if controlErr := publicationControlFailure(ctx); controlErr != nil {
+		cause = append(cause, controlErr)
+	}
 	causes := errors.Join(cause...)
 	logScopedPublicationFailure(ctx, "seal_input", time.Now(), causes, -1)
 	denied := false
@@ -455,6 +478,7 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 	failureErr := access.ErrForbidden
 	trustedParentDeadline := !denied && eventbus.IsParentPublicationDeadline(ctx, causes)
 	trustedSynthesisDeadline := !denied && eventbus.IsSynthesisEvidenceDeadline(ctx, causes)
+	trustedOverallReadDeadline := !denied && eventbus.IsOverallPublicationReadDeadline(ctx, causes)
 	if trustedParentDeadline {
 		failureErr = causes
 		failure = &types.MessageExecutionTerminal{
@@ -467,6 +491,13 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 		failure = &types.MessageExecutionTerminal{
 			State: types.MessageExecutionTerminalStateFailed, Code: "synthesis_failed",
 			Stage: "final_answer", StopReason: "synthesis_failed", DeadlineOrigin: "synthesis",
+		}
+	}
+	if trustedOverallReadDeadline {
+		failureErr = causes
+		failure = &types.MessageExecutionTerminal{
+			State: types.MessageExecutionTerminalStateFailed, Code: "deadline_exceeded",
+			Stage: "agent_execution", StopReason: "overall_deadline", DeadlineOrigin: "retrieval_overall",
 		}
 	}
 	for _, err := range cause {
@@ -494,8 +525,25 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 	clearStarted := time.Now()
 	err := service.ClearMessageEvidence(clearCtx, session, message)
 	logScopedProofClear(ctx, clearStarted, err)
+	// Cleanup can yield to an independently rejected guard. Never let a read
+	// timeout overwrite a refusal observed before the terminal is published.
+	if controlErr := publicationControlFailure(ctx); controlErr != nil {
+		failureErr = access.ErrForbidden
+		failure = &types.MessageExecutionTerminal{
+			State: types.MessageExecutionTerminalStateFailed, Code: "access_denied",
+			Stage: "agent_execution", StopReason: "access_denied",
+		}
+		if access.IsWebKnowledgeAuthorizationDenial(controlErr) ||
+			access.IsNonTimeoutWebKnowledgeCoverageFailure(controlErr) {
+			m.stream.pendingInputDenied.Store(true)
+			m.stream.pendingInputFailure.Store(false)
+		} else if !m.stream.pendingInputDenied.Load() && errors.Is(controlErr, answerwindow.ErrPendingInput) {
+			m.stream.pendingInputFailure.Store(true)
+		}
+		trustedParentDeadline, trustedSynthesisDeadline, trustedOverallReadDeadline = false, false, false
+	}
 	var stateErr error
-	trustedDeadline := trustedParentDeadline || trustedSynthesisDeadline
+	trustedDeadline := trustedParentDeadline || trustedSynthesisDeadline || trustedOverallReadDeadline
 	if trustedDeadline {
 		var ok bool
 		ok, stateErr = canPublishScopedFailure(clearCtx, service, session, message, err)
