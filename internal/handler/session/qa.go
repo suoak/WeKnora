@@ -2621,8 +2621,9 @@ func (h *Handler) recordFailureTurnAnalytics(
 ) {
 	if tenantID == 0 {
 		// Compatibility for internal callers predating setupSSEStream. Never
-		// use the request/execution TenantID as an accounting fallback.
-		tenantID, _ = types.SessionTenantIDFromContext(ctx)
+		// use the request/execution TenantID as an accounting fallback. The
+		// general helper falls back to that key, so require the explicit key.
+		tenantID, _ = ctx.Value(types.SessionTenantIDContextKey).(uint64)
 	}
 	if tenantID == 0 ||
 		h.usageAnalytics == nil ||

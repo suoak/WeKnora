@@ -169,6 +169,48 @@ func TestFailureAnalyticsMissingTenantDoesNotClaimSettlement(t *testing.T) {
 	require.EqualValues(t, 42, recorder.tenantID)
 }
 
+func TestFailureAnalyticsRequiresExplicitSessionTenantCompatibility(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		value  any
+		tenant uint64
+	}{
+		{name: "missing"},
+		{name: "zero", value: uint64(0)},
+		{name: "string", value: "42"},
+		{name: "integer", value: 42},
+		{name: "explicit_session", value: uint64(42), tenant: 42},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			messages := &failureTerminalMessageService{}
+			recorder := &failureUsageRecorder{messageService: messages}
+			h := &Handler{messageService: messages, usageAnalytics: recorder}
+			ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(777))
+			if tc.value != nil {
+				ctx = context.WithValue(ctx, types.SessionTenantIDContextKey, tc.value)
+			}
+			message := &types.Message{
+				ID: "m", SessionID: "s", RequestID: "r", Role: "assistant",
+				Usage: &types.TokenUsage{TotalTokens: 7},
+			}
+			stream := &sseStreamContext{assistantMessage: message}
+			stream.setFailureTerminal(&types.MessageExecutionTerminal{State: "failed", Code: "cancelled"})
+			h.completeStreamAssistantMessage(ctx, stream, "", "")
+			h.completeStreamAssistantMessage(ctx, stream, "", "")
+			if tc.tenant == 0 {
+				require.Zero(t, recorder.calls, "ordinary TenantID cannot replace an absent or invalid session key")
+				require.False(t, stream.failureAnalyticsClaimed, "missing trusted identity must remain retryable")
+				stream.analyticsTenantID = 42
+				h.completeStreamAssistantMessage(ctx, stream, "", "")
+			}
+			require.Equal(t, 1, recorder.calls, "a valid identity records once after either initial settle or retry")
+			require.EqualValues(t, 42, recorder.tenantID)
+			require.Equal(t, uint64(777), ctx.Value(types.TenantIDContextKey))
+			require.Equal(t, tc.value, ctx.Value(types.SessionTenantIDContextKey), "authorization context is unchanged")
+		})
+	}
+}
+
 func TestWebPersistFailureTerminalUnknownUsageDoesNotFabricateAnalytics(t *testing.T) {
 	messages := &failureTerminalMessageService{}
 	recorder := &failureUsageRecorder{messageService: messages}
