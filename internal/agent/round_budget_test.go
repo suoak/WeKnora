@@ -55,6 +55,14 @@ func (m *roundBudgetChat) ChatStream(ctx context.Context, messages []chat.Messag
 		m.finalOptions = *opts
 		m.finalMessages = append([]chat.Message(nil), messages...)
 		m.clock.Advance(10 * time.Second)
+		if m.decisionMode == "publication_denied" {
+			// A Done-only response publishes after the authorized state commit.
+			// Exercise denial on a real visible increment before that point.
+			return reply(mockResponse{chunks: []types.StreamResponse{
+				{ResponseType: types.ResponseTypeAnswer, Content: "verified live transcript "},
+				{ResponseType: types.ResponseTypeAnswer, Content: "summary", Done: true, FinishReason: "stop"},
+			}})
+		}
 		return reply(plainAnswerResponse("verified live transcript summary"))
 	}
 	for _, message := range messages {
@@ -243,6 +251,8 @@ func TestRoundBudgetRequiredDecisionAndLiveDenials(t *testing.T) {
 	} {
 		t.Run(mode, func(t *testing.T) {
 			e, model, registered := newRoundBudgetFixture(t)
+			runState := &types.AgentState{}
+			publicationDenials, successfulDone := 0, 0
 			parent, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			model.decisionMode = mode
@@ -280,11 +290,22 @@ func TestRoundBudgetRequiredDecisionAndLiveDenials(t *testing.T) {
 				}
 			}
 			if mode == "publication_denied" {
-				e.eventBus.On(event.EventAgentFinalAnswer, func(context.Context, event.Event) error {
+				e.eventBus.On(event.EventAgentFinalAnswer, func(_ context.Context, evt event.Event) error {
+					data := evt.Data.(event.AgentFinalAnswerData)
+					if data.Done {
+						successfulDone++
+						return nil
+					}
+					if data.Content == "" {
+						return nil
+					}
+					publicationDenials++
+					require.False(t, runState.IsComplete, "visible publication must be refused before state commit")
+					require.Empty(t, runState.FinalAnswer)
 					return access.ErrForbidden
 				})
 			}
-			state, err := e.executeLoop(parent, &types.AgentState{}, "read any necessary detail",
+			state, err := e.executeLoop(parent, runState, "read any necessary detail",
 				emptyMessages(), nil, "s", "m")
 			require.Equal(t, 5, model.ordinary)
 			require.Equal(t, 1, model.decisions)
@@ -306,6 +327,8 @@ func TestRoundBudgetRequiredDecisionAndLiveDenials(t *testing.T) {
 			}
 			if mode == "publication_denied" {
 				require.Equal(t, 1, model.final)
+				require.Equal(t, 1, publicationDenials, "the pre-commit visible callback must actually reject")
+				require.Zero(t, successfulDone, "a rejected increment must never reach successful Done")
 			} else {
 				require.Zero(t, model.final, "decision failures cannot fall back to cached evidence")
 			}
