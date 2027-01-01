@@ -14,7 +14,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type pendingBoundUsageChat struct{ chat.Chat }
+type pendingUsageChat = chat.Chat
+
+type pendingBoundUsageChat struct{ pendingUsageChat }
+
+var _ chat.Chat = (*pendingBoundUsageChat)(nil)
 
 func (*pendingBoundUsageChat) GetModelName() string { return "pending-bound-fixture" }
 func (*pendingBoundUsageChat) GetModelID() string   { return "pending-bound-fixture" }
