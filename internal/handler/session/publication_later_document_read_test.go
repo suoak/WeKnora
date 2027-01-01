@@ -214,7 +214,13 @@ func TestPublicationLaterDocumentReadPreservesOnlyBoundPureInterruption(t *testi
 						}
 					}
 					before := len(base.events)
-					require.Error(t, body("late replay"))
+					// The failed handler ignores late chunks. The sealed writer independently rejects them.
+					answerBefore := handler.finalAnswer
+					require.NoError(t, body("late replay"))
+					require.Equal(t, answerBefore, handler.finalAnswer)
+					require.ErrorIs(t, manager.AppendEvent(root, "s", "m", interfaces.StreamEvent{
+						Type: types.ResponseTypeAnswer, Content: "late replay",
+					}), access.ErrForbidden)
 					require.Len(t, base.events, before)
 				})
 			})

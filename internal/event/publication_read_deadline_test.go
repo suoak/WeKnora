@@ -35,6 +35,7 @@ func TestOverallReadDeadlineRequiresSameUnwrittenFrameAndHardLimit(t *testing.T)
 						ObservePublicationRead(work, context.DeadlineExceeded), time.Now())))
 				if mode == "idle" {
 					time.Sleep(4 * time.Second)
+					synctest.Wait()
 					require.Error(t, phase.Err())
 					require.False(t, IsOverallPublicationReadDeadline(work,
 						BindOverallPublicationReadDeadline(work,
@@ -64,6 +65,8 @@ func TestOverallReadDeadlineRequiresSameUnwrittenFrameAndHardLimit(t *testing.T)
 					earlyRead = ObservePublicationRead(work, context.Canceled)
 				}
 				time.Sleep(time.Until(start.Add(12 * time.Second)))
+				// Drain the timer callback before observing the read at the exact boundary.
+				synctest.Wait()
 				readErr := context.Canceled
 				if mode == "mixed_cause" {
 					readErr = errors.Join(readErr, errors.New("unknown read cleanup"))

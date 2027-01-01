@@ -285,7 +285,13 @@ func TestSessionPublicationReadTimeoutKeepsDenialPrecedenceAndSeals(t *testing.T
 					require.Contains(t, last.Content, "narrower question")
 				}
 				before := len(base.events)
-				require.Error(t, body("late replay attempt"))
+				// The failed handler ignores late chunks. The sealed writer independently rejects them.
+				answerBefore := handler.finalAnswer
+				require.NoError(t, body("late replay attempt"))
+				require.Equal(t, answerBefore, handler.finalAnswer)
+				require.ErrorIs(t, producer.AppendEvent(root, "s", "m", interfaces.StreamEvent{
+					Type: types.ResponseTypeAnswer, Content: "late replay attempt",
+				}), access.ErrForbidden)
 				require.Len(t, base.events, before)
 				if mode == "unknown_append" {
 					require.EqualValues(t, 1, store.attempts.Load())

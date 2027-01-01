@@ -140,7 +140,10 @@ func TestPendingInputStopUsesPersistedTerminalProjection(t *testing.T) {
 			require.Equal(t, key.SourceMessage, first.row.ID)
 			require.Equal(t, key.SourceRun, first.row.RequestID)
 			require.Equal(t, key.SessionID, first.row.SessionID)
-			require.Nil(t, first.row.ExecutionContext.ExecutionTerminal, "production omits the nested terminal")
+			require.Equal(t, before.ExecutionContext.ExecutionTerminal, first.row.ExecutionContext.ExecutionTerminal)
+			if failed {
+				require.NotSame(t, first.row.ExecutionTerminal, first.row.ExecutionContext.ExecutionTerminal)
+			}
 			require.Equal(t, before.ExecutionContext.ExecutionTerminal, first.row.ExecutionTerminal)
 
 			known, err = queue.PendingInputSourceCompleted(root, key, "")

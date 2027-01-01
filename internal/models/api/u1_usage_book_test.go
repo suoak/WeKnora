@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -77,6 +79,15 @@ func TestU1AttemptsAndTurnsDoNotDeduplicateByTokenValues(t *testing.T) {
 }
 
 func TestU1PortActualChildTempIsolation(t *testing.T) {
+	created := t.TempDir()
+	t.Logf("actual_child_created_temp=%s", created)
+	rel, err := filepath.Rel(os.TempDir(), created)
+	require.NoError(t, err)
+	require.True(t, filepath.IsLocal(rel))
+	if runtime.GOOS != "windows" {
+		return
+	}
+	require.Equal(t, "E:", strings.ToUpper(filepath.VolumeName(created)))
 	for _, key := range []string{"TEMP", "TMP", "GOTMPDIR"} {
 		value := os.Getenv(key)
 		t.Logf("actual_child %s=%s", key, value)
@@ -85,5 +96,4 @@ func TestU1PortActualChildTempIsolation(t *testing.T) {
 		}
 	}
 	t.Logf("actual_child GOCACHE=%s GOMODCACHE=%s", os.Getenv("GOCACHE"), os.Getenv("GOMODCACHE"))
-	t.Logf("actual_child_created_temp=%s", t.TempDir())
 }
