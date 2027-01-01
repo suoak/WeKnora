@@ -81,8 +81,8 @@ func TestU1AgentQAExitUsesOwnedTenantWithoutSessionHintPostgres(t *testing.T) {
 			require.Equal(t, requestID, follow.requestID)
 			liveID, liveRequest, err := queue.GetLiveRun(root, "s")
 			require.NoError(t, err)
-			require.Equal(t, targetID, liveID)
-			require.Equal(t, requestID, liveRequest)
+			require.Equal(t, source.assistantMessage.ID, liveID)
+			require.Equal(t, previous.requestID, liveRequest)
 			svc := service.NewMessageService(repository.NewMessageRepository(db),
 				repository.NewSessionRepository(db),
 				nil,
@@ -119,6 +119,11 @@ func TestU1AgentQAExitUsesOwnedTenantWithoutSessionHintPostgres(t *testing.T) {
 			case <-time.After(10 * time.Second):
 				t.Fatal("production executeQA did not enter AgentQA")
 			}
+			// Start has transferred the live marker, and AgentQA is still blocked on allowCut.
+			liveID, liveRequest, err = queue.GetLiveRun(root, "s")
+			require.NoError(t, err)
+			require.Equal(t, targetID, liveID)
+			require.Equal(t, requestID, liveRequest)
 			if order == "cut_before_stop" {
 				close(allowCut)
 				released = true
