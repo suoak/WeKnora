@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/Tencent/WeKnora/internal/answerwindow"
+	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/types"
 )
 
 type strictPendingSteer interface {
@@ -29,7 +31,19 @@ func (e *AgentEngine) ordinaryAnswerContext(ctx, parent context.Context, p *retr
 	if !ok {
 		return ctx, nil
 	}
-	eligible := p.completeSearchEvidence && p.accessDenied == nil && !p.exhausted(e.currentTime())
+	eligible := p.completeSearchEvidence
+	if !eligible {
+		// A mixed or paged read cannot acquire complete-search credit. That
+		// credit is needed to stop retrieval and open a different generation,
+		// not to let this already admitted provider stream finish a scoped
+		// answer from returned passages. Keep the new path Web-scoped and
+		// provisional: only live-authorized body writes can reserve its time.
+		// Inspect only workflow metadata here, not another namespace query.
+		// The existing guard and publication path revalidate this scope live.
+		scope, _ := ctx.Value(types.WebKnowledgeAccessContextKey).(*access.WebKnowledgeReadScope)
+		eligible = scope != nil && ordinaryStreamEvidence(turn.state)
+	}
+	eligible = eligible && p.accessDenied == nil && !p.exhausted(e.currentTime())
 	if !eligible {
 		return ctx, nil
 	}
