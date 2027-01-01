@@ -234,7 +234,7 @@ func completeGenerationFollowup(call types.ToolCall) bool {
 	}
 	for _, key := range []string{
 		"incomplete", "truncated", "has_more", "partial_failures",
-		"omitted_for_budget", "next_offset",
+		"omitted_for_budget", "next_offset", "next_page",
 	} {
 		if value, exists := call.Result.Data[key]; exists && value != nil && value != false {
 			return false

@@ -9,7 +9,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
-var errRetrievalRoundBudget = fmt.Errorf("ordinary retrieval round cannot fit before its deadline: %w",
+var errRetrievalRoundBudget = fmt.Errorf("retrieval deadline reached before the ordinary round: %w",
 	errIncompleteAgentTurn)
 
 // retrievalRoundBudget is a per-turn scheduling estimate, never source proof or
@@ -19,9 +19,14 @@ type retrievalRoundBudget struct {
 	epoch   uint64
 }
 
-func (b *retrievalRoundBudget) reset() {
-	b.longest = 0
-	b.epoch++
+// New steering invalidates the prior decision, not the turn's authority or deadlines.
+func (g *loopGuards) resetGenerationDecision() {
+	g.retrieval.reserveFollowupDone = false
+	g.retrieval.reserveDecisionDone = false
+	g.retrieval.decisionDeadline = time.Time{}
+	g.retrieval.completeSearchEvidence = false
+	g.roundBudget.longest = 0
+	g.roundBudget.epoch++
 }
 
 func (b *retrievalRoundBudget) observe(elapsed time.Duration) {
@@ -51,19 +56,11 @@ func (e *AgentEngine) budgetNextRetrievalRound(state *types.AgentState, guards *
 	if remaining <= 0 {
 		return false, errRetrievalRoundBudget
 	}
-	if !completedRetrievalRequests(state) {
-		// Missing/partial/failed work cannot buy a synthesis opportunity. Keep
-		// the ordinary necessary followup while it fits, otherwise fail clearly
-		// before opening another expensive request; never fall back over it.
-		if remaining <= cost {
-			return false, errRetrievalRoundBudget
-		}
+	// A slow previous call cannot prove that a shorter ordinary reply or a
+	// necessary page fetch will miss its deadline. Keep the original path
+	// unless there is room for the decision and a complete request history.
+	if remaining/2 <= cost || !completedRetrievalRequests(state) {
 		return false, nil
-	}
-	if remaining/2 <= cost {
-		// A late completed batch may leave too little even for the required
-		// decision. Do not start a predictably starved decision or skip it.
-		return false, errRetrievalRoundBudget
 	}
 	return remaining/3 <= cost, nil
 }

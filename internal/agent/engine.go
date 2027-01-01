@@ -1198,9 +1198,7 @@ func (e *AgentEngine) runReActIteration(
 	decisionRound := false
 	roundBudgetDecision := false
 	if injected > 0 {
-		guards.retrieval.reserveFollowupDone = false
-		guards.retrieval.completeSearchEvidence = false
-		guards.roundBudget.reset()
+		guards.resetGenerationDecision()
 	}
 	budgetStart, budgetEpoch := e.currentTime(), guards.roundBudget.epoch
 	defer func() {
@@ -1295,8 +1293,7 @@ func (e *AgentEngine) runReActIteration(
 		}
 		if len(resp.ToolCalls) == 0 {
 			if e.drainSteerMessages(parentCtx, state, messagesPtr, sessionID, assistantMessageID) > 0 {
-				guards.retrieval.completeSearchEvidence = false
-				guards.roundBudget.reset()
+				guards.resetGenerationDecision()
 				return iterOutcomeContinue, nil
 			}
 			if !isNaturalStopFinishReason(resp.FinishReason) || strings.TrimSpace(resp.Content) != "GENERATION_READY" {
@@ -1558,9 +1555,7 @@ func (e *AgentEngine) runReActIteration(
 				})
 				injected := e.drainSteerMessages(ctx, state, messagesPtr, sessionID, assistantMessageID)
 				if injected > 0 {
-					guards.retrieval.reserveFollowupDone = false
-					guards.retrieval.completeSearchEvidence = false
-					guards.roundBudget.reset()
+					guards.resetGenerationDecision()
 					verdict.step.IntermediateAnswer = true
 					state.RoundSteps = append(state.RoundSteps, verdict.step)
 					if !e.withinIterationBudget(nextRound) {

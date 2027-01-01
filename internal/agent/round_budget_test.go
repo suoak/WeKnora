@@ -39,6 +39,9 @@ type roundBudgetChat struct {
 	external, steered          bool
 	creditAtDecision, sawSteer bool
 	steerRead                  bool
+	staleDecision              bool
+	quickReplyAt               int
+	lateDenial                 bool
 	starts                     []time.Time
 }
 
@@ -91,7 +94,16 @@ func (m *roundBudgetChat) ChatStream(ctx context.Context, messages []chat.Messag
 	}
 	m.ordinary++
 	m.starts = append(m.starts, m.clock.Now())
+	if m.ordinary == m.quickReplyAt {
+		return reply(plainAnswerResponse("ordinary answer within budget"))
+	}
+	if m.lateDenial && m.ordinary == 8 {
+		return nil, access.ErrForbidden
+	}
 	if m.steered {
+		progress := executionFromContext(ctx).retrieval
+		m.staleDecision = m.staleDecision || progress.reserveDecisionDone || progress.reserveFollowupDone ||
+			!progress.decisionDeadline.IsZero()
 		for _, message := range messages {
 			m.sawSteer = m.sawSteer || strings.Contains(message.Content, "new required document read")
 		}
@@ -202,6 +214,7 @@ func TestRoundBudgetIncompleteEvidenceCannotBuyGeneration(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			e, model, registered := newRoundBudgetFixture(t)
 			search := registered[agenttools.ToolSearchKnowledge]
+			model.lateDenial = true
 			baseSearch := search.result
 			search.result = func(call int) (*types.ToolResult, error) {
 				result, err := baseSearch(call)
@@ -231,12 +244,12 @@ func TestRoundBudgetIncompleteEvidenceCannotBuyGeneration(t *testing.T) {
 			}
 			state, err := e.executeLoop(context.Background(), &types.AgentState{}, "finish required work",
 				emptyMessages(), nil, "s", "m")
-			require.ErrorContains(t, err, "ordinary retrieval round cannot fit")
+			require.ErrorIs(t, err, access.ErrForbidden)
 			require.False(t, state.IsComplete)
 			require.Empty(t, state.FinalAnswer)
 			require.NotNil(t, state.LifecycleFailure)
-			require.Equal(t, "execution_error", state.LifecycleFailure.Code, "budget refusal is not revocation")
-			require.Equal(t, 7, model.ordinary, "no eighth ordinary request with only 3.452s left")
+			require.Equal(t, "access_denied", state.LifecycleFailure.Code)
+			require.Equal(t, 8, model.ordinary, "a live ordinary request still has to check access")
 			require.Zero(t, model.decisions)
 			require.Zero(t, model.final)
 		})
@@ -367,6 +380,7 @@ func TestRoundBudgetPreservesExternalWorkflowAndNewInstructions(t *testing.T) {
 		require.True(t, state.IsComplete)
 		require.Equal(t, []string{"new required document read"}, sink.persisted)
 		require.True(t, model.steerRead)
+		require.False(t, model.staleDecision, "new work must not inherit the previous decision")
 		require.True(t, model.sawSteer, "the actual provider input retains the new instruction")
 		require.Equal(t, 2, registered[agenttools.ToolReadDocument].count())
 		require.Equal(t, 1, model.decisions)
@@ -391,22 +405,47 @@ func TestRoundBudgetKeepsOriginalParentAndPhaseLimits(t *testing.T) {
 	require.Equal(t, 1, model.final)
 }
 
-func TestRoundBudgetDoesNotOpenAlreadyStarvedDecision(t *testing.T) {
-	e, model, registered := newRoundBudgetFixture(t)
-	search := registered[agenttools.ToolSearchKnowledge]
-	finish := search.onCall
-	search.onCall = func(call int) {
-		finish(call)
-		if call == 4 {
-			model.clock.Advance(model.start.Add(176548 * time.Millisecond).Sub(model.clock.Now()))
-		}
+func TestRoundBudgetPreservesFastOrdinaryAnswer(t *testing.T) {
+	for _, partial := range []bool{false, true} {
+		t.Run(fmt.Sprintf("paged_%t", partial), func(t *testing.T) {
+			e, model, registered := newRoundBudgetFixture(t)
+			model.quickReplyAt = 4
+			if partial {
+				registered[agenttools.ToolReadDocument].dataFor = func(int) map[string]any {
+					data := requiredReadReserveRead().Result.Data
+					data["total_chunks"], data["next_offset"] = 2, 1
+					return data
+				}
+			}
+			search := registered[agenttools.ToolSearchKnowledge]
+			finish := search.onCall
+			search.onCall = func(call int) {
+				finish(call)
+				if call == 4 {
+					model.clock.Advance(model.start.Add(176548 * time.Millisecond).Sub(model.clock.Now()))
+				}
+			}
+			state, err := e.executeLoop(context.Background(), &types.AgentState{}, "finish required work",
+				emptyMessages(), nil, "s", "m")
+			require.NoError(t, err)
+			require.True(t, state.IsComplete)
+			require.Equal(t, "ordinary answer within budget", state.FinalAnswer)
+			require.Equal(t, 4, model.ordinary)
+			require.Zero(t, model.decisions)
+			require.Zero(t, model.final)
+		})
 	}
-	state, err := e.executeLoop(context.Background(), &types.AgentState{}, "finish required work",
-		emptyMessages(), nil, "s", "m")
-	require.ErrorContains(t, err, "ordinary retrieval round cannot fit")
-	require.False(t, state.IsComplete)
-	require.Empty(t, state.FinalAnswer)
-	require.Equal(t, 3, model.ordinary)
-	require.Zero(t, model.decisions, "a bounded child is not permission to open a starved decision")
-	require.Zero(t, model.final, "time alone cannot bypass the necessary-work decision")
+}
+
+func TestRoundBudgetListNextPageBlocksDecisionAndFinalization(t *testing.T) {
+	list := types.ToolCall{Name: agenttools.ToolListDocuments, Result: &types.ToolResult{
+		Success: true, Data: map[string]any{"page": 1, "next_page": 2},
+	}}
+	state := &types.AgentState{
+		RoundSteps: []types.AgentStep{{ToolCalls: []types.ToolCall{requiredReadReserveSearch(), list}}},
+	}
+	require.False(t, completeGenerationFollowup(list))
+	require.False(t, completedRetrievalRequests(state))
+	delete(list.Result.Data, "next_page")
+	require.True(t, completedRetrievalRequests(state))
 }

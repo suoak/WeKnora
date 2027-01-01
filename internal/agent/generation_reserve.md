@@ -49,13 +49,13 @@ required-work decision, known successful, non-degraded retrieval requests enter
 that decision instead. This is not direct final-generation admission: the marker
 and any selected necessary tools retain all their existing checks. Reads on this
 new path must return a whole first-page envelope, not focused or partial content.
-Known failed, partial or missing results keep an ordinary followup while one
-fits; otherwise admission fails without another provider request or
-cached-evidence synthesis.
-If even the bounded decision cannot fit its observed cost, admission also fails
-instead of opening that decision or skipping it. Short caller windows and a
+Incomplete results, including a document list with a next page, cannot earn
+an early decision. Keep the ordinary path under its existing deadline if the
+evidence is incomplete or the predicted cost leaves too little time for the
+decision. A duration estimate alone cannot reject a faster ordinary reply.
+Short caller windows and a
 synthesis budget at least as long as retrieval keep their existing scheduling.
-New user instructions reset this scheduling estimate. External tool surfaces,
+New user instructions reset the estimate and invalidate prior decisions. External tool surfaces,
 parent cancellation, live authorization and all original budgets stay unchanged.
 Complete-search credit keeps its original reserve policy. Observed round cost
 is a scheduling estimate, not a guarantee about the next provider call; the
