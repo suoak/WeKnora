@@ -82,3 +82,31 @@ func TestScopedMessageBodiesRevalidateFullEvidenceAndPreservePagination(t *testi
 	require.Equal(t, "Controlled source answer", answer.Content, "stored row must not be mutated")
 	require.Empty(t, service.authorizeScopedMessageBodies(context.Background(), rows)[1].Content)
 }
+
+func TestScopedRedactedMessagePreservesUsageFinality(t *testing.T) {
+	service := &messageService{}
+	for _, partial := range []bool{true, false} {
+		usage := &types.TokenUsage{TotalTokens: 7}
+		row := &types.Message{
+			Role: "assistant", Content: "restricted answer", Usage: usage,
+			KnowledgeReferences: types.References{{}}, AgentSteps: types.AgentSteps{{}},
+			ExecutionContext: types.MessageExecutionContext{
+				KnowledgeScope: &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces},
+				UsagePartial:   partial,
+				ExecutionTerminal: &types.MessageExecutionTerminal{
+					State: "failed", Code: "cancelled", Usage: usage, UsagePartial: partial, UsageComplete: !partial,
+				},
+			},
+		}
+		got := service.authorizeScopedMessageBodies(context.Background(), []*types.Message{row})[0]
+		require.NotSame(t, row, got)
+		require.Empty(t, got.Content)
+		require.Empty(t, got.KnowledgeReferences)
+		require.Empty(t, got.AgentSteps)
+		require.Equal(t, usage, got.Usage)
+		require.Equal(t, partial, got.ExecutionContext.UsagePartial)
+		require.NotNil(t, got.ExecutionTerminal)
+		require.Equal(t, partial, got.ExecutionTerminal.UsagePartial)
+		require.Equal(t, !partial, got.ExecutionTerminal.UsageComplete)
+	}
+}
