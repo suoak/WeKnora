@@ -105,7 +105,7 @@ func TestScopedEvidenceProviderPhaseDeadlineSealsAndPersistsWithoutRecovery(t *t
 					// A valid provider fact cannot specialize canonical/persist/write failures.
 					work, done := event.PublicationContext(phase, parent)
 					defer done()
-					time.Sleep(time.Minute)
+					<-phase.Done()
 					fact := event.CheckEvidenceProviderPhaseDeadline(work)
 					require.True(t, event.IsEvidenceProviderPhaseDeadline(work, fact))
 					err = manager.failLocked(work, "s", "m", messages, fact)
