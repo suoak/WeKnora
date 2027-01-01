@@ -82,6 +82,11 @@ func (r *knowledgeRepository) GetKnowledgeByID(
 	tenantID uint64,
 	id string,
 ) (*types.Knowledge, error) {
+	if ctx.Value(wikiSourceGuardTransactionKey{}) != nil {
+		if err := wikiSourceGuardInitializationError(r.db); err != nil {
+			return nil, err
+		}
+	}
 	var knowledge types.Knowledge
 	if err := r.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&knowledge).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -94,6 +99,11 @@ func (r *knowledgeRepository) GetKnowledgeByID(
 
 // GetKnowledgeByIDOnly returns knowledge by ID without tenant filter (for permission resolution).
 func (r *knowledgeRepository) GetKnowledgeByIDOnly(ctx context.Context, id string) (*types.Knowledge, error) {
+	if ctx.Value(wikiSourceGuardTransactionKey{}) != nil {
+		if err := wikiSourceGuardInitializationError(r.db); err != nil {
+			return nil, err
+		}
+	}
 	var knowledge types.Knowledge
 	query := access.ObserveStreamProofQuery(r.db.WithContext(ctx))
 	if err := query.Where("id = ?", id).First(&knowledge).Error; err != nil {

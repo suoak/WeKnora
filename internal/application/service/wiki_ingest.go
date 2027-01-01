@@ -1567,6 +1567,39 @@ func (s *wikiIngestService) requeueFailedOps(
 			// retry against.
 			continue
 		}
+		// Native SQL stores settle failure count, retry release or terminal
+		// archive/delete/slot atomically. Keep opaque adapter event semantics
+		// below; a nil wikiService is not a reason to abandon native settlement.
+		archivePayload, marshalErr := json.Marshal(op)
+		if marshalErr != nil {
+			settleErrs = append(settleErrs, marshalErr)
+			continue
+		}
+		req := repository.WikiFailedOpSettlement{
+			TenantID: payload.TenantID, KBID: payload.KnowledgeBaseID, OpID: op.dbID,
+			KnowledgeID: op.KnowledgeID, Op: op.Op, Attempt: op.Attempt,
+			ReleaseSlot:  s.knowledgeRepo != nil && op.Op == WikiOpIngest && !op.DerivedRefreshOnly,
+			RequireClaim: s.redisClient != nil || payload.KnowledgeID != "" || payload.RecoveryPlanID != "",
+			RetryLimit:   wikiMaxFailRetries,
+			Archive: &types.TaskDeadLetter{
+				TenantID: payload.TenantID, TaskType: wikiTaskType, Scope: wikiTaskScope,
+				ScopeID: payload.KnowledgeBaseID, RelatedID: op.KnowledgeID, Payload: archivePayload,
+				LastError: fmt.Sprintf("exceeded wikiMaxFailRetries=%d (in-batch retries)", wikiMaxFailRetries),
+			},
+		}
+		if op.Op == WikiOpIngest && s.knowledgeSvc != nil {
+			req.SourceGuard = func(guardCtx context.Context) error {
+				_, err := s.generationKnowledge(guardCtx, op.KnowledgeID)
+				return err
+			}
+		}
+		if handled, settleErr := repository.RequeueFailedWikiPendingOp(ctx, s.pendingRepo,
+			s.deadLetterRepo, s.knowledgeRepo, req); handled {
+			if settleErr != nil {
+				settleErrs = append(settleErrs, fmt.Errorf("settle failed Wiki op id=%d: %w", op.dbID, settleErr))
+			}
+			continue
+		}
 		count, err := s.pendingRepo.IncrFailCount(ctx, op.dbID)
 		if err != nil {
 			logger.Warnf(
