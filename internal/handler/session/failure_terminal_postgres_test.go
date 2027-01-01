@@ -46,10 +46,68 @@ func openFailureTerminalPostgres(t *testing.T) *gorm.DB {
 		&types.Session{}, &types.Message{}, &types.MessageArtifactRecord{},
 		&types.ModelUsageEvent{}, &types.UsageResourceLink{}, &types.SystemSetting{},
 	))
+	// The real session read checks IM origin before applying console access
+	// policy. These Web fixtures have no IM mapping, but need the queried table.
+	require.NoError(t, db.Exec(
+		"CREATE TABLE im_channel_sessions (session_id VARCHAR(36) NOT NULL, platform VARCHAR(20) NOT NULL)",
+	).Error)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
 	return db
+}
+
+// A trusted pending pair has already been bound in the lifecycle/queue before
+// it is copied into this isolated DB. Production BeforeCreate always assigns a
+// new UUID, so run normal initialization on detached rows, restore only the
+// bound ID, and prevent a second hook invocation for this fixture insert only.
+func seedBoundPendingFailureFixture(t *testing.T, db *gorm.DB, session *types.Session,
+	messages ...*types.Message,
+) {
+	t.Helper()
+	sessionID := session.ID
+	require.NotEmpty(t, sessionID)
+	sessionRow := *session
+	require.NoError(t, sessionRow.BeforeCreate(db))
+	sessionRow.ID = sessionID
+	seed := db.Session(&gorm.Session{SkipHooks: true})
+	require.NoError(t, seed.Create(&sessionRow).Error)
+	var storedSession types.Session
+	require.NoError(t, db.First(&storedSession, "id = ?", sessionID).Error)
+	require.Equal(t, sessionID, storedSession.ID)
+	require.Equal(t, session.TenantID, storedSession.TenantID)
+	require.Equal(t, session.UserID, storedSession.UserID)
+	require.Equal(t, sessionID, session.ID, "DB initialization must not mutate the bound session pointer")
+	for _, message := range messages {
+		messageID, requestID := message.ID, message.RequestID
+		require.NotEmpty(t, messageID)
+		require.NotEmpty(t, requestID)
+		require.Equal(t, sessionID, message.SessionID)
+		row := *message
+		require.NoError(t, row.BeforeCreate(db))
+		require.NotNil(t, row.Artifacts, "retain initialization of non-column artifact state too")
+		row.ID = messageID
+		require.NoError(t, seed.Create(&row).Error)
+		var stored types.Message
+		require.NoError(t, db.First(&stored, "id = ? AND session_id = ? AND request_id = ?",
+			messageID, sessionID, requestID).Error)
+		require.Equal(t, messageID, stored.ID)
+		require.Equal(t, sessionID, stored.SessionID)
+		require.Equal(t, requestID, stored.RequestID)
+		require.Equal(t, message.Role, stored.Role)
+		require.NotNil(t, stored.KnowledgeReferences, "normal BeforeCreate collection initialization is retained")
+		require.NotNil(t, stored.AgentSteps)
+		require.NotNil(t, stored.MentionedItems)
+		require.NotNil(t, stored.Images)
+		require.NotNil(t, stored.Attachments)
+		require.Equal(t, messageID, message.ID, "DB initialization must not mutate the bound message pointer")
+		require.Equal(t, sessionID, message.SessionID)
+		require.Equal(t, requestID, message.RequestID)
+	}
+	platform, err := repository.NewSessionRepository(db).GetIMPlatform(
+		context.Background(), session.TenantID, sessionID)
+	require.NoError(t, err, "real session-origin lookup must not ignore a missing-table error")
+	require.Empty(t, platform, "this fixture remains an owned Web session")
 }
 
 func createSealedFailureMessage(

@@ -74,9 +74,15 @@ func TestU1AgentQAExitUsesOwnedTenantWithoutSessionHintPostgres(t *testing.T) {
 			follow := h.finishAgentQATurn(root, previous, source)
 			require.NotNil(t, follow)
 			require.Nil(t, follow.ctx.Value(types.SessionTenantIDContextKey))
-			require.NoError(t, db.Create(sessions.row).Error)
-			require.NoError(t, db.Create(source.assistantMessage).Error)
-			require.NoError(t, db.Create(follow.assistantMessage).Error)
+			seedBoundPendingFailureFixture(t, db, sessions.row, source.assistantMessage, follow.assistantMessage)
+			userID, targetID, requestID := follow.pendingLifecycleKey.IDs()
+			require.Equal(t, userID, follow.userMessageID)
+			require.Equal(t, targetID, follow.assistantMessage.ID)
+			require.Equal(t, requestID, follow.requestID)
+			liveID, liveRequest, err := queue.GetLiveRun(root, "s")
+			require.NoError(t, err)
+			require.Equal(t, targetID, liveID)
+			require.Equal(t, requestID, liveRequest)
 			svc := service.NewMessageService(repository.NewMessageRepository(db),
 				repository.NewSessionRepository(db),
 				nil,

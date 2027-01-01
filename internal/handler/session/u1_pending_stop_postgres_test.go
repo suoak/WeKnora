@@ -30,9 +30,15 @@ func TestU1PendingHTTPStopAndCutShareDurableUsage(t *testing.T) {
 			require.NotNil(t, follow)
 			defer follow.pendingHandoffCancel()
 			require.NoError(t, h.issuePendingStartup(follow.ctx, follow, follow.buildQARequest()))
-			require.NoError(t, db.Create(sessions.row).Error)
-			require.NoError(t, db.Create(source.assistantMessage).Error)
-			require.NoError(t, db.Create(follow.assistantMessage).Error)
+			seedBoundPendingFailureFixture(t, db, sessions.row, source.assistantMessage, follow.assistantMessage)
+			userID, targetID, requestID := follow.pendingLifecycleKey.IDs()
+			require.Equal(t, userID, follow.userMessageID)
+			require.Equal(t, targetID, follow.assistantMessage.ID)
+			require.Equal(t, requestID, follow.requestID)
+			liveID, liveRequest, err := queue.GetLiveRun(root, "s")
+			require.NoError(t, err)
+			require.Equal(t, targetID, liveID)
+			require.Equal(t, requestID, liveRequest)
 			svc := service.NewMessageService(repository.NewMessageRepository(db),
 				repository.NewSessionRepository(db),
 				nil,
