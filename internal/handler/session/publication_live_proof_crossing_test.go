@@ -61,6 +61,7 @@ func runLiveProofSuccessfulQueryCrossing(t *testing.T, mode string) {
 	root, err = scope.Context(root)
 	require.NoError(t, err)
 	root = context.WithValue(root, types.SessionTenantIDContextKey, uint64(1))
+	root = context.WithValue(root, types.RequestIDContextKey, stream.assistantMessage.RequestID)
 	parent, cancel := context.WithTimeout(root, 5*time.Minute)
 	defer cancel()
 	stream.asyncCtx, stream.cancel = parent, cancel

@@ -151,6 +151,7 @@ func runFinalSynthesisRevocation(t *testing.T, mode string, flushWhileOpen bool)
 	root, err = scope.Context(root)
 	require.NoError(t, err)
 	root = context.WithValue(root, types.SessionTenantIDContextKey, uint64(1))
+	root = context.WithValue(root, types.RequestIDContextKey, stream.assistantMessage.RequestID)
 	ctx, cancel := context.WithCancel(root)
 	defer cancel()
 	stream.asyncCtx, stream.cancel = ctx, cancel
