@@ -860,7 +860,7 @@ loop:
 		if state.IsComplete {
 			break loop
 		}
-		if event.IsPublicationFailure(iterErr) && !event.IsUncommittedPhaseDeadline(iterErr) {
+		if blocksAgentRecovery(iterErr) {
 			return state, iterErr
 		}
 		if iterErr != nil && turn.synthesis != synthesisIdle {
@@ -1092,6 +1092,13 @@ const generationDecisionPrompt = "Decide whether any further tool work is requir
 	"If so, call the necessary tools now. Otherwise, only if the verified evidence independently " +
 	"satisfies the task and no required step remains, respond exactly GENERATION_READY. " +
 	"Do not answer the task or claim an unperformed action succeeded."
+
+// A typed denial must survive both provider recovery and the outer deadline
+// check, even when a retry or a failed publication also reports a timeout.
+func blocksAgentRecovery(err error) bool {
+	return isNonTimeoutAccessDenied(err) ||
+		(event.IsPublicationFailure(err) && !event.IsUncommittedPhaseDeadline(err))
+}
 
 type retrievalDecisionFailure struct{ cause error }
 
