@@ -1,0 +1,135 @@
+name: Isolated reparse version persistence validation
+on:
+  pull_request:
+    branches: [main]
+    types: [opened]
+permissions:
+  contents: read
+concurrency:
+  group: reparseversion-persistence-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: false
+jobs:
+  isolated-validation:
+    if: >-
+      github.run_attempt == 1 &&
+      github.repository_id == '1341379570' &&
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.head.ref == 'ci/reparseversion-persistence-validation' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      GOFLAGS: -mod=readonly
+      CGO_ENABLED: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      REPARSEVERSION_PG_SYNTHETIC_ONLY: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.26.0'
+          cache: false
+          check-latest: false
+      - name: Prepare sanitized evidence and verify source
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/reparseversion-ci/artifact"
+          printf '{"status":"not_started"}\n' > "$RUNNER_TEMP/reparseversion-ci/artifact/summary.json"
+          test "$(uname -s)" = Linux
+          test "$(go version)" = 'go version go1.26.0 linux/amd64'
+          test "$(git show -s --format=%P HEAD)" = 77a1a7db81bda9c289c26a091036623737f5a778
+          python3 docs/development/reparse-version-protection/persistence/audit-source.py .
+          python3 -m unittest discover -s docs/development/reparse-version-protection/persistence -p test_ci_material.py -v
+      - name: Start owned disposable loopback PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          run="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          name="reparseversion-ci-$run"
+          password=$(python3 -c 'import secrets; print(secrets.token_hex(24))')
+          echo "::add-mask::$password"
+          export POSTGRES_USER=postgres POSTGRES_DB=reparseversion_synthetic
+          export POSTGRES_PASSWORD="$password"
+          docker run --detach --name "$name" --label "reparseversion-ci=$run" \
+            --publish 127.0.0.1::5432 --env POSTGRES_USER --env POSTGRES_DB --env POSTGRES_PASSWORD \
+            postgres:16-alpine >/dev/null
+          mapping=$(docker port "$name" 5432/tcp)
+          [[ "$mapping" == 127.0.0.1:* ]]
+          port=${mapping##*:}
+          [[ "$port" =~ ^[0-9]+$ ]]
+          printf 'REPARSEVERSION_TEST_POSTGRES_PORT=%s\n' "$port" >> "$GITHUB_ENV"
+          printf 'REPARSEVERSION_TEST_POSTGRES_PASSWORD=%s\n' "$password" >> "$GITHUB_ENV"
+          ready=0
+          for attempt in $(seq 1 60); do
+            if docker exec "$name" pg_isready -U postgres -d reparseversion_synthetic >/dev/null 2>&1; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+      - name: Run mandatory Linux PG race and process CAS gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 docs/development/reparse-version-protection/persistence/run_ci.py "$RUNNER_TEMP/reparseversion-ci"
+      - name: Clean only owned container and private runtime evidence
+        id: sanitize
+        if: always()
+        shell: bash
+        run: |
+          set -uo pipefail
+          run="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          name="reparseversion-ci-$run"
+          removed=0
+          if containers=$(docker ps -a --filter "name=^/$name$" --format '{{.Names}}' 2>/dev/null); then
+            if [[ "$containers" == "$name" ]]; then
+              owner=$(docker inspect --format '{{ index .Config.Labels "reparseversion-ci" }}' "$name")
+              if [[ "$owner" == "$run" ]] && docker rm --force "$name" >/dev/null; then removed=1; fi
+            elif [[ -z "$containers" ]]; then
+              removed=1
+            fi
+          fi
+          printf 'REPARSEVERSION_TEST_POSTGRES_PASSWORD=\n' >> "$GITHUB_ENV"
+          python3 - "$removed" <<'PY'
+          import json, os, pathlib, shutil, sys
+          root = pathlib.Path(os.environ['RUNNER_TEMP']).resolve() / 'reparseversion-ci'
+          private = root / 'private'
+          if root.is_symlink():
+              root.unlink()
+              root.mkdir()
+          if private.is_symlink():
+              private.unlink()
+          elif private.exists():
+              shutil.rmtree(private)
+          artifact = root / 'artifact'
+          if artifact.is_symlink():
+              artifact.unlink()
+          artifact.mkdir(parents=True, exist_ok=True)
+          (artifact / 'cleanup.json').write_text(json.dumps({'owned_container_removed': sys.argv[1] == '1', 'private_removed': not private.exists()}) + '\n')
+          allowed = {'source.json', 'summary.json', 'events.jsonl', 'cleanup.json'}
+          if any(p.name not in allowed or not p.is_file() or p.is_symlink() for p in artifact.iterdir()):
+              shutil.rmtree(artifact)
+              artifact.mkdir()
+              (artifact / 'summary.json').write_text('{"status":"artifact_rejected"}\n')
+              with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+                  output.write('upload_safe=true\n')
+              raise SystemExit('Artifact allowlist rejected')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write('upload_safe=true\n')
+          if sys.argv[1] != '1':
+              raise SystemExit('Owned container cleanup failed')
+          PY
+      - if: always() && steps.sanitize.outputs.upload_safe == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: reparseversion-sanitized-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/reparseversion-ci/artifact
+          if-no-files-found: error
+          retention-days: 3
