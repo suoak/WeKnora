@@ -26,12 +26,12 @@ type publicationReadBarrier struct {
 	raw     chan error
 }
 
-func (b *publicationReadBarrier) interrupt(ctx context.Context) (error, bool) {
+func (b *publicationReadBarrier) interrupt(ctx context.Context) (bool, error) {
 	if !b.armed.Load() {
-		return nil, false
+		return false, nil
 	}
 	if b.reads.Add(1) != 1 {
-		return nil, false
+		return false, nil
 	}
 	b.entered <- ctx
 	select {
@@ -50,7 +50,7 @@ func (b *publicationReadBarrier) interrupt(ctx context.Context) (error, bool) {
 		err = context.DeadlineExceeded
 	}
 	b.raw <- err
-	return err, true
+	return true, err
 }
 
 type publicationTimeoutKBs struct {
@@ -59,7 +59,7 @@ type publicationTimeoutKBs struct {
 }
 
 func (k publicationTimeoutKBs) GetKnowledgeBaseByIDOnly(ctx context.Context, id string) (*types.KnowledgeBase, error) {
-	if err, interrupted := k.barrier.interrupt(ctx); interrupted {
+	if interrupted, err := k.barrier.interrupt(ctx); interrupted {
 		return nil, access.ObserveStreamProofReadErrorContext(ctx, err)
 	}
 	return k.streamProofKBs.GetKnowledgeBaseByIDOnly(ctx, id)
@@ -76,7 +76,7 @@ func (d *publicationTimeoutDocs) GetKnowledgeByIDOnly(ctx context.Context, id st
 	// then metadata. The interrupted lookup is the real metadata dependency.
 	if d.barrier.armed.Load() {
 		if d.reads.Add(1) == 3 {
-			if err, interrupted := d.barrier.interrupt(ctx); interrupted {
+			if interrupted, err := d.barrier.interrupt(ctx); interrupted {
 				return nil, access.ObserveStreamProofReadErrorContext(ctx, err)
 			}
 		}

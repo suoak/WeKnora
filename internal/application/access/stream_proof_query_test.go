@@ -27,7 +27,7 @@ func TestStreamProofQueryPreservesSuccessfulSQLAndRootConfiguration(t *testing.T
 	query := db.WithContext(frame).Table("proof_records").Where("id = ?", "kept")
 	observed := ObserveStreamProofQuery(query)
 	require.NotSame(t, query, observed)
-	require.Same(t, pool, db.Config.ConnPool)
+	require.Same(t, pool, db.ConnPool)
 	require.Same(t, pool, query.Statement.ConnPool)
 	require.Equal(t, query.Logger, observed.Logger)
 	require.Same(t, frame, observed.Statement.Context)

@@ -46,11 +46,11 @@ func ObservePublicationRead(ctx context.Context, err error) error {
 
 // PublicationReadFact returns an actual observation leaf without removing its
 // private frame/phase binding. Wrappers must be checked by their owning layer.
-func PublicationReadFact(err error) (error, time.Time) {
+func PublicationReadFact(err error) (time.Time, error) {
 	if result, ok := err.(*publicationReadObservation); ok && onlyReadContextCauses(result.cause) {
-		return result, result.at
+		return result.at, result
 	}
-	return nil, time.Time{}
+	return time.Time{}, nil
 }
 
 // PublicationReadTime exposes only the time of a fully observed error tree.

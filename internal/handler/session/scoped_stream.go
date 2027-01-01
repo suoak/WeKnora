@@ -400,7 +400,7 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 		}
 		started = time.Now()
 		if err := m.liveProofMeasured(store, session, message); err != nil {
-			if readCause, at := access.StreamReadInterruptionCause(err); readCause != nil {
+			if at, readCause := access.StreamReadInterruptionCause(err); readCause != nil {
 				err = eventbus.BindOverallPublicationReadDeadline(ctx, readCause, at)
 			}
 			failed("live_proof", started, err)

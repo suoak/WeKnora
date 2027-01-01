@@ -45,7 +45,7 @@ func ObserveStreamProofReadError(err error) error {
 	if !pureReadInterruption(err) {
 		return err
 	}
-	if cause, _ := StreamReadInterruptionCause(err); cause != nil {
+	if _, cause := StreamReadInterruptionCause(err); cause != nil {
 		return err
 	}
 	if containsObservedProofRead(err) {
@@ -62,7 +62,7 @@ func ObserveStreamProofReadErrorContext(ctx context.Context, err error) error {
 		return nil
 	}
 	observed := event.ObservePublicationRead(ctx, err)
-	if cause, _ := StreamReadInterruptionCause(err); cause != nil {
+	if _, cause := StreamReadInterruptionCause(err); cause != nil {
 		return err
 	}
 	return ObserveStreamProofReadError(observed)
@@ -73,7 +73,7 @@ func ObserveStreamProofReadErrorContext(ctx context.Context, err error) error {
 // an uninstrumented Rows.Err or binding precheck cannot borrow later log time.
 func RequireStreamProofReadObservation(err error) error {
 	if pureReadInterruption(err) {
-		if cause, _ := StreamReadInterruptionCause(err); cause == nil {
+		if _, cause := StreamReadInterruptionCause(err); cause == nil {
 			return &unobservedProofRead{cause: err}
 		}
 	}
@@ -102,7 +102,7 @@ func (e *streamReadInterruption) Unwrap() error      { return e.cause }
 func (*streamReadInterruption) Is(target error) bool { return target == ErrForbidden }
 
 func (d proofDiagnostics) readError(err error) error {
-	cause, at := StreamReadInterruptionCause(err)
+	at, cause := StreamReadInterruptionCause(err)
 	if d.preserveReadCause && cause != nil && pureReadInterruption(err) &&
 		(d.notFound == nil || !d.notFound(err)) {
 		return &streamReadInterruption{cause: err, finishedAt: at}
@@ -113,7 +113,7 @@ func (d proofDiagnostics) readError(err error) error {
 // These sites historically map every query error to Forbidden. Only an
 // already observed read candidate retains its time; no return-time fallback.
 func (d proofDiagnostics) lookupError(err error) error {
-	cause, at := StreamReadInterruptionCause(err)
+	at, cause := StreamReadInterruptionCause(err)
 	if d.preserveReadCause && cause != nil && pureReadInterruption(err) &&
 		(d.notFound == nil || !d.notFound(err)) {
 		return &streamReadInterruption{cause: err, finishedAt: at}
@@ -153,7 +153,7 @@ func pureReadInterruption(err error) bool {
 // publisher independently requires a driver fact bound to its frame and phase.
 // Mixed denials, unknown cleanup results and bare downstream timeouts fail it.
 func IsStreamReadInterruption(err error) bool {
-	cause, _ := StreamReadInterruptionCause(err)
+	_, cause := StreamReadInterruptionCause(err)
 	return cause != nil
 }
 
@@ -161,53 +161,53 @@ func IsStreamReadInterruption(err error) bool {
 // the server publisher. Ordinary callers still receive the opaque Forbidden
 // contract. The return time is captured before diagnostics can block. Only
 // independent same-frame deadline provenance can specialize it.
-func StreamReadInterruptionCause(err error) (error, time.Time) {
-	if fact, at := event.PublicationReadFact(err); fact != nil {
+func StreamReadInterruptionCause(err error) (time.Time, error) {
+	if at, fact := event.PublicationReadFact(err); fact != nil {
 		if pureReadInterruption(fact) {
-			return fact, at
+			return at, fact
 		}
-		return nil, time.Time{}
+		return time.Time{}, nil
 	}
 	if result, ok := err.(*observedProofRead); ok {
 		if pureReadInterruption(result.cause) {
-			return result.cause, result.at
+			return result.at, result.cause
 		}
-		return nil, time.Time{}
+		return time.Time{}, nil
 	}
 	if result, ok := err.(*streamReadInterruption); ok {
 		if pureReadInterruption(result.cause) {
-			return result.cause, result.finishedAt
+			return result.finishedAt, result.cause
 		}
-		return nil, time.Time{}
+		return time.Time{}, nil
 	}
 	// A wrapper's own refusal must not disappear when removing our opaque
 	// access projection. Standard formatting/join wrappers have no Is method.
 	if declared, ok := err.(interface{ Is(error) bool }); ok &&
 		(declared.Is(ErrForbidden) || declared.Is(ErrUnauthorized) || declared.Is(ErrNotFound)) {
-		return nil, time.Time{}
+		return time.Time{}, nil
 	}
 	switch e := err.(type) {
 	case interface{ Unwrap() []error }:
 		causes := e.Unwrap()
 		if len(causes) == 0 {
-			return nil, time.Time{}
+			return time.Time{}, nil
 		}
 		var reads []error
 		var first time.Time
 		for _, cause := range causes {
-			read, at := StreamReadInterruptionCause(cause)
+			at, read := StreamReadInterruptionCause(cause)
 			if read == nil {
-				return nil, time.Time{}
+				return time.Time{}, nil
 			}
 			if first.IsZero() || at.Before(first) {
 				first = at
 			}
 			reads = append(reads, read)
 		}
-		return errors.Join(reads...), first
+		return first, errors.Join(reads...)
 	case interface{ Unwrap() error }:
 		return StreamReadInterruptionCause(e.Unwrap())
 	default:
-		return nil, time.Time{}
+		return time.Time{}, nil
 	}
 }

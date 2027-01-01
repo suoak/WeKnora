@@ -132,7 +132,7 @@ func AuthorizeScopedMessageStream(
 // internally only after verifying this exact unwritten frame and phase; bare,
 // foreign, mixed or refused errors keep the public opaque access contract.
 func (d proofDiagnostics) boundPublicationReadError(ctx context.Context, err error) error {
-	read, at := StreamReadInterruptionCause(err)
+	at, read := StreamReadInterruptionCause(err)
 	if read != nil && event.IsOverallPublicationReadDeadline(ctx,
 		event.BindOverallPublicationReadDeadline(ctx, read, at)) {
 		return d.readError(read)

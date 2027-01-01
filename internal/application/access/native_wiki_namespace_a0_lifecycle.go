@@ -795,6 +795,7 @@ func CheckNativeWikiNamespaceA0RepositoryRead(frame *gorm.DB, ctx context.Contex
 	return nil
 }
 
+// Finish closes the admitted native read and preserves its terminal read error.
 func (c *NativeWikiNamespaceA0Call) Finish(readErr error) (resultErr error) {
 	// Cover every native facade, including row/cleanup errors first surfaced
 	// here. Missing driver provenance must never become a later facade time.

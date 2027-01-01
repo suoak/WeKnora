@@ -19,13 +19,13 @@ func TestNativeDriverReadObservationSurvivesFacadeDelay(t *testing.T) {
 	returned := time.Now()
 	require.EqualValues(t, 1, control.queries.Load())
 	require.ErrorIs(t, err, context.DeadlineExceeded)
-	cause, at := StreamReadInterruptionCause(err)
+	at, cause := StreamReadInterruptionCause(err)
 	require.ErrorIs(t, cause, context.DeadlineExceeded)
 	require.False(t, at.Before(before))
 	require.False(t, at.After(returned))
 	// A later facade observation must preserve the driver's original result.
 	wrapped := ObserveStreamProofReadError(err)
-	_, later := StreamReadInterruptionCause(wrapped)
+	later, _ := StreamReadInterruptionCause(wrapped)
 	require.Equal(t, at, later)
 }
 
@@ -35,7 +35,7 @@ func TestStreamReadObservationBeforeLoggingCannotBeRetimestamped(t *testing.T) {
 		read := ObserveStreamProofReadError(context.DeadlineExceeded)
 		time.Sleep(4 * time.Second)
 		mapped := (proofDiagnostics{preserveReadCause: true}).readError(read)
-		cause, actual := StreamReadInterruptionCause(mapped)
+		actual, cause := StreamReadInterruptionCause(mapped)
 		require.ErrorIs(t, cause, context.DeadlineExceeded)
 		require.Equal(t, at, actual)
 		mixed := errors.Join(read, ErrNativeWikiNamespaceExpired)
@@ -51,7 +51,7 @@ func TestUnobservedNativeReadCannotAcquireFacadeTimestamp(t *testing.T) {
 	unknown := RequireStreamProofReadObservation(context.DeadlineExceeded)
 	require.ErrorIs(t, unknown, context.DeadlineExceeded)
 	require.False(t, pureReadInterruption(unknown))
-	cause, at := StreamReadInterruptionCause(ObserveStreamProofReadError(unknown))
+	at, cause := StreamReadInterruptionCause(ObserveStreamProofReadError(unknown))
 	require.Nil(t, cause)
 	require.True(t, at.IsZero())
 	mapped := (proofDiagnostics{preserveReadCause: true}).readError(unknown)
