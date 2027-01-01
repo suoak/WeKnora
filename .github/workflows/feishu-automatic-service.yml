@@ -114,7 +114,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          go test -json -p 1 ./internal/container ./internal/application/service ./internal/handler ./internal/middleware/asynqdl -run '^(TestAutomaticAdmissionWait|TestFeishuDocumentFetchFailureClassification|TestOfficeHTTP|TestSteadyManualSyncErrors|TestProtectedSourceRecoveryInstructions|TestSourceDocumentReparseAutomaticDeliveryPostgres|TestAutomaticIncidentPublicKey|TestAutomaticIncidentFailure|TestDecodeStrictIncidentJSON|TestFeishuIncident|TestArchivedHeldTaskHTTPContract|TestDeadLetterFilter)' -count=1 -timeout=10m | tee evidence/app-wiring.jsonl
+          go test -json -p 1 ./internal/container ./internal/application/service ./internal/handler ./internal/middleware/asynqdl -run '^(TestAutomaticAdmissionWait|TestFeishuDocumentFetchFailureClassification|TestOfficeHTTP|TestSteadyManualSyncErrors|TestProtectedSourceRecoveryInstructions|TestSourceDocumentReparseAutomaticDeliveryPostgres|TestAutomaticIncidentPublicKey|TestAutomaticIncidentFailure|TestDecodeStrictIncidentJSON|TestFeishuIncident|TestArchivedHeldTaskHTTPContract|TestDeadLetterFilter|TestManualEnqueueUncertain|TestIncidentAdmission)' -count=1 -timeout=10m | tee evidence/app-wiring.jsonl
       - name: Live Wiki binding and source freshness regression
         if: ${{ !cancelled() }}
         run: |
@@ -130,11 +130,13 @@ jobs:
           targets = {
               'internal/feishusynccontrol': ['automatic_incident*_test.go', 'restricted_hold*_test.go',
                   'archived_held_task_recovery_test.go', 'archived_inspector_client_test.go'],
-              'internal/application/service': ['datasource_incident_hold_test.go', 'datasource_restricted_archive_test.go'],
+              'internal/application/service': ['datasource_incident_hold_test.go', 'datasource_restricted_archive_test.go',
+                  'datasource_canary_enqueue_test.go'],
               'internal/datasource/connector/feishu/core': ['approved_retry_test.go'],
               'internal/application/repository': ['datasource_log_admission_test.go', 'datasource_reconcile_guard_test.go'],
               'internal/container': ['feishu_incident_public_key_test.go'],
-              'internal/handler': ['feishu_automatic_incident_test.go'],
+              'internal/handler': ['feishu_automatic_incident_test.go', 'feishu_incident_admission_test.go'],
+              'internal/feishusafety': ['managed_marker_trip_test.go'],
               'internal/middleware/asynqdl': ['asynqdl_test.go'],
           }
           required, actions, failures = set(), collections.defaultdict(set), []
@@ -149,6 +151,10 @@ jobs:
                           names = [name for name in names if name.startswith('TestDeadLetterFilter')]
                       required.update((package, name) for name in names)
           package = 'github.com/Tencent/WeKnora/internal/feishusynccontrol'
+          required.update(('github.com/Tencent/WeKnora/internal/feishusafety', name) for name in (
+              'TestAutomaticConsumerScopedNormalAllowsTargetAndRejectsMalformedRoot',
+              'TestPermitAdmissionCodePreservesWatchdogCancelCause',
+              'TestSafetyPermitWatchdogAuditRecordsAdmissionCode'))
           for case in ('0', '5'):
               required.add((package, 'TestArchivedHeldTaskPublicRecoveryPreservesOriginalAndClaimsOnce/' + case))
               required.add(('github.com/Tencent/WeKnora/internal/application/service',
@@ -164,8 +170,8 @@ jobs:
           for filename in glob.glob('evidence/*.jsonl'):
               for line in pathlib.Path(filename).read_text(encoding='utf-8').splitlines():
                   row = json.loads(line)
-                  if row.get('Action') == 'fail':
-                      failures.append((row.get('Package'), row.get('Test', 'package')))
+                  if row.get('Action') in ('fail', 'build-fail'):
+                      failures.append((row.get('Package', row.get('ImportPath')), row.get('Test', 'package')))
                   if 'Test' in row:
                       actions[row['Package'], row['Test']].add(row['Action'])
           roots = {(package, name.split('/')[0]) for package, name in required}
