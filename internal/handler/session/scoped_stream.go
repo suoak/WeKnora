@@ -350,7 +350,7 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 			return access.ErrScopedStreamEvidencePending
 		}
 		failed("evidence_provider", started, evidenceErr)
-		return m.failLocked(store, session, message, service, evidenceErr)
+		return m.failProviderLocked(store, session, message, service, evidenceErr)
 	}
 	started = time.Now()
 	clean, err := types.CanonicalKnowledgeEvidence(refs)
@@ -440,9 +440,24 @@ func publicationControlFailure(ctx context.Context) error {
 func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, message string,
 	service interfaces.MessageStreamEvidenceService, cause ...error,
 ) error {
+	return m.failClassifiedLocked(ctx, session, message, service, false, cause...)
+}
+
+// Only the provider error site can opt into its terminal-only checkpoint.
+// It cannot authorize an append or turn failure into recoverable synthesis.
+func (m *scopedProofStreamManager) failProviderLocked(ctx context.Context, session, message string,
+	service interfaces.MessageStreamEvidenceService, cause error,
+) error {
+	return m.failClassifiedLocked(ctx, session, message, service,
+		eventbus.IsEvidenceProviderPhaseDeadline(ctx, cause), cause)
+}
+
+func (m *scopedProofStreamManager) failClassifiedLocked(ctx context.Context, session, message string,
+	service interfaces.MessageStreamEvidenceService, providerDeadline bool, cause ...error,
+) error {
 	// State confirmation belongs to the original pending-frame capability,
 	// independently of a later refusal changing the public error category.
-	confirmClear := answerwindow.FromContext(ctx) != nil
+	confirmClear := providerDeadline || answerwindow.FromContext(ctx) != nil
 	for _, original := range cause {
 		confirmClear = confirmClear || eventbus.IsParentPublicationDeadline(ctx, original) ||
 			eventbus.IsSynthesisEvidenceDeadline(ctx, original) ||
@@ -508,6 +523,13 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 			Stage: "agent_execution", StopReason: "overall_deadline", DeadlineOrigin: "retrieval_overall",
 		}
 	}
+	if failure == nil && providerDeadline && !denied {
+		failureErr = causes
+		failure = &types.MessageExecutionTerminal{
+			State: types.MessageExecutionTerminalStateFailed, Code: "deadline_exceeded",
+			Stage: "agent_execution", StopReason: "retrieval_deadline", DeadlineOrigin: "retrieval_child",
+		}
+	}
 	for _, err := range cause {
 		// Only an explicit strict Web coverage timeout (or a typed web search
 		// timeout) is attributed to web_search_budget. A bare
@@ -542,6 +564,13 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 	// The read above may block. Choose the terminal only afterwards, under
 	// the controller's local commit lock shared with a concurrent guard Reject.
 	commit := func(controlErr error) {
+		if providerDeadline && !eventbus.IsEvidenceProviderPhaseDeadline(ctx, cause[0]) {
+			failureErr = access.ErrForbidden
+			failure = &types.MessageExecutionTerminal{
+				State: types.MessageExecutionTerminalStateFailed, Code: "access_denied",
+				Stage: "agent_execution", StopReason: "access_denied",
+			}
+		}
 		if controlErr != nil && controlErr != context.DeadlineExceeded {
 			failureErr = access.ErrForbidden
 			failure = &types.MessageExecutionTerminal{
