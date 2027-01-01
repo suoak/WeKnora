@@ -36,7 +36,9 @@ func TestU1R1BoundCutIsDetachedAndSurvivesDerivedContexts(t *testing.T) {
 	// A serialized request object is not the package-private context key.
 	var body map[string]interface{}
 	require.NoError(t, json.Unmarshal([]byte(`{"boundFailureUsageKey":{"TurnID":1}}`), &body))
-	_, ok = BoundFailureUsageCut(context.WithValue(context.Background(), "boundFailureUsageKey", body))
+	type requestKey string
+	untrusted := context.WithValue(context.Background(), requestKey("boundFailureUsageKey"), body)
+	_, ok = BoundFailureUsageCut(untrusted)
 	require.False(t, ok)
 	nilCut, present := BoundFailureUsageCut(WithBoundFailureUsageCut(ctx, nil))
 	require.True(t, present)

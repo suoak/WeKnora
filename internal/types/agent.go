@@ -512,6 +512,7 @@ type AgentUsageSettlement struct {
 	Partial                         bool
 }
 
+// CloneAgentUsageSettlement copies a settlement and detaches its token counters.
 func CloneAgentUsageSettlement(in *AgentUsageSettlement) *AgentUsageSettlement {
 	if in == nil {
 		return nil
@@ -521,6 +522,7 @@ func CloneAgentUsageSettlement(in *AgentUsageSettlement) *AgentUsageSettlement {
 	return &out
 }
 
+// Matches checks the exact request identity and requires a nonzero turn ID.
 func (s *AgentUsageSettlement) Matches(session, message, request string) bool {
 	return s != nil && s.TurnID != 0 && session != "" && message != "" && request != "" &&
 		s.SessionID == session && s.MessageID == message && s.RequestID == request

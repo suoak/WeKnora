@@ -16,6 +16,7 @@ func WithBoundFailureUsageCut(ctx context.Context, cut *AgentUsageSettlement) co
 	return context.WithValue(ctx, boundFailureUsageKey{}, boundFailureUsageValue{CloneAgentUsageSettlement(cut)})
 }
 
+// BoundFailureUsageCut returns a detached cut and distinguishes an explicit nil cut from absence.
 func BoundFailureUsageCut(ctx context.Context) (*AgentUsageSettlement, bool) {
 	if ctx == nil {
 		return nil, false

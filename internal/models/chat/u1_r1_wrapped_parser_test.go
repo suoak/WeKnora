@@ -25,7 +25,9 @@ func TestU1R1WrappedParserPublicationVersusCut(t *testing.T) {
 	t.Setenv("SSRF_WHITELIST", "127.0.0.1")
 	// Loopback telemetry, no configured production endpoint or credentials.
 	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer sink.Close()
@@ -53,17 +55,21 @@ func TestU1R1WrappedParserPublicationVersusCut(t *testing.T) {
 			release := make(chan struct{})
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "text/event-stream")
-				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n")
+				if _, err := fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n"); err != nil {
+					return
+				}
 				w.(http.Flusher).Flush()
 				select {
 				case <-release:
 				case <-r.Context().Done():
 					return
 				}
-				fmt.Fprint(w,
+				if _, err := fmt.Fprint(w,
 					"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]"+
 						",\"usage\":{\"prompt_tokens\":48640,\"completion_tokens\":181,"+
-						"\"total_tokens\":48821,\"prompt_cache_hit_tokens\":39424}}\n\n")
+						"\"total_tokens\":48821,\"prompt_cache_hit_tokens\":39424}}\n\n"); err != nil {
+					return
+				}
 				w.(http.Flusher).Flush()
 				<-r.Context().Done() // deliberately no [DONE]
 			}))
@@ -100,6 +106,7 @@ func TestU1R1WrappedParserPublicationVersusCut(t *testing.T) {
 			drained := make(chan struct{})
 			go func() {
 				for range out {
+					// Drain until cancellation closes the wrapped stream.
 				}
 				close(drained)
 			}()

@@ -95,10 +95,10 @@ func TestU1R1RealFirstFailureFinalizerContract(t *testing.T) {
 						db.Callback().Update().Before("gorm:update").Register("u1_fail_update",
 							func(tx *gorm.DB) {
 								if tx.Statement.Table == "messages" {
-									tx.AddError(errors.New("injected write failure"))
+									_ = tx.AddError(errors.New("injected write failure"))
 								}
 							}))
-					defer db.Callback().Update().Remove("u1_fail_update")
+					defer func() { require.NoError(t, db.Callback().Update().Remove("u1_fail_update")) }()
 				}
 				err = repo.FinalizeMessageFailure(ctx, msg.SessionID, msg.ID, msg.RequestID, payload)
 				denied := name == "mismatch" ||

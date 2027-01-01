@@ -18,12 +18,14 @@ type UsageIdentity struct {
 	TurnID                          uint64
 }
 
+// UsageSnapshot records the latest counters and finality reported for one attempt.
 type UsageSnapshot struct {
 	Version      uint64
 	Usage        types.TokenUsage
 	Known, Final bool
 }
 
+// UsageView aggregates the seed and one snapshot per attempt.
 type UsageView struct {
 	Identity UsageIdentity
 	Usage    types.TokenUsage
@@ -31,6 +33,7 @@ type UsageView struct {
 	Attempts int
 }
 
+// UsageBook tracks model calls and freezes the turn total at the first cut.
 type UsageBook struct {
 	mu sync.Mutex
 	id UsageIdentity
@@ -43,6 +46,7 @@ type UsageBook struct {
 	late   uint64
 }
 
+// UsageCall tracks the latest snapshot of a single model attempt.
 type UsageCall struct {
 	book      *UsageBook
 	attempt   uint64
@@ -53,11 +57,13 @@ type UsageCall struct {
 
 var usageTurnSequence atomic.Uint64
 
+// NewUsageBook assigns a new turn ID and starts accounting from seed.
 func NewUsageBook(id UsageIdentity, seed types.TokenUsage) *UsageBook {
 	id.TurnID = usageTurnSequence.Add(1)
 	return &UsageBook{id: id, seed: seed}
 }
 
+// Begin registers an attempt unless the turn has already been settled.
 func (b *UsageBook) Begin() (*UsageCall, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -69,6 +75,7 @@ func (b *UsageBook) Begin() (*UsageCall, error) {
 	return c, nil
 }
 
+// Identity returns the owning turn and the one-based attempt number.
 func (c *UsageCall) Identity() (UsageIdentity, uint64) {
 	if c == nil || c.book == nil {
 		return UsageIdentity{}, 0
@@ -93,6 +100,7 @@ func (b *UsageBook) viewLocked() UsageView {
 	return v
 }
 
+// View returns the current aggregate or the frozen result after Cut.
 func (b *UsageBook) View() UsageView {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -102,6 +110,7 @@ func (b *UsageBook) View() UsageView {
 	return b.viewLocked()
 }
 
+// Cut freezes the aggregate and returns the same result on subsequent calls.
 func (b *UsageBook) Cut() UsageView {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -112,6 +121,7 @@ func (b *UsageBook) Cut() UsageView {
 	return b.result
 }
 
+// LateSnapshots reports how many valid snapshots arrived after Cut.
 func (b *UsageBook) LateSnapshots() uint64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -120,6 +130,7 @@ func (b *UsageBook) LateSnapshots() uint64 {
 
 type usageCallKey struct{}
 
+// WithUsageCall associates a model attempt with the request context.
 func WithUsageCall(ctx context.Context, c *UsageCall) context.Context {
 	return context.WithValue(ctx, usageCallKey{}, c)
 }
@@ -129,6 +140,7 @@ func usageCall(ctx context.Context) *UsageCall {
 	return c
 }
 
+// UsageCallFromContext returns the model attempt or nil if none is attached.
 func UsageCallFromContext(ctx context.Context) *UsageCall { return usageCall(ctx) }
 
 // ArmParsedUsage selects the parser-owned path. U1 wires OpenAI completions
@@ -173,12 +185,14 @@ func (c *UsageCall) publish(ctx context.Context, u types.TokenUsage, final, lega
 	b.mu.Unlock()
 }
 
+// PublishParsedUsage records provider counters and finality for the current attempt.
 func PublishParsedUsage(ctx context.Context, u types.TokenUsage, final bool) {
 	if c := usageCall(ctx); c != nil {
 		c.publish(ctx, u, final, false)
 	}
 }
 
+// ObserveLegacy records a consumer snapshot unless a parser owns this attempt.
 func (c *UsageCall) ObserveLegacy(ctx context.Context, u types.TokenUsage, final bool) {
 	c.publish(ctx, u, final, true)
 }
