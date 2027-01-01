@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -19,6 +20,46 @@ type fakeRepo struct {
 	mu   sync.Mutex
 	rows []*types.TaskDeadLetter
 	fail error
+}
+
+func TestDeadLetterFilterPreservesOriginalErrorAndCallbackPolicy(t *testing.T) {
+	for _, skip := range []bool{false, true} {
+		t.Run(fmt.Sprintf("skip_%t", skip), func(t *testing.T) {
+			repo := &fakeRepo{}
+			original := errors.New("verified-policy-hold")
+			callbacks, probes := 0, 0
+			middleware := MiddlewareWithFilter(repo, func(context.Context, *asynq.Task, error) {
+				callbacks++
+			}, func(_ context.Context, task *asynq.Task, err error) bool {
+				probes++
+				if err != original || task.Type() != "sync:test" {
+					t.Fatal("filter did not receive the original delivery")
+				}
+				return skip
+			})
+			handler := middleware(asynq.HandlerFunc(func(context.Context, *asynq.Task) error { return original }))
+			if got := handler.ProcessTask(context.Background(), asynq.NewTask("sync:test", nil)); got != original {
+				t.Fatal("filter changed the original error")
+			}
+			want := 1
+			if skip {
+				want = 0
+			}
+			if probes != 1 || callbacks != want || repo.rowCount() != want {
+				t.Fatalf("probes=%d callbacks=%d rows=%d", probes, callbacks, repo.rowCount())
+			}
+		})
+	}
+}
+
+func TestDeadLetterFilterDoesNotInspectSuccessfulTask(t *testing.T) {
+	called := false
+	handler := MiddlewareWithFilter(&fakeRepo{}, nil,
+		func(context.Context, *asynq.Task, error) bool { called = true; return true })(
+		asynq.HandlerFunc(func(context.Context, *asynq.Task) error { return nil }))
+	if err := handler.ProcessTask(context.Background(), asynq.NewTask("success", nil)); err != nil || called {
+		t.Fatalf("successful task was inspected: called=%t err=%v", called, err)
+	}
 }
 
 func (f *fakeRepo) Insert(ctx context.Context, dl *types.TaskDeadLetter) error {

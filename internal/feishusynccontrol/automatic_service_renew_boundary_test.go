@@ -30,6 +30,10 @@ func renewableSQLService(t *testing.T) (automaticAuthorityFixture, *automaticSer
 	return f, s, r
 }
 
+// Only tests explicitly opting into native retry-budget exhaustion use this
+// accelerated clock. All other fixture handlers retain the SDK default delay.
+type nativeImmediateRetryHandler struct{ asynq.Handler }
+
 func renewableSQLServiceRuntime(t *testing.T, handlers ...asynq.Handler) (
 	automaticAuthorityFixture, *automaticService, *redis.Client, *asynq.Server, asynq.RedisClientOpt,
 ) {
@@ -41,10 +45,14 @@ func renewableSQLServiceRuntime(t *testing.T, handlers ...asynq.Handler) (
 		server = startNativeAutomaticConsumer(t, opt)
 	} else {
 		require.Len(t, handlers, 1)
-		server = asynq.NewServer(opt, asynq.Config{
+		config := asynq.Config{
 			Concurrency: 1,
 			Queues:      map[string]int{"sync": 1, ApprovedSyncQueue: 1}, ShutdownTimeout: time.Second,
-		})
+		}
+		if _, fast := handlers[0].(nativeImmediateRetryHandler); fast {
+			config.RetryDelayFunc = func(int, error, *asynq.Task) time.Duration { return 0 }
+		}
+		server = asynq.NewServer(opt, config)
 		require.NoError(t, server.Start(handlers[0]))
 		t.Cleanup(server.Shutdown)
 	}

@@ -133,6 +133,13 @@ type StreamObservationHandler interface {
 	ObserveDocument(root, externalID, disposition string)
 }
 
+// StreamApprovedRetryHandler is implemented by the trusted service stream
+// handler. It can bypass only one exhausted-cache skip, never actual Fetch,
+// Guard, remote ACL, parsing or atomic publication checks.
+type StreamApprovedRetryHandler interface {
+	AllowApprovedFailedDocumentRetry(context.Context, string, string, string, string, int) (bool, error)
+}
+
 // StreamReparseReceiptHandler confirms a completed, source-owned publication.
 // The source's fresh listing version must match the durable published receipt.
 type StreamReparseReceiptHandler interface {

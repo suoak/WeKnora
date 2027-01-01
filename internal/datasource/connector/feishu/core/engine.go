@@ -304,25 +304,39 @@ func runSyncMode[N any](
 				continue
 			}
 			if !forceFull && plan.exhausted(tok, editTimeStr) {
-				confirmed := false
-				if receipts, ok := h.(datasource.StreamReparseReceiptHandler); ok {
-					confirmed, err = receipts.ConfirmReparsedDocument(ctx, resourceID, tok, editTimeStr)
-					if err != nil {
-						return nil, err
+				approvedRetry := false
+				if approved, ok := h.(datasource.StreamApprovedRetryHandler); ok {
+					key := (types.SyncDocumentDeferral{SourceResourceID: resourceID, ExternalID: tok}).Key()
+					if failed, exact := plan.failed[key]; exact && failed.SourceResourceID == resourceID &&
+						failed.ExternalID == tok && failed.SourceVersion == editTimeStr {
+						approvedRetry, err = approved.AllowApprovedFailedDocumentRetry(ctx, resourceID, tok,
+							failed.Code, failed.SourceVersion, failed.Attempts)
+						if err != nil {
+							return nil, err
+						}
 					}
 				}
-				if confirmed {
-					reparsedVersions[tok] = editTimeStr
-					plan.accepted(resourceID, tok)
-					newTimes[resourceID][tok] = editTimeStr
-					observeDocument(h, resourceID, tok, "unchanged")
-				} else {
-					observeDocument(h, resourceID, tok, "retry_exhausted")
+				if !approvedRetry {
+					confirmed := false
+					if receipts, ok := h.(datasource.StreamReparseReceiptHandler); ok {
+						confirmed, err = receipts.ConfirmReparsedDocument(ctx, resourceID, tok, editTimeStr)
+						if err != nil {
+							return nil, err
+						}
+					}
+					if confirmed {
+						reparsedVersions[tok] = editTimeStr
+						plan.accepted(resourceID, tok)
+						newTimes[resourceID][tok] = editTimeStr
+						observeDocument(h, resourceID, tok, "unchanged")
+					} else {
+						observeDocument(h, resourceID, tok, "retry_exhausted")
+					}
+					if err := checkpointProcessed(); err != nil {
+						return nil, err
+					}
+					continue
 				}
-				if err := checkpointProcessed(); err != nil {
-					return nil, err
-				}
-				continue
 			}
 
 			// Resume/incremental fast-path: a node recorded at its current edit

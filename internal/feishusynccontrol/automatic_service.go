@@ -53,7 +53,9 @@ func NewAutomaticServiceManager(
 }
 
 // AutomaticServiceManaged reports protocol selection, not execution permission.
-func (m *RecoveryManager) AutomaticServiceManaged() bool { return m != nil && m.system != nil }
+func (m *RecoveryManager) AutomaticServiceManaged() bool {
+	return m != nil && m.system != nil
+}
 
 func (s *automaticService) health(ctx context.Context) (systemHealthProof, error) {
 	c := s.c
@@ -357,7 +359,7 @@ func (s *automaticService) migrate(
 		// A lost Redis acknowledgment or a failed SQL acknowledgment is not a
 		// reason to replay migration. Verify the committed state and its exact
 		// untrimmed journal receipt before acknowledging SQL, still without a permit.
-		if rawState == receipt.StateJSON && trip == "" {
+		if rawState == receipt.StateJSON && trip == expectedSystemReceiptTrip(*receipt) {
 			if err := s.verifyPreparedCommit(ctx, proof, *receipt); err != nil {
 				return err
 			}
@@ -482,7 +484,8 @@ func (s *automaticService) verifyPreparedCommit(
 	if err != nil {
 		return err
 	}
-	args = append(args, receipt.StateJSON, receipt.RetiredNormal, receipt.Epoch, digest)
+	expectedTrip := expectedSystemReceiptTrip(receipt)
+	args = append(args, receipt.StateJSON, receipt.RetiredNormal, receipt.Epoch, digest, expectedTrip)
 	keys := append(
 		s.healthKeys(),
 		s.c.prefix+"system_service",
@@ -495,7 +498,7 @@ func (s *automaticService) verifyPreparedCommit(
 	)
 	return redis.NewScript(systemHealthLua+`
 if redis.call('GET',KEYS[6])~=ARGV[5] or (redis.call('GET',KEYS[7]) or '')~=ARGV[6] or
- redis.call('EXISTS',KEYS[8])~=0 or redis.call('GET',KEYS[9])~='system-service-v1:'..ARGV[7] or
+ (redis.call('GET',KEYS[8]) or '')~=ARGV[9] or redis.call('GET',KEYS[9])~='system-service-v1:'..ARGV[7] or
  redis.call('EXISTS',KEYS[11])~=0 then return redis.error_reply('SYSTEM_PREPARED_COMMIT_CHANGED') end
 local reference=redis.call('GET',KEYS[12])
 if not reference or string.sub(reference,1,65)~=ARGV[8]..':' then
@@ -527,7 +530,11 @@ func (s *automaticService) current(ctx context.Context) (systemServiceState, str
 	if tx, ok := ctx.Value(systemServiceTransactionKey{}).(*gorm.DB); ok && tx != nil {
 		work = tx
 	}
-	if err := checkSystemReceipt(ctx, work, state); err != nil {
+	receipt, err := checkedSystemReceipt(ctx, work, state)
+	if err != nil {
+		return state, raw, err
+	}
+	if err := s.verifyIncidentState(ctx, work, state, receipt); err != nil {
 		return state, raw, err
 	}
 	if state.Phase == "ramp" || state.Phase == "normal" {
@@ -554,12 +561,47 @@ func (s *automaticService) checkSource(
 	if err != nil {
 		return ctx, err
 	}
+	if len(state.AllowedSourceIDs) != 0 {
+		allowed := false
+		for _, id := range state.AllowedSourceIDs {
+			allowed = allowed || id == source
+		}
+		if !allowed {
+			return ctx, feishusafety.ErrSourceAdmissionChanged
+		}
+	}
+	if state.ManualCanaryLocked {
+		identity, _ := feishusafety.RecoveryOutboundExecution(ctx)
+		var tenant uint64
+		if owner, claimed := types.SyncExecutionFromContext(ctx); claimed {
+			if owner.Generation != 1 || owner.DataSourceID != source || owner.SyncLogID != identity.Run {
+				return ctx, feishusafety.ErrSourceAdmissionChanged
+			}
+			tenant = owner.TenantID
+		} else {
+			pending, ok := systemPendingExecutionFromContext(ctx)
+			if !ok || pending.SourceID != source || pending.RunID != identity.Run || identity.Generation != 0 {
+				return ctx, feishusafety.ErrSourceAdmissionChanged
+			}
+			tenant = pending.TenantID // gen=0 is pending registration only, never outbound.
+		}
+		work := s.db
+		if tx != nil {
+			work = tx
+		}
+		if err := requireManualCanaryRun(ctx, work, state, source, identity.Run, config, tenant); err != nil {
+			return ctx, err
+		}
+	}
 	if state.Phase == "blocked" || state.Phase == "canary" && state.CanarySourceID != source {
 		return ctx, feishusafety.ErrSourceAdmissionChanged
 	}
 	if state.Phase == "canary" &&
 		(state.CanaryStartedMS <= 0 || time.Now().UnixMilli()-state.CanaryStartedMS >= 300000) {
 		return ctx, feishusafety.ErrSourceAdmissionChanged
+	}
+	if err := s.checkIncidentSourceConfig(ctx, tx, state, source, config); err != nil {
+		return ctx, err
 	}
 	authority, err := automaticSourceAuthority(ctx, s.db, tx, source, config, s.keys)
 	if err != nil {

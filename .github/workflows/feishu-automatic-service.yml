@@ -61,6 +61,8 @@ jobs:
       FEISHU_LEGACY_TEST_DSN: postgres://postgres:disposable-automatic-test@localhost:5432/feishu_atomic_test?sslmode=disable
       SYNC_EXECUTION_POSTGRES_DSN: postgres://postgres:disposable-automatic-test@localhost:5432/feishu_atomic_test?sslmode=disable
       REQUIRE_SYNC_EXECUTION_POSTGRES: '1'
+      REQUIRE_PRIVATE_POSTGRES: '1'
+      CI_EXPECTED_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       FEISHU_RECOVERY_REAL_REDIS_ADDR: knowhub-recovery-redis-abcdef123456:6379
       FEISHU_CONTROL_REAL_REDIS: '1'
       FEISHU_CONTROL_DISPOSABLE_REDIS: '1'
@@ -86,6 +88,7 @@ jobs:
           echo "FEISHU_SAFETY_REDIS_EXECUTABLE=$RUNNER_TEMP/knowhub-owned-redis-server" >> "$GITHUB_ENV"
           mkdir evidence
           git rev-parse HEAD | tee evidence/source-sha.txt
+          test "$(cat evidence/source-sha.txt)" = "$CI_EXPECTED_SOURCE_SHA"
           git diff --check
           test -z "$(gofmt -l internal/feishusynccontrol/automatic_service*.go internal/feishusafety/automatic_service*.go internal/application/access/source_write*.go)"
       - name: State authority SQL Redis and race regression
@@ -96,12 +99,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          go test -json -race -p 1 ./internal/application/repository ./internal/datasource -run '^TestAutomaticService|^TestAutomaticAdmissionWait|^TestSchedulerAutomaticService' -count=1 -timeout=5m | tee evidence/automatic-claim.jsonl
+          go test -json -race -p 1 ./internal/application/repository ./internal/datasource -run '^TestAutomaticService|^TestAutomaticAdmissionWait|^TestSchedulerAutomaticService|^TestSyncLogAdmission|^TestOrphanGuard' -count=1 -timeout=5m | tee evidence/automatic-claim.jsonl
       - name: Vet state and authority packages
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          go vet ./internal/feishusynccontrol ./internal/feishusafety ./internal/application/access 2>&1 | tee evidence/vet.txt
+          go vet -p 1 ./internal/feishusynccontrol ./internal/feishusafety ./internal/application/access ./internal/container ./internal/handler ./internal/middleware/asynqdl ./internal/application/repository ./internal/application/service ./internal/router 2>&1 | tee evidence/vet.txt
       - name: Preserve Canary admission identity and source retry budgets
         if: ${{ !cancelled() }}
         run: |
@@ -111,12 +114,79 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          go test -json -p 1 ./internal/container ./internal/application/service ./internal/handler -run '^(TestAutomaticAdmissionWait|TestFeishuDocumentFetchFailureClassification|TestOfficeHTTP|TestSteadyManualSyncErrors|TestProtectedSourceRecoveryInstructions|TestSourceDocumentReparseAutomaticDeliveryPostgres)' -count=1 -timeout=10m | tee evidence/app-wiring.jsonl
+          go test -json -p 1 ./internal/container ./internal/application/service ./internal/handler ./internal/middleware/asynqdl -run '^(TestAutomaticAdmissionWait|TestFeishuDocumentFetchFailureClassification|TestOfficeHTTP|TestSteadyManualSyncErrors|TestProtectedSourceRecoveryInstructions|TestSourceDocumentReparseAutomaticDeliveryPostgres|TestAutomaticIncidentPublicKey|TestAutomaticIncidentFailure|TestDecodeStrictIncidentJSON|TestFeishuIncident|TestArchivedHeldTaskHTTPContract|TestDeadLetterFilter|TestManualEnqueueUncertain|TestIncidentAdmission)' -count=1 -timeout=10m | tee evidence/app-wiring.jsonl
       - name: Live Wiki binding and source freshness regression
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          go test -json -race -p 1 ./internal/datasource/connector/feishu/core ./internal/datasource/connector/feishu/wiki ./internal/application/repository ./internal/application/service -run 'SnapshotNode|StreamingSnapshot|WikiCurrentNode|^TestDocumentFailureContinues|^TestFeishuDocumentFailureClassification$|^TestFeishuLatestSnapshotPostgres$' -count=1 -timeout=5m | tee evidence/live-wiki-binding.jsonl
+          go test -json -race -p 1 ./internal/datasource/connector/feishu/core ./internal/datasource/connector/feishu/wiki ./internal/application/repository ./internal/application/service -run 'SnapshotNode|StreamingSnapshot|WikiCurrentNode|^TestDocumentFailureContinues|^TestFeishuDocumentFailureClassification$|^TestFeishuLatestSnapshotPostgres$|^TestIncidentProcessSync|^TestRestrictedArchivedDelivery|^TestApprovedRetry' -count=1 -timeout=10m | tee evidence/live-wiki-binding.jsonl
+      - name: Verify required incident recovery roots and subtests actually passed
+        if: ${{ !cancelled() }}
+        run: |
+          python3 - <<'PY'
+          import collections, glob, json, os, pathlib, re
+          source_sha = pathlib.Path('evidence/source-sha.txt').read_text(encoding='utf-8').strip()
+          assert source_sha == os.environ['CI_EXPECTED_SOURCE_SHA'] and re.fullmatch('[0-9a-f]{40}', source_sha)
+          targets = {
+              'internal/feishusynccontrol': ['automatic_incident*_test.go', 'restricted_hold*_test.go',
+                  'archived_held_task_recovery_test.go', 'archived_inspector_client_test.go'],
+              'internal/application/service': ['datasource_incident_hold_test.go', 'datasource_restricted_archive_test.go',
+                  'datasource_canary_enqueue_test.go'],
+              'internal/datasource/connector/feishu/core': ['approved_retry_test.go'],
+              'internal/application/repository': ['datasource_log_admission_test.go', 'datasource_reconcile_guard_test.go'],
+              'internal/container': ['feishu_incident_public_key_test.go'],
+              'internal/handler': ['feishu_automatic_incident_test.go', 'feishu_incident_admission_test.go'],
+              'internal/feishusafety': ['managed_marker_trip_test.go'],
+              'internal/middleware/asynqdl': ['asynqdl_test.go'],
+          }
+          required, actions, failures = set(), collections.defaultdict(set), []
+          for directory, patterns in targets.items():
+              package = 'github.com/Tencent/WeKnora/' + directory
+              for pattern in patterns:
+                  paths = list(pathlib.Path(directory).glob(pattern))
+                  assert paths, (directory, pattern)
+                  for path in paths:
+                      names = re.findall(r'^func (Test\w+)\(', path.read_text(encoding='utf-8'), re.M)
+                      if directory.endswith('asynqdl'):
+                          names = [name for name in names if name.startswith('TestDeadLetterFilter')]
+                      required.update((package, name) for name in names)
+          package = 'github.com/Tencent/WeKnora/internal/feishusynccontrol'
+          required.update(('github.com/Tencent/WeKnora/internal/feishusafety', name) for name in (
+              'TestAutomaticConsumerScopedNormalAllowsTargetAndRejectsMalformedRoot',
+              'TestPermitAdmissionCodePreservesWatchdogCancelCause',
+              'TestSafetyPermitWatchdogAuditRecordsAdmissionCode'))
+          for case in ('0', '5'):
+              required.add((package, 'TestArchivedHeldTaskPublicRecoveryPreservesOriginalAndClaimsOnce/' + case))
+              required.add(('github.com/Tencent/WeKnora/internal/application/service',
+                  'TestRestrictedArchivedDeliveryPreservesSQLAfterRetryExhaustion/' + case))
+          for root, cases in {
+              'TestRestrictedReconcileTargetRefusalAndDependencyMatrix':
+                  ('old_run', 'paused', 'revoked', 'deleted_log', 'receipt_unavailable', 'redis_unavailable'),
+              'TestArchivedHeldTaskRejectionAndLostResponseNeverReissue':
+                  ('missing', 'changed_time', 'paused', 'revoked', 'tenant', 'stale_failure_pin',
+                   'lost_reply', 'audit_error', 'post_audit_error'),
+          }.items():
+              required.update((package, root + '/' + case) for case in cases)
+          for filename in glob.glob('evidence/*.jsonl'):
+              for line in pathlib.Path(filename).read_text(encoding='utf-8').splitlines():
+                  row = json.loads(line)
+                  if row.get('Action') in ('fail', 'build-fail'):
+                      failures.append((row.get('Package', row.get('ImportPath')), row.get('Test', 'package')))
+                  if 'Test' in row:
+                      actions[row['Package'], row['Test']].add(row['Action'])
+          roots = {(package, name.split('/')[0]) for package, name in required}
+          observed = {key for key in actions if (key[0], key[1].split('/')[0]) in roots}
+          checked = required | observed
+          missing = sorted(key for key in checked if not {'run', 'pass'} <= actions[key] or
+              actions[key] & {'skip', 'fail'})
+          summary = {'source_sha': source_sha, 'run_id': os.environ['GITHUB_RUN_ID'],
+              'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
+              'required': sorted(required), 'observed_subtests': sorted(observed - roots),
+              'missing_or_not_passed': missing, 'failures': failures}
+          pathlib.Path('evidence/incident-required-summary.json').write_text(json.dumps(summary, indent=2))
+          assert required and not missing and not failures, json.dumps(summary)
+          print(json.dumps({'required': len(required), 'checked': len(checked), 'skipped_or_failed': 0}))
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:

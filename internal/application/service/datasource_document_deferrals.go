@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/feishusynccontrol"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
@@ -156,4 +157,30 @@ func streamingSyncOutcome(result *types.SyncResult) (string, string) {
 		message += fmt.Sprintf("; %d deletion failure(s) will only retry on the next full sync", result.DeletionFailed)
 	}
 	return status, message
+}
+
+func (h *streamSyncHandler) AllowApprovedFailedDocumentRetry(ctx context.Context,
+	resource, external, code, version string, attempts int,
+) (bool, error) {
+	if err := h.svc.checkSyncExecution(ctx); err != nil {
+		return false, err
+	}
+	owner, claimed := types.SyncExecutionFromContext(ctx)
+	if !claimed || owner.Generation != 1 || h.ds == nil || h.syncLog == nil ||
+		owner.DataSourceID != h.ds.ID || owner.TenantID != h.ds.TenantID || owner.SyncLogID != h.syncLog.ID ||
+		h.approvedRetryUsed.Load() {
+		return false, nil
+	}
+	manager := feishusynccontrol.Recovery()
+	if manager == nil {
+		return false, nil
+	}
+	allowed, err := manager.ApprovedRetryTarget(ctx, h.ds.ID, resource, external, code, version, attempts)
+	if err != nil || !allowed {
+		return false, err
+	}
+	if err := h.svc.checkSyncExecution(ctx); err != nil {
+		return false, err
+	}
+	return h.approvedRetryUsed.CompareAndSwap(false, true), nil
 }

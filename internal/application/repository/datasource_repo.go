@@ -395,7 +395,11 @@ func (r *SyncLogRepository) CreateIfNoRunning(ctx context.Context, log *types.Sy
 	}
 	created := false
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, err := lockSyncDataSource(tx, log.DataSourceID, log.TenantID); err != nil {
+		source, err := lockSyncDataSource(tx, log.DataSourceID, log.TenantID)
+		if err != nil {
+			return err
+		}
+		if err := types.CheckSyncLogAdmission(tx, source, log, false); err != nil {
 			return err
 		}
 		// Reuse startup's stale-heartbeat policy at admission as well: a worker
@@ -423,6 +427,9 @@ func (r *SyncLogRepository) CreateIfNoRunning(ctx context.Context, log *types.Sy
 		}
 		if err := tx.Create(log).Error; err != nil {
 			return err
+		}
+		if err := types.CheckSyncLogAdmission(tx, source, log, true); err != nil {
+			return err // Roll back both the SyncLog and its reservation.
 		}
 		created = true
 		return nil

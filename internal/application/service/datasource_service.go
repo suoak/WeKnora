@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
@@ -948,6 +949,10 @@ func (s *DataSourceService) manualSyncUsing(
 		StartedAt:    time.Now().UTC(),
 	}
 
+	if normalQueued {
+		ctx = feishusynccontrol.BindAutomaticSyncLogAdmission(ctx, ds.ID, admissionFingerprint,
+			apprepo.HasSourceDocumentReparseDelivery(ctx) || trigger != "manual")
+	}
 	prepared, err := s.prepareSignedReferenceReconciliation(ctx, ds)
 	if err != nil {
 		return nil, err
@@ -958,6 +963,16 @@ func (s *DataSourceService) manualSyncUsing(
 		created, err := s.syncLogRepo.CreateIfNoRunning(ctx, syncLog)
 		if err != nil {
 			logger.Errorf(ctx, "failed to create sync log: %v", err)
+			if errors.Is(err, feishusynccontrol.ErrNormalQueueStopped) {
+				return nil, &datasource.SyncAdmissionError{
+					Reason: "sync_platform_stopped", Cause: err,
+				}
+			}
+			if errors.Is(err, feishusynccontrol.ErrNormalQueueSafetyUnavailable) {
+				return nil, &datasource.SyncAdmissionError{
+					Reason: "sync_safety_unavailable", Cause: err,
+				}
+			}
 			return nil, err
 		}
 		if !created {
@@ -1006,6 +1021,11 @@ func (s *DataSourceService) manualSyncUsing(
 	info, err := enqueue(task)
 	if err != nil {
 		logger.Errorf(ctx, "failed to enqueue sync task: %v", err)
+		if types.RetainSyncLogOnEnqueueFailure(ctx, syncLog) {
+			// The queue may have accepted despite a lost reply. Keep the same
+			// durable run/reservation; only its real worker may claim it.
+			return nil, feishusynccontrol.UncertainCanaryEnqueue(syncLog.ID, err)
+		}
 		repo, repoErr := s.executionRepo()
 		if repoErr != nil {
 			return nil, repoErr
@@ -1862,14 +1882,15 @@ func streamStartCursor(ds *types.DataSource, forceFull bool, attempt int) (*type
 // Emit ingests each item as it arrives (bounding memory) and Checkpoint persists
 // the connector cursor plus live progress counts at page boundaries.
 type streamSyncHandler struct {
-	svc          *DataSourceService
-	ds           *types.DataSource
-	config       *types.DataSourceConfig
-	tagIDs       []string
-	result       *types.SyncResult
-	syncLog      *types.SyncLog
-	ingestErr    error
-	observations map[string]bool
+	svc               *DataSourceService
+	ds                *types.DataSource
+	config            *types.DataSourceConfig
+	tagIDs            []string
+	result            *types.SyncResult
+	syncLog           *types.SyncLog
+	ingestErr         error
+	observations      map[string]bool
+	approvedRetryUsed atomic.Bool
 }
 
 // Emit stops before confirming unaccepted Feishu work. A latched failure

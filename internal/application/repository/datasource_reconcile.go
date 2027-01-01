@@ -9,6 +9,11 @@ import (
 	"gorm.io/gorm"
 )
 
+// ReconcileOrphanGuard is evaluated after locking the source, before any
+// terminal write. An error aborts the transaction; skip preserves the intent.
+// It is never applied to an actual exhausted execution's finalizer.
+type ReconcileOrphanGuard func(context.Context, *gorm.DB, *types.DataSource, *types.SyncLog) (bool, error)
+
 // StaleExecutionsPage preserves the legacy NULL-heartbeat fallback and compares
 // instants on SQLite, whose timestamp text may carry different UTC offsets.
 func (r *SyncLogRepository) StaleExecutionsPage(
@@ -33,7 +38,14 @@ func (r *SyncLogRepository) StaleExecutionsPage(
 // reclaim/heartbeat or a previous reconciler makes this a no-op. Never write a
 // checkpoint, content, permission state or last-success timestamp here.
 func (r *SyncLogRepository) ReconcileOrphan(ctx context.Context, snapshot *types.SyncLog) (bool, error) {
-	return r.finalizeObservedExecution(ctx, snapshot, "Sync task no longer live in queue; checkpoint retained")
+	return r.ReconcileOrphanWithGuard(ctx, snapshot, nil)
+}
+
+// ReconcileOrphanWithGuard checks the supplied guard inside the orphan finalization transaction.
+func (r *SyncLogRepository) ReconcileOrphanWithGuard(
+	ctx context.Context, snapshot *types.SyncLog, guard ReconcileOrphanGuard,
+) (bool, error) {
+	return r.finalizeObservedExecution(ctx, snapshot, "Sync task no longer live in queue; checkpoint retained", guard)
 }
 
 // FinalizeReleasedExecution terminalizes an exhausted delivery only if the
@@ -42,13 +54,14 @@ func (r *SyncLogRepository) FinalizeReleasedExecution(ctx context.Context, snaps
 	if snapshot.ExecutionClaimed {
 		return false, nil
 	}
-	return r.finalizeObservedExecution(ctx, snapshot, "Sync retries exhausted; checkpoint retained")
+	return r.finalizeObservedExecution(ctx, snapshot, "Sync retries exhausted; checkpoint retained", nil)
 }
 
 func (r *SyncLogRepository) finalizeObservedExecution(
 	ctx context.Context,
 	snapshot *types.SyncLog,
 	reason string,
+	guard ReconcileOrphanGuard,
 ) (bool, error) {
 	changed := false
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -58,6 +71,12 @@ func (r *SyncLogRepository) finalizeObservedExecution(
 		}
 		if err != nil {
 			return err
+		}
+		if guard != nil {
+			skip, err := guard(ctx, tx, ds, snapshot)
+			if err != nil || skip {
+				return err
+			}
 		}
 		now := time.Now().UTC()
 		observed := tx.Model(&types.SyncLog{}).

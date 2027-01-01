@@ -278,7 +278,8 @@ func RunAsynqServer(params AsynqTaskParams) *asynq.ServeMux {
 	// UI signal users actually see.
 	knowledgeFailer := newDeadLetterKnowledgeFailer(params.KnowledgeService, params.SpanTracker)
 	knowledgeFailer = withDocumentTaskFailureContext(knowledgeFailer, params.FeishuPersonalService)
-	mux.Use(asynqdl.MiddlewareWithCallback(params.DeadLetterRepo, knowledgeFailer))
+	mux.Use(asynqdl.MiddlewareWithFilter(
+		params.DeadLetterRepo, knowledgeFailer, feishusynccontrol.IsVerifiedRestrictedPolicyHoldTask))
 	mux.Use(asynqdl.RecoverMiddleware())
 
 	// Mark every asynq worker execution as a background task so the chat

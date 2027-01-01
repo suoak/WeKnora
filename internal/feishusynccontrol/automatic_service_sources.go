@@ -17,8 +17,9 @@ type systemSourceRegistration struct {
 }
 type (
 	systemPendingExecution struct {
-		SourceID, RunID string
-		TenantID        uint64
+		SourceID, RunID   string
+		TenantID          uint64
+		AllowStaleReclaim bool
 	}
 	systemPendingExecutionKey struct{}
 )
@@ -73,10 +74,23 @@ func PrepareAutomaticSourceExecution(
 	if err != nil {
 		return ctx, true, err
 	}
+	state, rawState, err := s.current(ctx)
+	if err != nil {
+		return ctx, true, err
+	}
+	allowStaleReclaim, err := s.restrictedSourceAdmission(ctx, nil, state, rawState, &ds, &log, config)
+	if err != nil {
+		return ctx, true, err
+	}
 	ctx = context.WithValue(
 		ctx,
 		systemPendingExecutionKey{},
-		systemPendingExecution{SourceID: source, RunID: run, TenantID: tenant},
+		systemPendingExecution{
+			SourceID:          source,
+			RunID:             run,
+			TenantID:          tenant,
+			AllowStaleReclaim: allowStaleReclaim,
+		},
 	)
 	ctx = feishusafety.WithRecoveryExecution(ctx, config, run, 0)
 	work, err := s.bindSource(ctx, source, config)
@@ -110,7 +124,7 @@ func (s *automaticService) queueSource(ctx context.Context, source, config strin
 		}
 		return true, errors.Join(ErrNormalQueueSafetyUnavailable, err)
 	}
-	return s.queueControlState(ctx)
+	return s.queueControlState(ctx, source, false)
 }
 
 func (s *automaticService) queueScheduledSource(
@@ -123,19 +137,65 @@ func (s *automaticService) queueScheduledSource(
 		}
 		return true, errors.Join(ErrNormalQueueSafetyUnavailable, err)
 	}
-	return s.queueControlState(ctx)
+	return s.queueControlState(ctx, source, true)
 }
 
-func (s *automaticService) queueControlState(ctx context.Context) (bool, error) {
+func (s *automaticService) queueControlState(ctx context.Context, source string, scheduled bool) (bool, error) {
 	trip, err := systemRead(ctx, s.c.Client, s.c.prefix+"trip")
 	if err != nil {
 		return true, errors.Join(ErrNormalQueueSafetyUnavailable, err)
 	}
-	if trip != "" && !automaticServiceRecoverableTrip(trip) {
+	managed := trip == incidentCanaryMarker || trip == scopedServiceMarker
+	if trip != "" && !managed && !automaticServiceRecoverableTrip(trip) {
 		return true, ErrNormalQueueStopped
 	}
-	// Accept valid intent without asserting a healthy consumer or creating an
-	// outbound grant. Actual workers must bind the current system epoch below.
+	raw, err := systemRead(ctx, s.c.Client, s.c.prefix+"system_service")
+	if err != nil {
+		return true, errors.Join(ErrNormalQueueSafetyUnavailable, err)
+	}
+	if raw == "" {
+		if managed {
+			return true, ErrNormalQueueStopped
+		}
+		return true, nil // Valid ordinary intent still needs no healthy consumer.
+	}
+	state, err := systemState(raw)
+	if err != nil {
+		return true, errors.Join(ErrNormalQueueSafetyUnavailable, err)
+	}
+	if managed || restrictedSystemSource(state) {
+		if err := systemSourceQueuePolicy(state, trip, source, scheduled); err != nil {
+			return true, err
+		}
+		state, raw, err = s.current(ctx) // Current runtime and strict active SQL receipt.
+		if err != nil {
+			return true, errors.Join(ErrNormalQueueSafetyUnavailable, err)
+		}
+		if err := systemSourceQueuePolicy(state, trip, source, scheduled); err != nil {
+			return true, err
+		}
+		work := s.db
+		if tx, ok := ctx.Value(systemServiceTransactionKey{}).(*gorm.DB); ok && tx != nil {
+			work = tx
+		}
+		if state.ManualCanaryLocked {
+			run, err := readManualCanaryRun(ctx, work, state)
+			if err != nil {
+				return true, errors.Join(ErrNormalQueueSafetyUnavailable, err)
+			}
+			if run != nil {
+				return true, &CanaryRunReservedError{SyncLogID: run.RunID}
+			}
+		}
+		// A stop or epoch changed during the SQL read: no stale queue admission.
+		err = redis.NewScript(`
+if (redis.call('GET',KEYS[1]) or '')~=ARGV[1] or redis.call('GET',KEYS[2])~=ARGV[2] then
+return redis.error_reply('SYSTEM_QUEUE_STATE_CHANGED') end
+return 1`).Eval(ctx, s.c.Client, []string{s.c.prefix + "trip", s.c.prefix + "system_service"}, trip, raw).Err()
+		if err != nil {
+			return true, errors.Join(ErrNormalQueueStopped, err)
+		}
+	}
 	return true, nil
 }
 
@@ -177,6 +237,33 @@ func (s *automaticService) bindSource(
 	if run == "" {
 		return ctx, ErrNotReady
 	}
+	if len(state.AllowedSourceIDs) != 0 {
+		allowed := false
+		for _, id := range state.AllowedSourceIDs {
+			allowed = allowed || id == source
+		}
+		if !allowed {
+			return ctx, ErrNormalQueueStopped
+		}
+	}
+	if err := s.checkIncidentSourceConfig(ctx, nil, state, source, config); err != nil {
+		return ctx, err
+	}
+	if state.ManualCanaryLocked {
+		if owner, claimed := types.SyncExecutionFromContext(ctx); claimed {
+			if owner.Generation != 1 || owner.SyncLogID != run {
+				return ctx, ErrRecoveryRejected
+			}
+		} else if pending, ok := systemPendingExecutionFromContext(ctx); !ok ||
+			pending.AllowStaleReclaim ||
+			pending.SourceID != source || pending.RunID != run ||
+			pending.TenantID != authority.TenantID || identity.Generation != 0 {
+			return ctx, ErrRecoveryRejected
+		}
+		if err := requireManualCanaryRun(ctx, s.db, state, source, run, config, authority.TenantID); err != nil {
+			return ctx, err
+		}
+	}
 	entry := systemSourceRegistration{NormalSourceAuthority: authority, Epoch: state.Epoch}
 	encoded, err := json.Marshal(entry)
 	if err != nil {
@@ -205,7 +292,18 @@ func (s *automaticService) bindSource(
 
 var registerSystemSource = redis.NewScript(`
 if redis.call('GET',KEYS[1])~=ARGV[1] then return redis.error_reply('SYSTEM_SOURCE_NOT_READY_STATE') end
-if redis.call('EXISTS',KEYS[3])~=0 then return redis.error_reply('SYSTEM_SOURCE_NOT_READY_TRIP') end
+local state=cjson.decode(ARGV[1]);local expected=''
+if state.manual_canary_locked==true then expected='operator_incident_canary_active'
+elseif type(state.allowed_source_ids)=='table' and #state.allowed_source_ids>0 then
+ expected='operator_scoped_service_active'
+end
+if (redis.call('GET',KEYS[3]) or '')~=expected then return redis.error_reply('SYSTEM_SOURCE_NOT_READY_TRIP') end
+if type(state.allowed_source_ids)=='table' and #state.allowed_source_ids>0 then
+ local allowed=false;for _,id in ipairs(state.allowed_source_ids) do if id==ARGV[2] then allowed=true end end
+ if not allowed then return redis.error_reply('SYSTEM_CANARY_OTHER_SOURCE') end
+end
+if state.manual_canary_locked==true and (state.phase~='canary' or state.canary_source_id~=ARGV[2] or ARGV[3]=='') then
+ return redis.error_reply('SYSTEM_CANARY_OTHER_SOURCE') end
 local permit=redis.call('GET',KEYS[4]);local ttl=redis.call('PTTL',KEYS[4])
 if not permit or ttl<=0 then return redis.error_reply('SYSTEM_SOURCE_NOT_READY_PERMIT_EXPIRED') end
 if permit~=ARGV[5] then return redis.error_reply('SYSTEM_SOURCE_NOT_READY_PERMIT_MISMATCH') end
@@ -216,7 +314,10 @@ local backoff=redis.call('HGET',KEYS[6],ARGV[2])
 if backoff and tonumber(backoff)>now then return redis.error_reply('SYSTEM_SOURCE_BACKOFF') end
 local changed=false
 if s.phase=='canary' then
- if s.canary_source_id=='' then s.canary_source_id=ARGV[2];s.canary_run_id=ARGV[3];s.canary_started_ms=now;changed=true
+ if s.manual_canary_locked==true and s.canary_source_id==ARGV[2] and s.canary_run_id=='' then
+  s.canary_run_id=ARGV[3];changed=true
+ elseif s.canary_source_id=='' then
+  s.canary_source_id=ARGV[2];s.canary_run_id=ARGV[3];s.canary_started_ms=now;changed=true
  elseif s.canary_source_id~=ARGV[2] or s.canary_run_id~=ARGV[3] then
   return redis.error_reply('SYSTEM_CANARY_OTHER_SOURCE') end
 elseif s.phase=='ramp' then
@@ -226,7 +327,7 @@ elseif s.phase=='ramp' then
   if s.next_admission_ms>now then return redis.error_reply('SYSTEM_SOURCE_RAMP_BACKOFF') end
   s.next_admission_ms=now+5000;changed=true
  end
-elseif s.phase~='normal' then return redis.error_reply('SYSTEM_SERVICE_CLOSED') end
+elseif s.phase~='normal' and s.phase~='scoped_normal' then return redis.error_reply('SYSTEM_SERVICE_CLOSED') end
 if redis.call('HGET',KEYS[2],ARGV[2])~=ARGV[4] then
  redis.call('XADD',KEYS[5],'*','event','automatic_source_registered','epoch',s.epoch,
   'source_id',ARGV[2],'tenant_id',entry.tenant_id,'knowledge_base_id',entry.knowledge_base_id)

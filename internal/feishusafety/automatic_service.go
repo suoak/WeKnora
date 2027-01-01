@@ -16,6 +16,27 @@ func (g *Guard) RequireAutomaticService() {
 	g.RequireRecovery()
 }
 
+// This prelude is shared by Check and Acquire. It never ignores a trip:
+// managed markers must pair with the current restricted phase and explicit
+// source before the complete SQL-validator/identity/budget gate below runs.
+func automaticManagedTripLua(tripKey, stateKey, requiredArg int) string {
+	return fmt.Sprintf(`
+local trip=redis.call('GET',KEYS[%d]) or ''
+if ARGV[%d]=='true' or ARGV[%d]=='1' then
+local raw=redis.call('GET',KEYS[%d]);local ok,s=pcall(cjson.decode,raw or '')
+local expected=''
+if ok and s.manual_canary_locked==true then
+if s.phase~='canary' or s.hold_after_canary~=true then return redis.error_reply('SAFETY_TRIPPED') end
+expected='operator_incident_canary_active'
+elseif ok and type(s.allowed_source_ids)=='table' and #s.allowed_source_ids>0 then
+if s.phase~='canary' and s.phase~='scoped_normal' then return redis.error_reply('SAFETY_TRIPPED') end
+expected='operator_scoped_service_active'
+end
+if trip~=expected then return redis.error_reply('SAFETY_TRIPPED') end
+elseif trip~='' then return redis.error_reply('SAFETY_TRIPPED') end
+`, tripKey, requiredArg, requiredArg, stateKey)
+}
+
 // Called by both check and budget allocation, so a successful pre-check cannot
 // race a source/epoch/phase change and spend a stale authorization afterward.
 func automaticServiceGateLua(stateKey, sourceKey, workersKey, leasesKey, revisionKey,
@@ -27,8 +48,20 @@ if ARGV[%d]=='true' or ARGV[%d]=='1' then
  local ok,s=pcall(cjson.decode,raw)
  if not ok or s.version~=1 or type(s.namespace)~='string' or s.namespace..'system_service'~=KEYS[%d] or
   s.guard_fingerprint~=ARGV[1] or
-  (s.phase~='canary' and s.phase~='ramp' and s.phase~='normal') or
+  (s.phase~='canary' and s.phase~='ramp' and s.phase~='normal' and s.phase~='scoped_normal') or
   (ARGV[%d]~='true' and ARGV[%d]~='1') then return redis.error_reply('SYSTEM_SERVICE_CLOSED') end
+ if s.manual_canary_locked==true then
+  if s.phase~='canary' or s.hold_after_canary~=true or type(s.canary_source_id)~='string' or s.canary_source_id=='' or
+   type(s.canary_run_id)~='string' or s.canary_run_id=='' or s.canary_source_id~=ARGV[%d] or
+   s.canary_run_id~=ARGV[%d] or tonumber(ARGV[%d])~=1 then return redis.error_reply('SYSTEM_CANARY_SCOPE_DENIED') end
+ end
+ if type(s.allowed_source_ids)=='table' and #s.allowed_source_ids>0 then
+ if #s.allowed_source_ids~=1 or type(s.allowed_source_ids[1])~='string' or #s.allowed_source_ids[1]~=36 then
+  return redis.error_reply('SYSTEM_CANARY_SCOPE_DENIED') end
+  local allowed=false;for _,source in ipairs(s.allowed_source_ids) do if source==ARGV[%d] then allowed=true end end
+  if not allowed or ARGV[%d]=='' or not tonumber(ARGV[%d]) or tonumber(ARGV[%d])<1 then
+   return redis.error_reply('SYSTEM_CANARY_SCOPE_DENIED') end
+ elseif s.phase=='scoped_normal' then return redis.error_reply('SYSTEM_CANARY_SCOPE_DENIED') end
  if s.epoch~=ARGV[%d] then return redis.error_reply('SYSTEM_SOURCE_EPOCH_CHANGED') end
  local registered=redis.call('HGET',KEYS[%d],ARGV[%d])
  if not registered then return redis.error_reply('SYSTEM_SOURCE_MISSING') end
@@ -60,7 +93,8 @@ if ARGV[%d]=='true' or ARGV[%d]=='1' then
   return redis.error_reply('SYSTEM_GENERATION_INVALID') end
  normal=true
 end
-`, requiredArg, requiredArg, stateKey, stateKey, validatedArg, validatedArg, epochArg,
+`, requiredArg, requiredArg, stateKey, stateKey, validatedArg, validatedArg,
+		sourceArg, runArg, generationArg, sourceArg, runArg, generationArg, generationArg, epochArg,
 		sourceKey, sourceArg, sourceArg, configArg, sourceArg, runArg, runArg,
 		leasesKey, workersKey, workersKey, revisionKey, metadataArg, metadataArg, metadataArg,
 		runArg, generationArg, generationArg)
@@ -71,8 +105,11 @@ end
 // watchdog before the controller can classify it. Unknown state/identity errors
 // keep their hard-stop classification.
 func (g *Guard) automaticAdmissionError(ctx context.Context, cause error) error {
+	if cause == nil {
+		return ErrClosed
+	}
 	if !g.automaticServiceRequired.Load() {
-		return fmt.Errorf("%w: %v", ErrClosed, cause)
+		return fmt.Errorf("%w: %w", ErrClosed, cause)
 	}
 	text := cause.Error()
 	for _, reason := range []string{
@@ -101,5 +138,5 @@ func (g *Guard) automaticAdmissionError(ctx context.Context, cause error) error 
 		errors.As(cause, &network) {
 		return errors.Join(ErrClosed, ErrControlTemporarilyUnavailable)
 	}
-	return fmt.Errorf("%w: %v", ErrClosed, cause)
+	return fmt.Errorf("%w: %w", ErrClosed, cause)
 }

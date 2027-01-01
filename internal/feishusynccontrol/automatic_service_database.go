@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
@@ -16,25 +17,32 @@ const systemServiceSetting = "integration.feishu.automatic_service_v1"
 // A durable transaction receipt, not a human authorization or signature. It
 // binds the exact retired policy and fenced runtime to the Redis transition.
 type systemServiceReceipt struct {
-	Version             int    `json:"version"`
-	Namespace           string `json:"namespace"`
-	Epoch               string `json:"epoch"`
-	RuntimeSHA          string `json:"runtime_sha"`
-	WorkerValue         string `json:"worker_value"`
-	Phase               string `json:"phase"`
-	StateJSON           string `json:"state_json"`
-	PriorStateJSON      string `json:"prior_state_json"`
-	OriginalTrip        string `json:"original_trip"`
-	OriginalTripAuditID string `json:"original_trip_audit_id"`
-	OriginalNormal      string `json:"original_normal"`
-	RetiredNormal       string `json:"retired_normal"`
-	OriginalRecovery    string `json:"original_recovery"`
-	OriginalObserve     string `json:"original_observation"`
-	OriginalRequired    string `json:"original_required"`
-	GuardAuditID        string `json:"guard_audit_id"`
-	ControlAuditID      string `json:"control_audit_id"`
-	EvidenceJSON        string `json:"evidence_json"`
-	CreatedMS           int64  `json:"created_ms"`
+	PriorPolicyEpoch       string                       `json:"prior_policy_epoch,omitempty"`
+	IncidentOperation      string                       `json:"incident_operation,omitempty"`
+	ScopedApprovalJSON     string                       `json:"scoped_approval_json,omitempty"`
+	ScopedWitnessStateJSON string                       `json:"scoped_witness_state_json,omitempty"`
+	AllowedSourceIDs       []string                     `json:"allowed_source_ids,omitempty"`
+	ManualApprovalJSON     string                       `json:"manual_approval_json,omitempty"`
+	ApprovedDocumentRetry  *ApprovedFailedDocumentRetry `json:"approved_document_retry,omitempty"`
+	Version                int                          `json:"version"`
+	Namespace              string                       `json:"namespace"`
+	Epoch                  string                       `json:"epoch"`
+	RuntimeSHA             string                       `json:"runtime_sha"`
+	WorkerValue            string                       `json:"worker_value"`
+	Phase                  string                       `json:"phase"`
+	StateJSON              string                       `json:"state_json"`
+	PriorStateJSON         string                       `json:"prior_state_json"`
+	OriginalTrip           string                       `json:"original_trip"`
+	OriginalTripAuditID    string                       `json:"original_trip_audit_id"`
+	OriginalNormal         string                       `json:"original_normal"`
+	RetiredNormal          string                       `json:"retired_normal"`
+	OriginalRecovery       string                       `json:"original_recovery"`
+	OriginalObserve        string                       `json:"original_observation"`
+	OriginalRequired       string                       `json:"original_required"`
+	GuardAuditID           string                       `json:"guard_audit_id"`
+	ControlAuditID         string                       `json:"control_audit_id"`
+	EvidenceJSON           string                       `json:"evidence_json"`
+	CreatedMS              int64                        `json:"created_ms"`
 }
 
 func readSystemReceipt(ctx context.Context, db *gorm.DB) (*systemServiceReceipt, error) {
@@ -67,7 +75,7 @@ func readSystemReceipt(ctx context.Context, db *gorm.DB) (*systemServiceReceipt,
 	}
 	expected := receipt
 	expected.Phase = "prepared"
-	if frozen != expected {
+	if !reflect.DeepEqual(frozen, expected) {
 		return nil, ErrNotReady
 	}
 	return &receipt, nil
@@ -95,7 +103,7 @@ func prepareSystemReceipt(ctx context.Context, db *gorm.DB, receipt *systemServi
 		// concurrently created source cannot slip a claim past the snapshot.
 		current, err := readSystemReceipt(ctx, tx.Clauses(clause.Locking{Strength: "UPDATE"}))
 		if err != nil || (previous == nil && current != nil) ||
-			(previous != nil && (current == nil || *previous != *current)) {
+			(previous != nil && (current == nil || !reflect.DeepEqual(*previous, *current))) {
 			return errors.Join(ErrNotReady, err)
 		}
 		var claimed, publishing, triggers int64
@@ -212,16 +220,55 @@ func acknowledgeSystemReceipt(
 // Validate the durable epoch on EVERY execution/publication check; a prepared,
 // missing, changed or unreadable SQL receipt never becomes Redis-only authority.
 func checkSystemReceipt(ctx context.Context, db *gorm.DB, state systemServiceState) error {
+	_, err := checkedSystemReceipt(ctx, db, state)
+	return err
+}
+
+func checkedSystemReceipt(ctx context.Context, db *gorm.DB, state systemServiceState) (*systemServiceReceipt, error) {
 	receipt, err := readSystemReceipt(ctx, db)
-	if err != nil || receipt == nil || receipt.Phase != "active" ||
-		receipt.Epoch != state.Epoch || receipt.RuntimeSHA != state.RuntimeSHA ||
-		receipt.WorkerValue != state.WorkerValue {
-		return errors.Join(ErrNotReady, err)
+	if err != nil {
+		return nil, errors.Join(ErrNotReady, err)
+	}
+	if err := validateSystemReceiptBinding(receipt, state); err != nil {
+		return nil, err
+	}
+	return receipt, nil
+}
+
+func validateSystemReceiptBinding(receipt *systemServiceReceipt, state systemServiceState) error {
+	if receipt == nil || receipt.Phase != "active" || receipt.Namespace != state.Namespace ||
+		receipt.Epoch != state.Epoch ||
+		receipt.RuntimeSHA != state.RuntimeSHA || receipt.WorkerValue != state.WorkerValue {
+		return ErrNotReady
+	}
+	if state.ManualCanaryLocked {
+		if receipt.IncidentOperation != "incident_ack" || receipt.ManualApprovalJSON == "" ||
+			receipt.ScopedApprovalJSON != "" || receipt.ScopedWitnessStateJSON != "" {
+			return ErrNotReady
+		}
+	} else if len(state.AllowedSourceIDs) != 0 {
+		if (receipt.IncidentOperation != "scoped_promote" && receipt.IncidentOperation != "scoped_restart") ||
+			receipt.ScopedApprovalJSON == "" || receipt.ScopedWitnessStateJSON == "" ||
+			receipt.ManualApprovalJSON != "" || receipt.ApprovedDocumentRetry != nil {
+			return ErrNotReady
+		}
+	} else if receipt.IncidentOperation != "" || receipt.ManualApprovalJSON != "" ||
+		receipt.ScopedApprovalJSON != "" || receipt.ApprovedDocumentRetry != nil {
+		return ErrNotReady
 	}
 	bound, err := systemState(receipt.StateJSON)
-	if err != nil || bound.Namespace != state.Namespace || bound.WorkerID != state.WorkerID ||
+	if err != nil || (restrictedSystemSource(state) &&
+		!sameSystemSourceSet(receipt.AllowedSourceIDs, state.AllowedSourceIDs)) ||
+		(receipt.ApprovedDocumentRetry != nil && !state.ManualCanaryLocked) ||
+		bound.Namespace != state.Namespace || bound.Epoch != state.Epoch ||
+		bound.RuntimeSHA != state.RuntimeSHA || bound.WorkerValue != state.WorkerValue ||
+		bound.WireRetryOwnerVersion != state.WireRetryOwnerVersion || bound.WorkerID != state.WorkerID ||
 		bound.MembershipRevision != state.MembershipRevision || bound.ConsumerServerID != state.ConsumerServerID ||
-		bound.GuardFingerprint != state.GuardFingerprint {
+		bound.GuardFingerprint != state.GuardFingerprint ||
+		bound.ManualCanaryLocked != state.ManualCanaryLocked ||
+		bound.HoldAfterCanary != state.HoldAfterCanary ||
+		!sameSystemSourceSet(bound.AllowedSourceIDs, state.AllowedSourceIDs) ||
+		(state.ManualCanaryLocked && bound.CanarySourceID != state.CanarySourceID) {
 		return ErrNotReady
 	}
 	return nil

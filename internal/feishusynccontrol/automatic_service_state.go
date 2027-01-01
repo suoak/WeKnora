@@ -21,24 +21,27 @@ const automaticServiceVersion = 1
 // or an unsigned NormalServiceAuthorization masquerading as a signed grant.
 // Epoch changes invalidate every old task context and source registration.
 type systemServiceState struct {
-	Version               int    `json:"version"`
-	Namespace             string `json:"namespace"`
-	Epoch                 string `json:"epoch"`
-	RuntimeSHA            string `json:"runtime_sha"`
-	WorkerID              string `json:"worker_id"`
-	WorkerValue           string `json:"worker_value"`
-	MembershipRevision    string `json:"membership_revision"`
-	ConsumerServerID      string `json:"consumer_server_id"`
-	ConsumerMetadataSHA1  string `json:"consumer_metadata_sha1"`
-	GuardFingerprint      string `json:"guard_fingerprint"`
-	WireRetryOwnerVersion int    `json:"wire_retry_owner_version,omitempty"`
-	Phase                 string `json:"phase"`
-	CanarySourceID        string `json:"canary_source_id"`
-	CanaryRunID           string `json:"canary_run_id"`
-	CanaryStartedMS       int64  `json:"canary_started_ms"`
-	CanaryProofSHA256     string `json:"canary_proof_sha256"`
-	RampUntilMS           int64  `json:"ramp_until_ms"`
-	NextAdmissionMS       int64  `json:"next_admission_ms"`
+	Version               int      `json:"version"`
+	Namespace             string   `json:"namespace"`
+	Epoch                 string   `json:"epoch"`
+	RuntimeSHA            string   `json:"runtime_sha"`
+	WorkerID              string   `json:"worker_id"`
+	WorkerValue           string   `json:"worker_value"`
+	MembershipRevision    string   `json:"membership_revision"`
+	ConsumerServerID      string   `json:"consumer_server_id"`
+	ConsumerMetadataSHA1  string   `json:"consumer_metadata_sha1"`
+	GuardFingerprint      string   `json:"guard_fingerprint"`
+	WireRetryOwnerVersion int      `json:"wire_retry_owner_version,omitempty"`
+	ManualCanaryLocked    bool     `json:"manual_canary_locked,omitempty"`
+	HoldAfterCanary       bool     `json:"hold_after_canary,omitempty"`
+	AllowedSourceIDs      []string `json:"allowed_source_ids,omitempty"`
+	Phase                 string   `json:"phase"`
+	CanarySourceID        string   `json:"canary_source_id"`
+	CanaryRunID           string   `json:"canary_run_id"`
+	CanaryStartedMS       int64    `json:"canary_started_ms"`
+	CanaryProofSHA256     string   `json:"canary_proof_sha256"`
+	RampUntilMS           int64    `json:"ramp_until_ms"`
+	NextAdmissionMS       int64    `json:"next_admission_ms"`
 }
 
 // systemHealthProof is produced only by actual bounded Redis/Asynq reads.
@@ -139,11 +142,51 @@ local recoverable={automatic_asynq_consumer_consumer_absent=true,
  automatic_redis_ping_redis_timeout=true,automatic_redis_ping_context_deadline=true,
  automatic_asynq_inspection_redis_timeout=true,automatic_asynq_inspection_context_deadline=true}
 local priorOk,prior=pcall(cjson.decode,ARGV[6]);local nextOk,nextState=pcall(cjson.decode,ARGV[10])
+priorOk=priorOk and type(prior)=='table'
+if ARGV[6]~='' and not priorOk then return redis.error_reply('SYSTEM_PRIOR_STATE_INVALID') end
+if not nextOk or type(nextState)~='table' then return redis.error_reply('SYSTEM_MIGRATION_STATE_INVALID') end
+local operation=ARGV[18] or ''
+local manualAck=operation=='incident_ack'
+local scopedPromote=operation=='scoped_promote'
+local scopedRestart=operation=='scoped_restart'
+if operation~='' and not manualAck and not scopedPromote and not scopedRestart then
+ return redis.error_reply('SYSTEM_INCIDENT_OPERATION_INVALID')
+end
+if (manualAck or scopedPromote or scopedRestart) and (not nextOk or type(nextState.allowed_source_ids)~='table' or
+ #nextState.allowed_source_ids~=1 or type(ARGV[19])~='string' or #ARGV[19]~=36 or
+ type(nextState.allowed_source_ids[1])~='string' or nextState.allowed_source_ids[1]~=ARGV[19]) then
+ return redis.error_reply('SYSTEM_INCIDENT_SCOPE_INVALID') end
+local ackForbidden={operator_emergency_stop=true,operator_incident_canary_active=true,
+ operator_scoped_service_active=true,operator_canary_verified_hold=true}
+if manualAck and (type(ARGV[5])~='string' or ARGV[5]=='' or ackForbidden[ARGV[5]] or
+ nextState.phase~='canary' or nextState.manual_canary_locked~=true or nextState.hold_after_canary~=true or
+ nextState.canary_source_id~=ARGV[19] or nextState.canary_run_id~='') then
+ return redis.error_reply('SYSTEM_INCIDENT_CANARY_INVALID') end
+if scopedPromote and (ARGV[5]~='operator_canary_verified_hold' or not priorOk or
+ prior.manual_canary_locked~=true or type(prior.canary_proof_sha256)~='string' or
+ #prior.canary_proof_sha256~=64 or type(prior.canary_source_id)~='string' or #prior.canary_source_id~=36 or
+ nextState.phase~='scoped_normal' or nextState.manual_canary_locked==true or nextState.hold_after_canary==true or
+ nextState.allowed_source_ids[1]~=prior.canary_source_id or
+ type(nextState.canary_source_id)~='string' or nextState.canary_source_id~='' or
+ type(nextState.canary_run_id)~='string' or nextState.canary_run_id~='' or
+ type(nextState.canary_proof_sha256)~='string' or nextState.canary_proof_sha256~='' or
+ nextState.canary_started_ms~=0) then
+ return redis.error_reply('SYSTEM_INCIDENT_PROMOTE_INVALID') end
+if scopedRestart and (ARGV[5]~='operator_scoped_service_active' or not priorOk or prior.manual_canary_locked==true or
+ type(prior.allowed_source_ids)~='table' or #prior.allowed_source_ids~=1 or
+ prior.allowed_source_ids[1]~=ARGV[19] or nextState.phase~='canary' or nextState.manual_canary_locked==true or
+ nextState.hold_after_canary==true or nextState.guard_fingerprint~=prior.guard_fingerprint) then
+ return redis.error_reply('SYSTEM_SCOPED_RESTART_INVALID') end
+if priorOk and (prior.manual_canary_locked==true or
+ (type(prior.allowed_source_ids)=='table' and #prior.allowed_source_ids>0)) and
+ not manualAck and not scopedPromote and not scopedRestart then
+ return redis.error_reply('SYSTEM_RESTRICTED_MIGRATION_REQUIRED') end
 local retiredReservation=ARGV[5]=='embedding_budget_or_state_unavailable' and priorOk and nextOk and
  (prior.wire_retry_owner_version or 0)==0 and nextState.wire_retry_owner_version==1 and
  prior.runtime_sha~=nextState.runtime_sha and prior.worker_value~=nextState.worker_value and
  prior.guard_fingerprint==nextState.guard_fingerprint and (prior.phase=='normal' or prior.phase=='ramp')
-if ARGV[5]~='' and not recoverable[ARGV[5]] and not retiredReservation then
+if ARGV[5]~='' and not recoverable[ARGV[5]] and not retiredReservation and
+ not manualAck and not scopedPromote and not scopedRestart then
  return redis.error_reply('SYSTEM_STOP_NOT_RECOVERABLE') end
 if (redis.call('GET',KEYS[6]) or '')~=ARGV[5] or
  (redis.call('GET',KEYS[7]) or '')~=ARGV[6] or
@@ -170,7 +213,7 @@ for i,key in ipairs({KEYS[15],KEYS[16]}) do
   return redis.error_reply('SYSTEM_INCIDENT_COVERAGE_CHANGED') end
 end
 if ARGV[5]~='' and coverage[2]=='' then return redis.error_reply('SYSTEM_CONTROL_COVERAGE_MISSING') end
-if ARGV[5]~='' then
+if ARGV[5]~='' and not scopedPromote and not scopedRestart then
  if ARGV[17]=='' then return redis.error_reply('SYSTEM_ORIGINAL_TRIP_AUDIT_MISSING') end
  local incident=redis.call('XRANGE',KEYS[15],ARGV[17],ARGV[17],'COUNT',1)
  if #incident~=1 then return redis.error_reply('SYSTEM_ORIGINAL_TRIP_AUDIT_MISSING') end
@@ -179,9 +222,9 @@ if ARGV[5]~='' then
   return redis.error_reply('SYSTEM_ORIGINAL_TRIP_AUDIT_CHANGED') end
  if retiredReservation and fields.admission_code~='reservation_mismatch' then
   return redis.error_reply('SYSTEM_RESERVATION_REPAIR_CAUSE_CHANGED') end
-elseif ARGV[17]~='' then return redis.error_reply('SYSTEM_UNEXPECTED_TRIP_AUDIT') end
+elseif ARGV[5]=='' and ARGV[17]~='' then return redis.error_reply('SYSTEM_UNEXPECTED_TRIP_AUDIT') end
 local state=cjson.decode(ARGV[10])
-if state.version~=1 or state.phase~='canary' or state.worker_id~=ARGV[1] or
+if state.version~=1 or (state.phase~='canary' and not scopedPromote) or state.worker_id~=ARGV[1] or
  state.worker_value~=ARGV[2] or state.membership_revision~=ARGV[3] or
  KEYS[19]~=state.namespace..'system_commit:'..state.epoch then
  return redis.error_reply('SYSTEM_MIGRATION_STATE_INVALID') end
@@ -196,7 +239,9 @@ redis.call('SET',KEYS[17],'system-service-v1:'..state.epoch)
 redis.call('SET',KEYS[19],ARGV[11]..':'..journal_id)
 redis.call('XADD',KEYS[16],'*','event','automatic_service_migrated','epoch',state.epoch,
  'sql_receipt_sha256',ARGV[11],'worker_id',state.worker_id)
-if ARGV[5]~='' then redis.call('DEL',KEYS[6]) end
+if manualAck then redis.call('SET',KEYS[6],'operator_incident_canary_active')
+elseif scopedPromote or scopedRestart then redis.call('SET',KEYS[6],'operator_scoped_service_active')
+elseif ARGV[5]~='' then redis.call('DEL',KEYS[6]) end
 return 1`)
 
 func systemProofArgs(proof systemHealthProof) ([]any, error) {
@@ -243,8 +288,11 @@ func systemState(raw string) (systemServiceState, error) {
 		) || !strings.HasSuffix(state.Namespace, "}:") {
 		return state, ErrNotReady
 	}
+	if err := validateSystemSourcePolicy(state); err != nil {
+		return state, err
+	}
 	switch state.Phase {
-	case "canary", "ramp", "normal", "blocked":
+	case "canary", "ramp", "normal", "blocked", "scoped_normal":
 		return state, nil
 	default:
 		return state, ErrNotReady

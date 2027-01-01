@@ -22,6 +22,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/datasource/connector/feishu/core"
 	"github.com/Tencent/WeKnora/internal/feishusafety"
 	"github.com/Tencent/WeKnora/internal/feishusynccontrol"
+	"github.com/Tencent/WeKnora/internal/middleware/asynqdl"
 	"github.com/Tencent/WeKnora/internal/testutil/feishulegacy"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -35,14 +36,22 @@ import (
 )
 
 type workerSourceIdentityFixture struct {
-	db     *gorm.DB
-	svc    *DataSourceService
-	source *types.DataSource
-	user   *types.User
-	remote atomic.Int32
-	tokens atomic.Int32
-	deny   atomic.Bool
-	guard  *feishusafety.Guard
+	db                 *gorm.DB
+	svc                *DataSourceService
+	source             *types.DataSource
+	user               *types.User
+	remote             atomic.Int32
+	tokens             atomic.Int32
+	deny               atomic.Bool
+	guard              *feishusafety.Guard
+	incidentController *feishusynccontrol.Controller
+	incidentManager    *feishusynccontrol.RecoveryManager
+	incidentRedis      *redis.Client
+	incidentSocket     string
+	incidentProcess    atomic.Bool
+	incidentRetrySeed  atomic.Int32
+	incidentFastRetry  atomic.Bool
+	holdReadFault      incidentHoldReadFault
 }
 
 // Synthetic OAuth/Feishu wire only. PostgreSQL migrations, source permissions,
@@ -260,6 +269,7 @@ func (f *workerSourceIdentityFixture) startAutomaticWorker(t *testing.T, executa
 		Network: "unix", Addr: socket, MaxRetries: -1,
 		ReadTimeout: 200 * time.Millisecond, WriteTimeout: 200 * time.Millisecond,
 	})
+	r.AddHook(&f.holdReadFault)
 	t.Cleanup(func() {
 		_ = r.ShutdownNoSave(context.Background()).Err()
 		_ = r.Close()
@@ -275,11 +285,35 @@ func (f *workerSourceIdentityFixture) startAutomaticWorker(t *testing.T, executa
 		3*time.Second, 20*time.Millisecond)
 	server := asynq.NewServer(asynq.RedisClientOpt{Network: "unix", Addr: socket}, asynq.Config{
 		Concurrency: 1, Queues: map[string]int{"sync": 1, "approved_sync": 1}, ShutdownTimeout: time.Second,
+		TaskCheckInterval: 10 * time.Millisecond,
+		IsFailure: func(err error) bool {
+			var wait *feishusynccontrol.AutomaticSourceWait
+			return err != nil && !errors.As(err, &wait)
+		},
+		RetryDelayFunc: func(n int, err error, task *asynq.Task) time.Duration {
+			var wait *feishusynccontrol.AutomaticSourceWait
+			if errors.As(err, &wait) {
+				return wait.Delay
+			}
+			if f.incidentFastRetry.Load() {
+				return 0
+			}
+			return asynq.DefaultRetryDelayFunc(n, err, task)
+		},
 	})
-	require.NoError(
-		t,
-		server.Start(asynq.HandlerFunc(func(context.Context, *asynq.Task) error { return nil })),
-	)
+	handler := asynq.HandlerFunc(func(ctx context.Context, task *asynq.Task) error {
+		if f.incidentProcess.Load() && task.Type() == types.TypeDataSourceSync {
+			if f.incidentRetrySeed.Load() > 0 {
+				f.incidentRetrySeed.Add(-1)
+				return errors.New("synthetic ordinary failure before policy hold")
+			}
+			return f.svc.ProcessSync(ctx, task)
+		}
+		return nil
+	})
+	filter := asynqdl.MiddlewareWithFilter(repository.NewTaskDeadLetterRepository(f.db), nil,
+		feishusynccontrol.IsVerifiedRestrictedPolicyHoldTask)
+	require.NoError(t, server.Start(filter(handler)))
 	t.Cleanup(server.Shutdown)
 	policy := feishusafety.DefaultConfig()
 	policy.Namespace = "worker-identity-" + uuid.NewString()
@@ -303,6 +337,8 @@ func (f *workerSourceIdentityFixture) startAutomaticWorker(t *testing.T, executa
 	m, err := feishusynccontrol.NewAutomaticServiceManager(c, f.db,
 		repository.NewTenantAPIKeyRepository(f.db).(feishusynccontrol.AutomaticSourceKeyScopes))
 	require.NoError(t, err)
+	f.incidentController, f.incidentManager = c, m
+	f.incidentRedis, f.incidentSocket = r, socket
 	oldGuard, oldRecovery := feishusafety.Default(), feishusynccontrol.Recovery()
 	feishusafety.InstallDefault(f.guard)
 	feishusynccontrol.InstallRecovery(m)

@@ -6,10 +6,29 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/datasource"
 	"github.com/Tencent/WeKnora/internal/datasource/connector/feishu/core"
+	"github.com/Tencent/WeKnora/internal/feishusynccontrol"
 	"github.com/gin-gonic/gin"
 )
 
 func writeSyncAdmissionFailure(c *gin.Context, err error) bool {
+	var reserved *feishusynccontrol.CanaryRunReservedError
+	if errors.As(err, &reserved) {
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "受控同步已预留，请查询该次同步记录",
+			"code":  "manual_canary_run_reserved", "sync_log_id": reserved.SyncLogID,
+			"recovery_action": "lookup_sync_log",
+		})
+		return true
+	}
+	var uncertain *feishusynccontrol.CanaryEnqueueUncertainError
+	if errors.As(err, &uncertain) {
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"error": "受控同步入队尚未确认，请查询原同步记录",
+			"code":  "manual_canary_enqueue_unconfirmed", "sync_log_id": uncertain.SyncLogID,
+			"recovery_action": "lookup_sync_log",
+		})
+		return true
+	}
 	// Preserve service-level sentinel identity and text for existing callers.
 	if errors.Is(err, datasource.ErrLegacyFeishuSyncSuspended) {
 		err = &datasource.SyncAdmissionError{Reason: "sync_platform_stopped", Cause: err}
