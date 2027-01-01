@@ -73,6 +73,11 @@ func (e *AgentEngine) budgetNextRetrievalRound(state *types.AgentState, guards *
 	}
 	remaining := p.retrievalDeadline().Sub(now)
 	if remaining <= 0 {
+		// Setup can cross the cutoff after loop admission. Complete searches
+		// retain the loop's bounded synthesis path without a new decision.
+		if p.completeSearchEvidence {
+			return false, nil
+		}
 		return false, errRetrievalRoundBudget
 	}
 	// A slow previous call cannot prove that a shorter ordinary reply or a

@@ -370,6 +370,31 @@ func TestDecisionLeadRequiredWorkFailuresNeverUseCachedBodies(t *testing.T) {
 }
 
 func TestDecisionLeadKeepsIncompleteHistoryAndShortParent(t *testing.T) {
+	t.Run("deadline_during_round_setup", func(t *testing.T) {
+		e := newTestEngine(t, &decisionLeadChat{})
+		registerGenerationDefaultTools(e, newResultSequenceTool(agenttools.ToolSearchKnowledge, nil))
+		g := &loopGuards{}
+		g.retrieval.started = time.Now()
+		g.roundBudget.observe(70 * time.Second)
+		g.roundBudget.observe(70 * time.Second)
+		for _, delay := range []time.Duration{0, time.Millisecond} {
+			now := g.retrieval.retrievalDeadline().Add(delay)
+			g.retrieval.completeSearchEvidence = true
+			require.False(t, g.retrieval.reserveGeneration(now))
+			decision, err := e.budgetNextRetrievalRound(nil, g, now)
+			require.NoError(t, err, "leave expiration to the existing loop handling")
+			require.False(t, decision)
+			g.retrieval.completeSearchEvidence = false
+			decision, err = e.budgetNextRetrievalRound(nil, g, now)
+			require.ErrorIs(t, err, errRetrievalRoundBudget)
+			require.False(t, decision)
+			g.retrieval.completeSearchEvidence = true
+			g.retrieval.accessDenied = access.ErrForbidden
+			_, err = e.budgetNextRetrievalRound(nil, g, now)
+			require.ErrorIs(t, err, access.ErrForbidden)
+			g.retrieval.accessDenied = nil
+		}
+	})
 	for _, mode := range []string{"history_partial", "parent_short"} {
 		t.Run(mode, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
