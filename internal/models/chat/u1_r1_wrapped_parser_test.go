@@ -99,16 +99,18 @@ func TestU1R1WrappedParserPublicationVersusCut(t *testing.T) {
 			out, err := wrapped.ChatStream(ctx, []Message{{Role: "user", Content: "q"}}, nil)
 			require.NoError(t, err)
 			select {
-			case <-out:
+			case _, ok := <-out:
+				require.True(t, ok, "wrapped stream closed before its first frame")
 			case <-time.After(3 * time.Second):
 				t.Fatal("initial real frame did not traverse wrappers")
 			}
-			drained := make(chan struct{})
+			drained := make(chan int, 1)
 			go func() {
+				frames := 0
 				for range out {
-					// Drain until cancellation closes the wrapped stream.
+					frames++
 				}
-				close(drained)
+				drained <- frames
 			}()
 			var cut api.UsageView
 			switch order {
@@ -135,7 +137,8 @@ func TestU1R1WrappedParserPublicationVersusCut(t *testing.T) {
 			}
 			cancel()
 			select {
-			case <-drained:
+			case frames := <-drained:
+				t.Logf("drained %d additional frames before stream closed", frames)
 			case <-time.After(3 * time.Second):
 				t.Fatal("wrapped cancellation did not terminate")
 			}

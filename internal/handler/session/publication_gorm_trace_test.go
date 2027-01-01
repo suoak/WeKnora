@@ -173,7 +173,7 @@ func TestPublicationRegularGormTraceCannotCreateReadProvenance(t *testing.T) {
 					defer func() { require.NoError(t, pool.Close()) }()
 					db.ConnPool, db.Statement.ConnPool = pool, pool
 					db.Statement.DB = db
-					db.Config.Logger = publicationTraceLogger{Interface: gormlog.Discard, control: control}
+					db.Logger = publicationTraceLogger{Interface: gormlog.Discard, control: control}
 					kbService, docService := publicationTraceServices(t, kbRepo, docRepo)
 					var armed atomic.Bool
 					if kind == "kb" {
@@ -254,12 +254,13 @@ func TestPublicationRegularGormTraceCannotCreateReadProvenance(t *testing.T) {
 						t.Fatal("ordinary First did not reach Trace")
 					}
 					traceAt := time.Now()
-					if mode == "overall" {
+					switch mode {
+					case "overall":
 						require.Equal(t, start.Add(12*time.Second), traceAt)
-					} else if mode == "independent_child_late" {
+					case "independent_child_late":
 						require.Equal(t, start.Add(13*time.Second), traceAt)
 						require.ErrorIs(t, context.Cause(queryCtx), context.Canceled)
-					} else {
+					default:
 						require.Equal(t, start.Add(9*time.Second), traceAt)
 						require.NoError(t, phase.Err(), "the real phase was still healthy when the error occurred")
 					}

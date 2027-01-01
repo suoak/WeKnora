@@ -83,9 +83,9 @@ func TestPublicationLaterDocumentReadPreservesOnlyBoundPureInterruption(t *testi
 					docRepo := repository.NewKnowledgeRepository(db)
 					pool := sql.OpenDB(publicationTraceConnector{control})
 					defer func() { require.NoError(t, pool.Close()) }()
-					db.Config.ConnPool, db.Statement.ConnPool = pool, pool
+					db.ConnPool, db.Statement.ConnPool = pool, pool
 					db.Statement.DB = db
-					db.Config.Logger = publicationTraceLogger{Interface: gormlog.Discard, control: control}
+					db.Logger = publicationTraceLogger{Interface: gormlog.Discard, control: control}
 					_, docs := publicationTraceServices(t, kbRepo, docRepo)
 					lookup := &laterDocumentRead{
 						KnowledgeService: docs, fallback: h.knowledgeService.(streamProofDocuments),
