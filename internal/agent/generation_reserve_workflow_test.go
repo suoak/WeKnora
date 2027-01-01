@@ -229,7 +229,8 @@ func requireGenerationReadEarliestDeadline(t *testing.T, observed *generationRea
 		"unexpected earlier deadline outside the actual timeout-construction interval")
 	require.False(t, observed.execution.After(upper), "tool execution cannot outlive either existing ceiling")
 	if lower.Equal(upper) {
-		require.Equal(t, approval, observed.execution)
+		// Both timestamps can share one clock tick even when the tool timeout wins.
+		require.Equal(t, lower, observed.execution)
 	}
 }
 
