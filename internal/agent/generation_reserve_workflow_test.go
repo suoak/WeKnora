@@ -93,7 +93,9 @@ func TestGenerationReserveDefaultToolSurfaceStillPreservesFinalBody(t *testing.T
 	clock := newVirtualClock()
 	start := clock.Now()
 	model := &boundedReserveChat{reserveRegressionChat: &reserveRegressionChat{mockChat: &mockChat{}, clock: clock}}
-	for i := 0; i < 4; i++ {
+	// 70s leaves more than three 35s costs; 105s leaves 75s, enough for
+	// the existing bounded decision but not another round followed by it.
+	for i := 0; i < 3; i++ {
 		model.responses = append(model.responses, retrievalToolResponse(fmt.Sprint("default-search-", i),
 			"search_knowledge", `{"query":"new lead"}`))
 	}
@@ -109,12 +111,14 @@ func TestGenerationReserveDefaultToolSurfaceStillPreservesFinalBody(t *testing.T
 	defer cancel()
 	s, err := e.executeLoop(parent, &types.AgentState{}, "summarize", emptyMessages(), nil, "s", "m")
 	require.NoError(t, err)
-	require.Equal(t, 4, search.count())
-	require.Equal(t, 4, model.ordinary)
+	require.Equal(t, 3, search.count())
+	require.Equal(t, 3, model.ordinary)
 	require.Equal(t, 1, model.decisions)
-	require.True(t, model.decisionDeadline.After(start.Add(140*time.Second)))
+	require.Equal(t, start.Add(142500*time.Millisecond), model.decisionDeadline)
+	require.True(t, model.decisionDeadline.After(start.Add(105*time.Second)))
 	require.True(t, model.decisionDeadline.Before(start.Add(retrievalTurnBudget)))
-	require.Equal(t, start.Add(200*time.Second), model.finalDeadline)
+	require.Equal(t, start.Add(165*time.Second), model.finalDeadline)
+	require.False(t, model.finalDeadline.After(start.Add(200*time.Second)))
 	require.Equal(t, 60*time.Second, model.finalDeadline.Sub(clock.Now()))
 	require.Equal(t, 1, model.final)
 	require.Equal(t, "Verified evidence summary", s.FinalAnswer)

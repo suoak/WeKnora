@@ -35,7 +35,9 @@ func TestGenerationReserveDefaultBudgetPreservesFinalBody(t *testing.T) {
 	clock := newVirtualClock()
 	start := clock.Now()
 	model := &boundedReserveChat{reserveRegressionChat: &reserveRegressionChat{mockChat: &mockChat{}, clock: clock}}
-	for i := 0; i < 4; i++ {
+	// After 2 * 40s, remaining=100s lies between two and three observed
+	// round costs. Admit the existing decision now, not another ordinary call.
+	for i := 0; i < 2; i++ {
 		model.responses = append(model.responses, retrievalToolResponse(fmt.Sprint("default-budget-", i),
 			"search_knowledge", `{"query":"new lead"}`))
 	}
@@ -48,11 +50,13 @@ func TestGenerationReserveDefaultBudgetPreservesFinalBody(t *testing.T) {
 	s, err := e.executeLoop(context.Background(), &types.AgentState{}, "summarize",
 		emptyMessages(), nil, "s", "m")
 	require.NoError(t, err)
-	require.Equal(t, 4, search.count())
-	require.Equal(t, 4, model.ordinary)
+	require.Equal(t, 2, search.count())
+	require.Equal(t, 2, model.ordinary)
 	require.Equal(t, 1, model.decisions)
-	require.Equal(t, start.Add(170*time.Second), model.decisionDeadline)
-	require.Equal(t, start.Add(220*time.Second), model.finalDeadline)
+	require.Equal(t, start.Add(130*time.Second), model.decisionDeadline)
+	require.True(t, model.decisionDeadline.Before(start.Add(retrievalTurnBudget)))
+	require.Equal(t, start.Add(140*time.Second), model.finalDeadline)
+	require.False(t, model.finalDeadline.After(start.Add(retrievalOverallBudget)))
 	require.Equal(t, 1, model.final)
 	require.Equal(t, "Verified default-window body", s.FinalAnswer)
 	require.True(t, s.IsComplete)

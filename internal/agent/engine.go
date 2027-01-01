@@ -1268,7 +1268,9 @@ func (e *AgentEngine) runReActIteration(
 			}
 			guards.retrieval.reserveDecisionDone = true
 			decisionRound = true
-			roundBudgetDecision = true
+			// Earlier complete-search admission keeps the same followup contract
+			// as its fixed reserve; mixed history still needs whole-read validation.
+			roundBudgetDecision = !guards.retrieval.completeSearchEvidence
 		}
 	}
 	var resp *types.ChatResponse
