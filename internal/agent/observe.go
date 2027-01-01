@@ -397,7 +397,7 @@ func (e *AgentEngine) analyzeResponse(
 		answerID := response.AnswerEventID
 		if !response.AnswerStreamed || answerID == "" || answer != response.Content {
 			answerID = generateEventID("answer")
-			e.eventBus.Emit(ctx, event.Event{
+			_ = e.eventBus.Emit(ctx, event.Event{
 				ID:        answerID,
 				Type:      event.EventAgentFinalAnswer,
 				SessionID: sessionID,
@@ -407,7 +407,7 @@ func (e *AgentEngine) analyzeResponse(
 				},
 			})
 		}
-		e.eventBus.Emit(ctx, event.Event{
+		_ = e.eventBus.Emit(ctx, event.Event{
 			ID:        answerID,
 			Type:      event.EventAgentFinalAnswer,
 			SessionID: sessionID,
@@ -469,7 +469,7 @@ func (e *AgentEngine) analyzeResponse(
 		} else {
 			answerID = generateEventID("answer")
 			if response.Content != "" {
-				e.eventBus.Emit(ctx, event.Event{
+				_ = e.eventBus.Emit(ctx, event.Event{
 					ID:        answerID,
 					Type:      event.EventAgentFinalAnswer,
 					SessionID: sessionID,

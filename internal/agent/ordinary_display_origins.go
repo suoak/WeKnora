@@ -80,10 +80,10 @@ func (r *ordinaryDisplayOrigins) queue(chunk *types.StreamResponse, origin uint6
 		r.bytes = 0
 		return r.emit(chunk, at)
 	}
-	copy := *chunk
-	copy.Data = cloneOrdinaryDisplayData(chunk.Data)
-	copy.ToolCalls = append([]types.LLMToolCall(nil), chunk.ToolCalls...)
-	r.pending = append(r.pending, ordinaryDisplayEvent{chunk: copy, origin: origin, at: at, bytes: len(raw)})
+	cloned := *chunk
+	cloned.Data = cloneOrdinaryDisplayData(chunk.Data)
+	cloned.ToolCalls = append([]types.LLMToolCall(nil), chunk.ToolCalls...)
+	r.pending = append(r.pending, ordinaryDisplayEvent{chunk: cloned, origin: origin, at: at, bytes: len(raw)})
 	r.bytes += len(raw)
 	return nil
 }
@@ -94,11 +94,11 @@ func cloneOrdinaryDisplayData(data map[string]any) map[string]any {
 	if data == nil {
 		return nil
 	}
-	copy := make(map[string]any, len(data))
+	cloned := make(map[string]any, len(data))
 	for key, value := range data {
-		copy[key] = cloneOrdinaryDisplayValue(value)
+		cloned[key] = cloneOrdinaryDisplayValue(value)
 	}
-	return copy
+	return cloned
 }
 
 func cloneOrdinaryDisplayValue(value any) any {
@@ -106,11 +106,11 @@ func cloneOrdinaryDisplayValue(value any) any {
 	case map[string]any:
 		return cloneOrdinaryDisplayData(value)
 	case []any:
-		copy := make([]any, len(value))
+		cloned := make([]any, len(value))
 		for i, item := range value {
-			copy[i] = cloneOrdinaryDisplayValue(item)
+			cloned[i] = cloneOrdinaryDisplayValue(item)
 		}
-		return copy
+		return cloned
 	case []string:
 		return append([]string(nil), value...)
 	case json.RawMessage:
@@ -129,12 +129,12 @@ func (r *ordinaryDisplayOrigins) push(chunk *types.StreamResponse, spans []model
 	r.times[origin] = at
 	boundary := (chunk.ResponseType != types.ResponseTypeAnswer && chunk.ResponseType != "") || len(chunk.ToolCalls) > 0
 	if boundary {
-		copy := *chunk
-		if copy.ResponseType != types.ResponseTypeThinking {
-			copy.Content = "" // Decoded body is emitted once, from its attributed spans below.
-			copy.Done = false // End the inline splitter only after this frame's decoded body.
+		cloned := *chunk
+		if cloned.ResponseType != types.ResponseTypeThinking {
+			cloned.Content = "" // Decoded body is emitted once, from its attributed spans below.
+			cloned.Done = false // End the inline splitter only after this frame's decoded body.
 		}
-		if err := r.queue(&copy, origin, at); err != nil {
+		if err := r.queue(&cloned, origin, at); err != nil {
 			return err
 		}
 	}
@@ -166,8 +166,8 @@ func (r *ordinaryDisplayOrigins) push(chunk *types.StreamResponse, spans []model
 		return err
 	}
 	if chunk.ResponseType != types.ResponseTypeThinking && chunk.Done {
-		copy := types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Done: true}
-		if err := r.emit(&copy, at); err != nil {
+		done := types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Done: true}
+		if err := r.emit(&done, at); err != nil {
 			return err
 		}
 	}

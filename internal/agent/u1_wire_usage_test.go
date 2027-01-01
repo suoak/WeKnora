@@ -71,7 +71,7 @@ func TestU1RealParserCancelAndTurnCutRetainFourRounds(t *testing.T) {
 		i := int(requests.Add(1)) - 1
 		w.Header().Set("Content-Type", "text/event-stream")
 		fl := w.(http.Flusher)
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n")
+		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n")
 		fl.Flush()
 		started <- i
 		if i >= len(rows) {
@@ -84,14 +84,14 @@ func TestU1RealParserCancelAndTurnCutRetainFourRounds(t *testing.T) {
 			"prompt_cache_hit_tokens":  u.CacheReadTokens,
 			"prompt_cache_miss_tokens": u.PromptTokens - u.CacheReadTokens,
 		}})
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
-		fmt.Fprintf(w, "data: %s\n\n", wire)
+		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
+		_, _ = fmt.Fprintf(w, "data: %s\n\n", wire)
 		fl.Flush()
 		if i == 3 {
 			<-r.Context().Done()
 			return
 		} // no [DONE] for Round4
-		fmt.Fprint(w, "data: [DONE]\n\n")
+		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
 		fl.Flush()
 	}))
 	t.Cleanup(server.Close)

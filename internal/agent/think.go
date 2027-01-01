@@ -752,7 +752,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 			return
 		}
 		emittedEventTypes["thought_chunk"]++
-		e.eventBus.Emit(ctx, event.Event{
+		_ = e.eventBus.Emit(ctx, event.Event{
 			ID:        thinkingID,
 			Type:      event.EventAgentThought,
 			SessionID: sessionID,
@@ -855,7 +855,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 		}
 	}
 	var sourceCandidateAt time.Time
-	emitChunk := func(chunk *types.StreamResponse, fullContent string) {
+	emitChunk := func(chunk *types.StreamResponse, _ string) {
 		if ordinary != nil {
 			if ordinary.body.err != nil {
 				return
@@ -879,7 +879,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 			if toolCallID != "" && toolName != "" && !pendingToolCalls[toolCallID] {
 				pendingToolCalls[toolCallID] = true
 				emittedEventTypes["tool_call_pending"]++
-				e.eventBus.Emit(ctx, event.Event{
+				_ = e.eventBus.Emit(ctx, event.Event{
 					ID:        fmt.Sprintf("%s-tool-call-pending", toolCallID),
 					Type:      event.EventAgentToolCall,
 					SessionID: sessionID,
@@ -916,7 +916,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 					thinkingToolIDs[toolCallID] = eventID
 				}
 				emittedEventTypes["thinking_tool_chunk"]++
-				e.eventBus.Emit(ctx, event.Event{
+				_ = e.eventBus.Emit(ctx, event.Event{
 					ID:        eventID,
 					Type:      event.EventAgentThought,
 					SessionID: sessionID,

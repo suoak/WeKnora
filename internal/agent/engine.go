@@ -1772,7 +1772,7 @@ func (e *AgentEngine) lifecycleFailure(
 	if usage := turnUsage(state); usage != nil {
 		failure.Usage = types.NormalizeTerminalUsage(usage)
 	}
-	if state != nil && state.UsageSettlement != nil {
+	if state.UsageSettlement != nil {
 		failure.Usage = types.CloneUsage(state.UsageSettlement.Usage)
 		failure.UsagePartial = state.UsageSettlement.Partial
 	}
