@@ -52,6 +52,8 @@ type Config struct {
 
 type PersonalMCPConfig struct {
 	BusinessData          *BusinessDataConfig `yaml:"business_data" json:"business_data,omitempty"`
+	ManifestMode          string              `yaml:"manifest_mode" json:"manifest_mode"`
+	MaxPublicKBDocuments  int64               `yaml:"max_public_kb_documents" json:"max_public_kb_documents"`
 	CompatibleGlobalRanks bool                `yaml:"compatible_global_ranks" json:"compatible_global_ranks"`
 	TechnicalAPIRoutes    bool                `yaml:"technical_api_routes" json:"technical_api_routes"`
 
@@ -740,6 +742,9 @@ func ValidateApplicationConfig(cfg *Config) error {
 func validateConfig(cfg *Config, includeOIDC bool) error {
 	var errs []string
 	if err := ValidateBusinessData(cfg.PersonalMCP); err != nil {
+		errs = append(errs, err.Error())
+	}
+	if _, _, err := cfg.PersonalMCP.ManifestSettings(); err != nil {
 		errs = append(errs, err.Error())
 	}
 	if includeOIDC {

@@ -38,8 +38,11 @@ type PortalMCPDocumentPage struct {
 func (s *PortalMCPKnowledge) ListDocumentsPage(
 	ctx context.Context, targets []*access.PortalKBTarget, keyword string, page, size int,
 ) (*PortalMCPDocumentPage, error) {
-	if len(targets) != 1 || page < 1 || page > 10000 || size < 1 || size > 100 {
+	if len(targets) != 1 || targets[0] == nil || page < 1 || page > 10000 || size < 1 || size > 100 {
 		return nil, access.ErrForbidden
+	}
+	if targets[0].ManifestGrant() != nil {
+		return s.listManifestDocumentsPage(ctx, targets[0], keyword, page, size)
 	}
 	loader, ok := s.Knowledge.(portalDocumentMetadataLoader)
 	if !ok {

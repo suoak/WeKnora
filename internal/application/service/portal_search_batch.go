@@ -60,6 +60,9 @@ func (s *PortalMCPKnowledge) portalBatchContext(ctx context.Context, targets []*
 	}
 	buckets := make(map[portalBatchIdentity][]*access.PortalKBTarget)
 	for _, target := range targets {
+		if target == nil || target.ManifestGrant() != nil {
+			continue
+		}
 		d := target.Descriptor()
 		caps, err := s.Capabilities(ctx, d)
 		if err != nil {

@@ -130,6 +130,8 @@ func TestPersonalIdentityKeyPostgresLifecycleAndAuditAtomicity(t *testing.T) {
 	require.True(t, metadata.IdentityOnly)
 	require.Empty(t, metadata.TenantScopes)
 	require.Empty(t, metadata.Capabilities)
+	var beforeFault, afterFault int64
+	require.NoError(t, db.Model(&types.AuditLog{}).Count(&beforeFault).Error)
 	// Failing the append must roll back create/update/rotate/revoke together
 	// with its key mutation. This trigger exists only in the unique fixture schema.
 	require.NoError(t, db.Exec(`CREATE FUNCTION identity_test_audit_fault() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -153,6 +155,12 @@ FOR EACH ROW EXECUTE FUNCTION identity_test_audit_fault();`).Error)
 	require.Equal(t, "identity", stored.Name)
 	require.Equal(t, oldHash, stored.KeyHash)
 	require.Nil(t, stored.RevokedAt)
+	require.NoError(t, db.Model(&types.AuditLog{}).Count(&afterFault).Error)
+	require.Equal(t, beforeFault, afterFault)
+	live, err := svc.AuthenticateAPIKey(ctx, result.Token)
+	require.NoError(t, err)
+	require.NoError(t, live.ValidatePersonalIdentityKey())
+	require.Equal(t, id, live.ID)
 	require.NoError(t, db.Exec("DROP TRIGGER identity_test_audit_fault ON audit_logs").Error)
 	futureExpiry := time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond)
 	_, err = personal.ReplaceUserMCPAPIKey(ctx, owner, &types.TenantAPIKey{

@@ -37,6 +37,10 @@ func (s *PortalMCPKnowledge) publishedDocumentContext(ctx context.Context, id st
 func (s *PortalMCPKnowledge) retrievePublishedPortalDocuments(ctx context.Context, target *access.PortalKBTarget,
 	engine access.DocumentRetriever, params types.RetrieveParams,
 ) ([]*types.RetrieveResult, bool, error) {
+	if target != nil && target.ManifestGrant() != nil {
+		groups, err := target.ManifestGrant().Retrieve(ctx, engine, params)
+		return groups, false, err
+	}
 	if ordinaryLocalSourceRead(ctx) || s.personalRecovery == nil {
 		groups, err := engine.Retrieve(ctx, params)
 		return groups, false, err

@@ -74,7 +74,14 @@ func (s *PortalMCPKnowledge) SearchDocuments(
 	}
 	repo, ok := s.Knowledge.(portalDocumentMetadataSearch)
 	if !ok {
-		return nil, access.ErrForbidden
+		if !hasPortalManifest(targets) {
+			return nil, access.ErrForbidden
+		}
+		for _, target := range targets {
+			if target == nil || target.ManifestGrant() == nil {
+				return nil, access.ErrForbidden
+			}
+		}
 	}
 	out := &PortalMCPDocumentSearchResult{Status: "complete", Documents: []PortalMCPDocument{}, Limit: limit}
 	if len(targets) == 0 {
@@ -82,7 +89,7 @@ func (s *PortalMCPKnowledge) SearchDocuments(
 	}
 	batched := false
 	byKB := make(map[string][]*types.Knowledge)
-	if batch, ok := s.Knowledge.(portalDocumentMetadataBatchSearch); ok {
+	if batch, ok := s.Knowledge.(portalDocumentMetadataBatchSearch); ok && !hasPortalManifest(targets) {
 		rows, supported, e := batch.SearchPortalDocumentMetadataBatch(ctx, targets, query, limit+1)
 		if e != nil {
 			return nil, portalOperationFailure(
@@ -91,6 +98,9 @@ func (s *PortalMCPKnowledge) SearchDocuments(
 		}
 		batched = supported
 		for _, row := range rows {
+			if row == nil {
+				return nil, access.ErrForbidden
+			}
 			byKB[row.KnowledgeBaseID] = append(byKB[row.KnowledgeBaseID], row)
 		}
 	}
@@ -103,7 +113,15 @@ func (s *PortalMCPKnowledge) SearchDocuments(
 		}
 		d := target.Descriptor()
 		rows := byKB[d.ID]
-		if !batched {
+		if grant := target.ManifestGrant(); grant != nil {
+			page, e := grant.SearchDocuments(ctx, query, limit+1)
+			if e != nil {
+				return nil, e
+			}
+			for _, row := range page.Documents {
+				rows = append(rows, portalManifestKnowledge(row))
+			}
+		} else if !batched {
 			rows, e = repo.SearchPortalDocumentMetadata(
 				execution, d.TenantID, d.ID, target.DocumentIDs(), query, limit+1,
 			)
@@ -114,7 +132,13 @@ func (s *PortalMCPKnowledge) SearchDocuments(
 			}
 		}
 		for _, row := range rows {
-			canonical, e := s.document(ctx, target, row.ID)
+			if row == nil {
+				return nil, access.ErrForbidden
+			}
+			canonical := row
+			if target.ManifestGrant() == nil {
+				canonical, e = s.document(ctx, target, row.ID)
+			}
 			if errors.Is(e, errPersonalExactDocument) {
 				out.Status = "partial"
 				continue
@@ -168,12 +192,15 @@ func (s *PortalMCPKnowledge) SearchDocuments(
 		hits = append(hits, row.PortalMCPHit)
 	}
 	ctx = access.WithoutPortalSnapshotReads(ctx)
+	if err = validatePortalManifestHits(ctx, targets, hits); err != nil {
+		return nil, err
+	}
 	if err = validatePortalTargets(ctx, targets); err != nil {
 		return nil, portalOperationFailure(
 			ctx, perftrace.FailureFinalAuthorization, perftrace.CauseUnknown, err,
 		)
 	}
-	if err = s.validatePublishedPortalHits(ctx, hits); err != nil {
+	if err = s.validatePublishedPortalTargetHits(ctx, targets, hits); err != nil {
 		return nil, portalOperationFailure(ctx, perftrace.FailureFinalPublication, perftrace.CauseUnknown, err)
 	}
 	if diagnostics.Partial() {

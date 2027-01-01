@@ -20,6 +20,14 @@ func (s *PortalMCPKnowledge) KnowledgeBaseMetadata(
 	if s == nil || s.Resolver == nil {
 		return nil, access.ErrForbidden
 	}
+	for _, target := range targets {
+		if target == nil {
+			return nil, access.ErrForbidden
+		}
+	}
+	if err := validatePortalManifestHits(ctx, targets, nil); err != nil {
+		return nil, err
+	}
 	loader, ok := s.Resolver.Directory.(portalKBMetadataLoader)
 	if !ok {
 		return nil, access.ErrForbidden
@@ -28,7 +36,13 @@ func (s *PortalMCPKnowledge) KnowledgeBaseMetadata(
 	if err != nil {
 		return nil, err
 	}
-	readable, _, err := s.readablePortalDocumentIDs(ctx, targets)
+	finite := make([]*access.PortalKBTarget, 0, len(targets))
+	for _, target := range targets {
+		if target.ManifestGrant() == nil {
+			finite = append(finite, target)
+		}
+	}
+	readable, _, err := s.readablePortalDocumentIDs(ctx, finite)
 	if err != nil {
 		return nil, err
 	}
@@ -39,6 +53,13 @@ func (s *PortalMCPKnowledge) KnowledgeBaseMetadata(
 			return nil, access.ErrForbidden
 		}
 		row.DocumentCount = len(readable[d.ID])
+		if target.ManifestGrant() != nil {
+			count := target.ReadableCount()
+			if int64(int(count)) != count {
+				return nil, access.ErrForbidden
+			}
+			row.DocumentCount = int(count)
+		}
 		row.Description, err = access.SanitizePortalOutputText(row.Description)
 		if err != nil {
 			return nil, err
@@ -49,6 +70,9 @@ func (s *PortalMCPKnowledge) KnowledgeBaseMetadata(
 		}
 		metadata[d.ID] = row
 	}
+	if err := validatePortalManifestHits(ctx, targets, nil); err != nil {
+		return nil, err
+	}
 	return metadata, nil
 }
 
@@ -57,6 +81,9 @@ func (s *PortalMCPKnowledge) KnowledgeBaseMetadata(
 func (s *PortalMCPKnowledge) readablePortalDocumentIDs(
 	ctx context.Context, targets []*access.PortalKBTarget,
 ) (map[string][]string, map[string]bool, error) {
+	if hasPortalManifest(targets) {
+		return nil, nil, access.ErrForbidden
+	} // Explicit finite-ID contract only.
 	// Only personal publications require independent per-document proofs. Batch
 	// classify identities first so ordinary documents incur no per-row queries.
 	personal := map[string]bool{}

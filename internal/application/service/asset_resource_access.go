@@ -222,10 +222,19 @@ LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ?`
 		return nil, err
 	}
 	portalDocuments := map[string]bool{}
+	manifestTargets := map[string]*access.PortalKBTarget{}
 	_, keyed := types.TenantAPIKeyScopeFromContext(fresh)
 	if assetReadOperation(op) && op != types.ResourceDownload && keyed && l.portal != nil && l.portal.Resolver != nil {
 		if targets, resolveErr := l.portal.Resolver.Resolve(fresh, kbIDs); resolveErr == nil {
 			for _, target := range targets {
+				if grant := target.ManifestGrant(); grant != nil {
+					pool, err := db.DB()
+					if err != nil || !grant.AuthorizesSQLPool(pool) {
+						return nil, access.ErrForbidden
+					}
+					manifestTargets[target.Descriptor().ID] = target
+					continue
+				}
 				if err := target.Revalidate(fresh); err != nil {
 					return nil, err
 				}
@@ -351,6 +360,33 @@ LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ?`
 				Content: assetFactDigest([]any{doc.UpdatedAt, doc.FileHash, doc.EmbeddingModelID, kb.EmbeddingModelID}),
 			},
 		})
+	}
+	// Only persisted, tuple-checked references can enter the manifest path.
+	// Leave independent source, lifecycle and restrictive document ACL facts
+	// intact. Require repeats this phase and compares the original fence.
+	for kb, target := range manifestTargets {
+		var selected []access.ResourceRef
+		for _, fact := range batch.Facts {
+			if fact.KBID == kb {
+				selected = append(selected, fact.ResourceRef)
+			}
+		}
+		if err := target.Revalidate(fresh); err != nil {
+			return nil, err
+		}
+		fence, err := target.ManifestGrant().CheckAssetReads(fresh, op, selected)
+		if err != nil {
+			return nil, err
+		}
+		for i := range batch.Facts {
+			fact := &batch.Facts[i]
+			if fact.KBID == kb {
+				fact.BaseAllowed = true
+				// The manifest binds the live credential, scopes and epochs.
+				// The legacy key version includes updated_at on usage touches.
+				fact.Versions.Credential = assetFactVersion(fence)
+			}
+		}
 	}
 	return batch, nil
 }
