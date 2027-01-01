@@ -3,16 +3,17 @@ package chat
 import (
 	"context"
 	"fmt"
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/models/api/openaicompletions"
-	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/stretchr/testify/require"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/Tencent/WeKnora/internal/models/api"
+	"github.com/Tencent/WeKnora/internal/models/api/openaicompletions"
+	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/stretchr/testify/require"
 )
 
 type u1r1Wire struct{ *openaicompletions.Client }
@@ -28,7 +29,17 @@ func TestU1R1WrappedParserPublicationVersusCut(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer sink.Close()
-	mgr, err := langfuse.Init(langfuse.Config{Enabled: true, Host: sink.URL, PublicKey: "fixture", SecretKey: "fixture", SampleRate: 1, FlushAt: 1, QueueSize: 16, FlushInterval: time.Hour, RequestTimeout: time.Second})
+	mgr, err := langfuse.Init(langfuse.Config{
+		Enabled:        true,
+		Host:           sink.URL,
+		PublicKey:      "fixture",
+		SecretKey:      "fixture",
+		SampleRate:     1,
+		FlushAt:        1,
+		QueueSize:      16,
+		FlushInterval:  time.Hour,
+		RequestTimeout: time.Second,
+	})
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -49,14 +60,32 @@ func TestU1R1WrappedParserPublicationVersusCut(t *testing.T) {
 				case <-r.Context().Done():
 					return
 				}
-				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":48640,\"completion_tokens\":181,\"total_tokens\":48821,\"prompt_cache_hit_tokens\":39424}}\n\n")
+				fmt.Fprint(w,
+					"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]"+
+						",\"usage\":{\"prompt_tokens\":48640,\"completion_tokens\":181,"+
+						"\"total_tokens\":48821,\"prompt_cache_hit_tokens\":39424}}\n\n")
 				w.(http.Flusher).Flush()
 				<-r.Context().Done() // deliberately no [DONE]
 			}))
 			defer server.Close()
-			client := &u1r1Wire{openaicompletions.New(openaicompletions.Config{Endpoint: api.Endpoint{BaseURL: server.URL, Model: "u1-test", Auth: api.NoAuth(), Client: server.Client()}, Settings: api.DefaultOpenAICompletions()})}
+			client := &u1r1Wire{
+				openaicompletions.New(openaicompletions.Config{
+					Endpoint: api.Endpoint{
+						BaseURL: server.URL,
+						Model:   "u1-test",
+						Auth:    api.NoAuth(),
+						Client:  server.Client(),
+					},
+					Settings: api.DefaultOpenAICompletions(),
+				}),
+			}
 			wrapped := &concurrencyChat{inner: &langfuseChat{inner: client}}
-			book := api.NewUsageBook(api.UsageIdentity{SessionID: "s", MessageID: "m", RequestID: "r"}, types.TokenUsage{})
+			book := api.NewUsageBook(api.UsageIdentity{
+				SessionID: "s",
+				MessageID: "m",
+				RequestID: "r",
+			},
+				types.TokenUsage{})
 			call, err := book.Begin()
 			require.NoError(t, err)
 			ctx, cancel := context.WithCancel(api.WithUsageCall(context.Background(), call))
@@ -87,7 +116,13 @@ func TestU1R1WrappedParserPublicationVersusCut(t *testing.T) {
 			default:
 				close(release)
 			}
-			require.Eventually(t, func() bool { return call.Snapshot().Known || book.LateSnapshots() > 0 }, 3*time.Second, time.Millisecond)
+			require.Eventually(t,
+				func() bool {
+					return call.Snapshot().Known ||
+						book.LateSnapshots() > 0
+				},
+				3*time.Second,
+				time.Millisecond)
 			if order == "parsed-before-cut" {
 				cut = book.Cut()
 			}
@@ -103,7 +138,10 @@ func TestU1R1WrappedParserPublicationVersusCut(t *testing.T) {
 				require.False(t, cut.Partial)
 			} else {
 				require.True(t, cut.Partial)
-				require.Positive(t, book.LateSnapshots(), "late receipt must be diagnosed, never silently represented as complete")
+				require.Positive(t,
+					book.LateSnapshots(),
+					"late receipt must be diagnosed, never silently represented as "+
+						"complete")
 			}
 			require.Equal(t, cut, book.Cut())
 			require.Equal(t, 1, cut.Attempts)

@@ -3,13 +3,23 @@ package types
 import (
 	"context"
 	"encoding/json"
-	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestU1R1BoundCutIsDetachedAndSurvivesDerivedContexts(t *testing.T) {
-	s := &AgentUsageSettlement{SessionID: "s", MessageID: "m", RequestID: "raw\tID", TurnID: 1, Partial: true, Usage: &TokenUsage{TotalTokens: 7}}
+	s := &AgentUsageSettlement{
+		SessionID: "s",
+		MessageID: "m",
+		RequestID: "raw\tID",
+		TurnID:    1,
+		Partial:   true,
+		Usage: &TokenUsage{
+			TotalTokens: 7,
+		},
+	}
 	ctx := WithBoundFailureUsageCut(context.Background(), s)
 	s.Usage.TotalTokens = 999
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)

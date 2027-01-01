@@ -155,11 +155,13 @@ type AgentCompleteData struct {
 	TotalSteps      int                         `json:"total_steps"`
 	FinalAnswer     string                      `json:"final_answer"`
 	KnowledgeRefs   []interface{}               `json:"knowledge_refs,omitempty"` // []*types.SearchResult
-	AgentSteps      interface{}                 `json:"agent_steps,omitempty"`    // []types.AgentStep - detailed execution steps
-	Usage           interface{}                 `json:"usage,omitempty"`          // *types.TokenUsage - aggregate LLM usage
-	TotalDurationMs int64                       `json:"total_duration_ms"`
-	MessageID       string                      `json:"message_id,omitempty"` // Assistant message ID
-	RequestID       string                      `json:"request_id,omitempty"`
+	// []types.AgentStep - detailed execution steps
+	AgentSteps interface{} `json:"agent_steps,omitempty"`
+	// *types.TokenUsage - aggregate LLM usage
+	Usage           interface{} `json:"usage,omitempty"`
+	TotalDurationMs int64       `json:"total_duration_ms"`
+	MessageID       string      `json:"message_id,omitempty"` // Assistant message ID
+	RequestID       string      `json:"request_id,omitempty"`
 	// Failure carries safe terminal metadata when this lifecycle event ends an
 	// unsuccessful execution. It is nil for a validated successful answer.
 	Failure *types.MessageExecutionTerminal `json:"failure,omitempty"`

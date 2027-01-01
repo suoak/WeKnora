@@ -258,7 +258,8 @@ func (h *Handler) parseQARequest(c *gin.Context, logPrefix string) (*qaRequestCo
 	// Log request details
 	if requestJSON, err := json.Marshal(request); err == nil {
 		logger.Infof(ctx, "[%s] Request: session_id=%s, request=%s",
-			logPrefix, secutils.SanitizeForLog(sessionID), secutils.SanitizeForLog(secutils.CompactImageDataURLForLog(string(requestJSON))))
+			logPrefix, secutils.SanitizeForLog(sessionID),
+			secutils.SanitizeForLog(secutils.CompactImageDataURLForLog(string(requestJSON))))
 	}
 
 	// Get session. QA writes new messages into the session, so use the strict
@@ -2442,7 +2443,9 @@ func (h *Handler) persistFailureTerminal(ctx context.Context, streamCtx *sseStre
 	}
 	messageService := h.messageService
 	if finalizer, ok := messageService.(interfaces.MessageFailureTerminalService); ok {
-		if _, canRead := messageService.(interfaces.MessageStreamEvidenceService); canRead && streamCtx.streamHandler != nil {
+		if _, canRead := messageService.(interfaces.MessageStreamEvidenceService); canRead &&
+			streamCtx.streamHandler != nil {
+
 			streamCtx.streamHandler.mu.Lock()
 			streamCtx.streamHandler.failureReadback = true
 			streamCtx.streamHandler.mu.Unlock()
@@ -2490,7 +2493,10 @@ func (s *sseStreamContext) adoptStoredFailure(stored *types.Message) bool {
 		return false
 	}
 	terminal := types.CloneMessageExecutionTerminal(stored.ExecutionContext.ExecutionTerminal)
-	if terminal == nil || terminal.State != types.MessageExecutionTerminalStateFailed || terminal.RequestID != message.RequestID {
+	if terminal == nil ||
+		terminal.State != types.MessageExecutionTerminalStateFailed ||
+		terminal.RequestID != message.RequestID {
+
 		return false
 	}
 	if s.streamHandler != nil {
@@ -2618,7 +2624,11 @@ func (h *Handler) recordFailureTurnAnalytics(
 		// use the request/execution TenantID as an accounting fallback.
 		tenantID, _ = types.SessionTenantIDFromContext(ctx)
 	}
-	if tenantID == 0 || h.usageAnalytics == nil || message == nil || types.NormalizeTerminalUsage(message.Usage) == nil {
+	if tenantID == 0 ||
+		h.usageAnalytics == nil ||
+		message == nil ||
+		types.NormalizeTerminalUsage(message.Usage) == nil {
+
 		return
 	}
 	if !streamCtx.claimFailureAnalytics() {
@@ -2792,7 +2802,12 @@ func (h *Handler) recordAnswerSources(ctx context.Context, assistantMessage *typ
 // projectBoundFailureUsage updates accounting on an existing failure seal only.
 // Its cause/proof and authorization meaning remain unchanged.
 func (s *sseStreamContext) projectBoundFailureUsage(cut *types.AgentUsageSettlement) {
-	if s == nil || s.assistantMessage == nil || !cut.Matches(s.assistantMessage.SessionID, s.assistantMessage.ID, s.assistantMessage.RequestID) {
+	if s == nil ||
+		s.assistantMessage == nil ||
+		!cut.Matches(s.assistantMessage.SessionID,
+			s.assistantMessage.ID,
+			s.assistantMessage.RequestID) {
+
 		return
 	}
 	s.failureMu.Lock()

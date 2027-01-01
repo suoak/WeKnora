@@ -50,7 +50,9 @@ func TestU1ExecuteLoopCutsBeforeCompleteEvent(t *testing.T) {
 }
 func (c *u1ObservedWire) GetModelName() string { return "u1-fixture" }
 func (c *u1ObservedWire) GetModelID() string   { return "u1-fixture" }
-func (c *u1ObservedWire) ChatStream(ctx context.Context, messages []chat.Message, opts *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+func (c *u1ObservedWire) ChatStream(
+	ctx context.Context, messages []chat.Message, opts *chat.ChatOptions,
+) (<-chan types.StreamResponse, error) {
 	c.calls <- api.UsageCallFromContext(ctx)
 	return c.Client.ChatStream(ctx, messages, opts)
 }
@@ -79,7 +81,8 @@ func TestU1RealParserCancelAndTurnCutRetainFourRounds(t *testing.T) {
 		u := rows[i]
 		wire, _ := json.Marshal(map[string]any{"choices": []any{}, "usage": map[string]any{
 			"prompt_tokens": u.PromptTokens, "completion_tokens": u.CompletionTokens, "total_tokens": u.TotalTokens,
-			"prompt_cache_hit_tokens": u.CacheReadTokens, "prompt_cache_miss_tokens": u.PromptTokens - u.CacheReadTokens,
+			"prompt_cache_hit_tokens":  u.CacheReadTokens,
+			"prompt_cache_miss_tokens": u.PromptTokens - u.CacheReadTokens,
 		}})
 		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
 		fmt.Fprintf(w, "data: %s\n\n", wire)

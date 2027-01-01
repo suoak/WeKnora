@@ -21,7 +21,14 @@ func TestU1ParserPublishesBeforeAbortedEmit(t *testing.T) {
 	cancel()
 	client := New(Config{Endpoint: api.Endpoint{Model: "fixture"}, Settings: api.DefaultOpenAICompletions()})
 	ch := make(chan types.StreamResponse)
-	client.processStream(ctx, strings.NewReader("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":48640,\"completion_tokens\":181,\"total_tokens\":48821,\"prompt_cache_hit_tokens\":39424,\"prompt_cache_miss_tokens\":9216}}\n\n"), ch, nil)
+	client.processStream(ctx,
+		strings.NewReader("data: {\"choices\":[{\"delta\":{},"+
+			"\"finish_reason\":\"tool_calls\"}],"+
+			"\"usage\":{\"prompt_tokens\":48640,\"completion_tokens\":181,"+
+			"\"total_tokens\":48821,\"prompt_cache_hit_tokens\":39424,"+
+			"\"prompt_cache_miss_tokens\":9216}}\n\n"),
+		ch,
+		nil)
 	snapshot := call.Snapshot()
 	require.True(t, snapshot.Known)
 	require.True(t, snapshot.Final)
@@ -42,7 +49,13 @@ func TestU1FinishDoesNotInventProtocolFinalUsage(t *testing.T) {
 	ctx := api.WithUsageCall(context.Background(), call)
 	client := New(Config{Endpoint: api.Endpoint{Model: "fixture"}, Settings: api.DefaultOpenAICompletions()})
 	ch := make(chan types.StreamResponse, 8)
-	client.processStream(ctx, strings.NewReader("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":0,\"total_tokens\":100}}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"), ch, nil)
+	client.processStream(ctx,
+		strings.NewReader("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":100,"+
+			"\"completion_tokens\":0,\"total_tokens\":100}}\n\ndata: "+
+			"{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"+
+			"\n\ndata: [DONE]\n\n"),
+		ch,
+		nil)
 	cut := book.Cut()
 	require.Equal(t, 100, cut.Usage.TotalTokens)
 	require.True(t, cut.Partial, "reader exit/finish alone does not finalize old snapshot")

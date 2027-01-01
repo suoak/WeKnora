@@ -16,13 +16,34 @@ func TestU1SnapshotVersionOwnsFinalityAndCutIsIdempotent(t *testing.T) {
 	require.NoError(t, err)
 	ctx := WithUsageCall(context.Background(), c)
 	ArmParsedUsage(ctx)
-	PublishParsedUsage(ctx, types.TokenUsage{PromptTokens: 90, CompletionTokens: 10, TotalTokens: 100, CacheReadTokens: 80}, true)
+	PublishParsedUsage(ctx,
+		types.TokenUsage{
+			PromptTokens:     90,
+			CompletionTokens: 10,
+			TotalTokens:      100,
+			CacheReadTokens:  80,
+		},
+		true)
 	// Correct the same call downward, then change only cache fields at the
 	// same total. Latest version wins, never largest number or cache field.
-	PublishParsedUsage(ctx, types.TokenUsage{PromptTokens: 70, CompletionTokens: 10, TotalTokens: 80, CacheReadTokens: 20}, false)
+	PublishParsedUsage(ctx,
+		types.TokenUsage{
+			PromptTokens:     70,
+			CompletionTokens: 10,
+			TotalTokens:      80,
+			CacheReadTokens:  20,
+		},
+		false)
 	require.False(t, c.Snapshot().Final, "known-only new version must not inherit earlier final")
 	require.True(t, b.View().Partial)
-	PublishParsedUsage(ctx, types.TokenUsage{PromptTokens: 70, CompletionTokens: 10, TotalTokens: 80, CacheReadTokens: 10}, true)
+	PublishParsedUsage(ctx,
+		types.TokenUsage{
+			PromptTokens:     70,
+			CompletionTokens: 10,
+			TotalTokens:      80,
+			CacheReadTokens:  10,
+		},
+		true)
 	c.ObserveLegacy(ctx, types.TokenUsage{TotalTokens: 999}, true)
 	cut := b.Cut()
 	require.Equal(t, 80, cut.Usage.TotalTokens)

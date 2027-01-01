@@ -25,7 +25,12 @@ func (s *u1ExitTenantQA) AgentQA(ctx context.Context, qa *types.QARequest, bus *
 	s.entered <- ctx
 	defer close(s.finished)
 	rid, _ := types.RequestIDFromContext(ctx)
-	book := api.NewUsageBook(api.UsageIdentity{SessionID: qa.Session.ID, MessageID: qa.AssistantMessageID, RequestID: rid}, types.TokenUsage{})
+	book := api.NewUsageBook(api.UsageIdentity{
+		SessionID: qa.Session.ID,
+		MessageID: qa.AssistantMessageID,
+		RequestID: rid,
+	},
+		types.TokenUsage{})
 	call, err := book.Begin()
 	if err != nil {
 		return err
@@ -35,11 +40,18 @@ func (s *u1ExitTenantQA) AgentQA(ctx context.Context, qa *types.QARequest, bus *
 	api.PublishParsedUsage(parsed, types.TokenUsage{TotalTokens: 7, CacheReadTokens: 3}, false)
 	<-s.allowCut // Test barrier: Stop must be able to persist without waiting for Cut.
 	v := book.Cut()
-	cut := &types.AgentUsageSettlement{SessionID: v.Identity.SessionID, MessageID: v.Identity.MessageID,
-		RequestID: v.Identity.RequestID, TurnID: v.Identity.TurnID, Usage: &v.Usage, Partial: v.Partial}
+	cut := &types.AgentUsageSettlement{
+		SessionID: v.Identity.SessionID, MessageID: v.Identity.MessageID,
+		RequestID: v.Identity.RequestID, TurnID: v.Identity.TurnID, Usage: &v.Usage, Partial: v.Partial,
+	}
 	if err := bus.Emit(ctx, event.Event{Type: event.EventAgentComplete, Data: event.AgentCompleteData{
 		MessageID: qa.AssistantMessageID, UsageSettlement: cut, Usage: cut.Usage,
-		Failure: &types.MessageExecutionTerminal{State: "failed", Code: "cancelled", Stage: "agent_execution", StopReason: "parent_cancelled"},
+		Failure: &types.MessageExecutionTerminal{
+			State:      "failed",
+			Code:       "cancelled",
+			Stage:      "agent_execution",
+			StopReason: "parent_cancelled",
+		},
 	}}); err != nil {
 		return err
 	}
@@ -65,7 +77,14 @@ func TestU1AgentQAExitUsesOwnedTenantWithoutSessionHintPostgres(t *testing.T) {
 			require.NoError(t, db.Create(sessions.row).Error)
 			require.NoError(t, db.Create(source.assistantMessage).Error)
 			require.NoError(t, db.Create(follow.assistantMessage).Error)
-			svc := service.NewMessageService(repository.NewMessageRepository(db), repository.NewSessionRepository(db), nil, nil, nil, nil, nil, nil)
+			svc := service.NewMessageService(repository.NewMessageRepository(db),
+				repository.NewSessionRepository(db),
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil)
 			h.messageService = svc
 			h.usageAnalytics = service.NewUsageAnalyticsService(repository.NewUsageAnalyticsRepository(db))
 			allowCut := make(chan struct{})
@@ -133,8 +152,23 @@ func TestU1AgentQAExitUsesOwnedTenantWithoutSessionHintPostgres(t *testing.T) {
 			}
 			before, err := json.Marshal(stored)
 			require.NoError(t, err)
-			wrong := &types.AgentUsageSettlement{SessionID: "s", MessageID: msg.ID, RequestID: "other-request", TurnID: 9, Usage: &types.TokenUsage{TotalTokens: 999}}
-			require.NoError(t, follow.streamCtx.streamHandler.handleComplete(root, event.Event{Data: event.AgentCompleteData{MessageID: msg.ID, UsageSettlement: wrong}}))
+			wrong := &types.AgentUsageSettlement{
+				SessionID: "s",
+				MessageID: msg.ID,
+				RequestID: "other-request",
+				TurnID:    9,
+				Usage: &types.TokenUsage{
+					TotalTokens: 999,
+				},
+			}
+			require.NoError(t,
+				follow.streamCtx.streamHandler.handleComplete(root,
+					event.Event{
+						Data: event.AgentCompleteData{
+							MessageID:       msg.ID,
+							UsageSettlement: wrong,
+						},
+					}))
 			h.completeStreamAssistantMessage(root, follow.streamCtx, "", "")
 			h.completeStreamAssistantMessage(root, follow.streamCtx, "", "")
 			after, err := svc.GetMessage(root, "s", msg.ID)

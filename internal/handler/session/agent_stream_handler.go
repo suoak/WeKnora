@@ -913,7 +913,11 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 
 		// Only the bound engine cut owns final accounting; old error/seal
 		// terminals keep their cause but never replace these usage fields.
-		if incoming := data.UsageSettlement; h.usageSettlement == nil && incoming.Matches(h.sessionID, h.assistantMessageID, h.requestID) {
+		if incoming := data.UsageSettlement; h.usageSettlement == nil &&
+			incoming.Matches(h.sessionID,
+				h.assistantMessageID,
+				h.requestID) {
+
 			h.usageSettlement = types.CloneAgentUsageSettlement(incoming)
 		}
 		// A cut is immutable: duplicate completion or another execution using

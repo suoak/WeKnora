@@ -780,8 +780,10 @@ func (e *AgentEngine) executeLoop(
 	// (thinking + tool_call history) gets written onto assistantMessage.AgentSteps
 	// so it can be persisted by the caller's defer. Use WithoutCancel so a
 	// cancelled ctx does not short-circuit the emit on the stop path.
-	turn := &turnExecution{parent: ctx, state: state, retrieval: &guards.retrieval,
-		usage: newExecutionUsage(ctx, sessionID, messageID, state.TurnUsage)}
+	turn := &turnExecution{
+		parent: ctx, state: state, retrieval: &guards.retrieval,
+		usage: newExecutionUsage(ctx, sessionID, messageID, state.TurnUsage),
+	}
 	ctx = context.WithValue(ctx, turnExecutionKey{}, turn)
 	completionEmitted := false
 	emitCompletion := func() {

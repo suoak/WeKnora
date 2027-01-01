@@ -33,16 +33,48 @@ func TestU1PendingHTTPStopAndCutShareDurableUsage(t *testing.T) {
 			require.NoError(t, db.Create(sessions.row).Error)
 			require.NoError(t, db.Create(source.assistantMessage).Error)
 			require.NoError(t, db.Create(follow.assistantMessage).Error)
-			svc := service.NewMessageService(repository.NewMessageRepository(db), repository.NewSessionRepository(db), nil, nil, nil, nil, nil, nil)
+			svc := service.NewMessageService(repository.NewMessageRepository(db),
+				repository.NewSessionRepository(db),
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil)
 			h.messageService = svc
 			h.usageAnalytics = service.NewUsageAnalyticsService(repository.NewUsageAnalyticsRepository(db))
 			msg := follow.assistantMessage
-			stream := &sseStreamContext{assistantMessage: msg, proofSealed: true, analyticsTenantID: follow.session.TenantID}
+			stream := &sseStreamContext{
+				assistantMessage:  msg,
+				proofSealed:       true,
+				analyticsTenantID: follow.session.TenantID,
+			}
 			frames := &capturingStreamManager{}
-			handler := NewAgentStreamHandler(follow.ctx, "s", msg.ID, msg.RequestID, 1, time.Now(), msg, frames, event.NewEventBus(), nil, nil, nil)
+			handler := NewAgentStreamHandler(follow.ctx,
+				"s",
+				msg.ID,
+				msg.RequestID,
+				1,
+				time.Now(),
+				msg,
+				frames,
+				event.NewEventBus(),
+				nil,
+				nil,
+				nil)
 			handler.streamContext, stream.streamHandler = stream, handler
-			stream.setFailureTerminal(&types.MessageExecutionTerminal{State: "failed", Code: "cancelled", Stage: "agent_execution", StopReason: "parent_cancelled"})
-			book := api.NewUsageBook(api.UsageIdentity{SessionID: "s", MessageID: msg.ID, RequestID: msg.RequestID}, types.TokenUsage{})
+			stream.setFailureTerminal(&types.MessageExecutionTerminal{
+				State:      "failed",
+				Code:       "cancelled",
+				Stage:      "agent_execution",
+				StopReason: "parent_cancelled",
+			})
+			book := api.NewUsageBook(api.UsageIdentity{
+				SessionID: "s",
+				MessageID: msg.ID,
+				RequestID: msg.RequestID,
+			},
+				types.TokenUsage{})
 			call, err := book.Begin()
 			require.NoError(t, err)
 			parsed := api.WithUsageCall(follow.ctx, call)
@@ -61,10 +93,22 @@ func TestU1PendingHTTPStopAndCutShareDurableUsage(t *testing.T) {
 			go func() {
 				<-allowCut
 				view := book.Cut()
-				cut := &types.AgentUsageSettlement{SessionID: view.Identity.SessionID, MessageID: view.Identity.MessageID,
-					RequestID: view.Identity.RequestID, TurnID: view.Identity.TurnID, Usage: &view.Usage, Partial: view.Partial}
-				err := handler.handleComplete(follow.ctx, event.Event{Data: event.AgentCompleteData{MessageID: msg.ID,
-					UsageSettlement: cut, Usage: cut.Usage, Failure: &types.MessageExecutionTerminal{State: "failed", Code: "cancelled", Stage: "agent_execution", StopReason: "parent_cancelled"}}})
+				cut := &types.AgentUsageSettlement{
+					SessionID: view.Identity.SessionID, MessageID: view.Identity.MessageID,
+					RequestID: view.Identity.RequestID,
+					TurnID:    view.Identity.TurnID,
+					Usage:     &view.Usage,
+					Partial:   view.Partial,
+				}
+				err := handler.handleComplete(follow.ctx, event.Event{Data: event.AgentCompleteData{
+					MessageID:       msg.ID,
+					UsageSettlement: cut, Usage: cut.Usage, Failure: &types.MessageExecutionTerminal{
+						State:      "failed",
+						Code:       "cancelled",
+						Stage:      "agent_execution",
+						StopReason: "parent_cancelled",
+					},
+				}})
 				if err == nil {
 					// The producer error seal also runs before normal failure persistence.
 					err = svc.(interfaces.MessageStreamEvidenceService).ClearMessageEvidence(root, "s", msg.ID)
@@ -117,17 +161,43 @@ func TestU1PendingHTTPStopAndCutShareDurableUsage(t *testing.T) {
 			require.NoError(t, db.First(&usage, "event_key = ?", "message:"+msg.ID).Error)
 			require.EqualValues(t, 7, usage.TotalTokens)
 			retryMessage := history
-			retryStream := &sseStreamContext{assistantMessage: &retryMessage, analyticsTenantID: follow.session.TenantID}
+			retryStream := &sseStreamContext{
+				assistantMessage:  &retryMessage,
+				analyticsTenantID: follow.session.TenantID,
+			}
 			retryStream.setFailureTerminal(history.ExecutionContext.ExecutionTerminal)
 			h.persistFailureTerminal(root, retryStream)
-			require.EqualValues(t, 1, countFailureAnalytics(t, db, msg.ID), "another stream retry cannot create another analytics row")
+			require.EqualValues(t,
+				1,
+				countFailureAnalytics(t,
+					db,
+					msg.ID),
+				"another stream retry cannot create another analytics row")
 			for _, frame := range frames.events {
-				require.NotEqual(t, types.ResponseTypeComplete, frame.Type, "failed persistence path does not publish completion")
+				require.NotEqual(t,
+					types.ResponseTypeComplete,
+					frame.Type,
+					"failed persistence path does not publish completion")
 			}
 			before, err := json.Marshal(history)
 			require.NoError(t, err)
-			wrong := &types.AgentUsageSettlement{SessionID: "s", MessageID: msg.ID, RequestID: "A", TurnID: 99, Usage: &types.TokenUsage{TotalTokens: 999}}
-			require.NoError(t, handler.handleComplete(root, event.Event{Data: event.AgentCompleteData{MessageID: msg.ID, UsageSettlement: wrong}}))
+			wrong := &types.AgentUsageSettlement{
+				SessionID: "s",
+				MessageID: msg.ID,
+				RequestID: "A",
+				TurnID:    99,
+				Usage: &types.TokenUsage{
+					TotalTokens: 999,
+				},
+			}
+			require.NoError(t,
+				handler.handleComplete(root,
+					event.Event{
+						Data: event.AgentCompleteData{
+							MessageID:       msg.ID,
+							UsageSettlement: wrong,
+						},
+					}))
 			h.persistFailureTerminal(root, stream)
 			var after types.Message
 			require.NoError(t, db.First(&after, "id = ?", msg.ID).Error)
@@ -135,7 +205,12 @@ func TestU1PendingHTTPStopAndCutShareDurableUsage(t *testing.T) {
 			require.NoError(t, err)
 			require.JSONEq(t, string(before), string(raw))
 			require.EqualValues(t, 1, countFailureAnalytics(t, db, msg.ID))
-			require.ErrorIs(t, svc.(interfaces.MessageStreamEvidenceService).UpdatePendingMessageEvidence(root, "s", msg.ID, types.References{}), access.ErrForbidden)
+			require.ErrorIs(t,
+				svc.(interfaces.MessageStreamEvidenceService).UpdatePendingMessageEvidence(root,
+					"s",
+					msg.ID,
+					types.References{}),
+				access.ErrForbidden)
 			_, err = queue.LookupPendingInput(root, "s")
 			require.NoError(t, err)
 		})

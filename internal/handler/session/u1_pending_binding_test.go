@@ -22,11 +22,18 @@ var _ chat.Chat = (*pendingBoundUsageChat)(nil)
 
 func (*pendingBoundUsageChat) GetModelName() string { return "pending-bound-fixture" }
 func (*pendingBoundUsageChat) GetModelID() string   { return "pending-bound-fixture" }
-func (*pendingBoundUsageChat) ChatStream(ctx context.Context, _ []chat.Message, _ *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+func (*pendingBoundUsageChat) ChatStream(
+	ctx context.Context, _ []chat.Message, _ *chat.ChatOptions,
+) (<-chan types.StreamResponse, error) {
 	api.ArmParsedUsage(ctx)
 	api.PublishParsedUsage(ctx, types.TokenUsage{TotalTokens: 7}, true)
 	frames := make(chan types.StreamResponse, 1)
-	frames <- types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "next task", Done: true, FinishReason: "stop"}
+	frames <- types.StreamResponse{
+		ResponseType: types.ResponseTypeAnswer,
+		Content:      "next task",
+		Done:         true,
+		FinishReason: "stop",
+	}
 	close(frames)
 	return frames, nil
 }
@@ -50,8 +57,10 @@ func TestU1PendingHandoffRealExecuteBindsSuccessorRequest(t *testing.T) {
 	bus := event.NewEventBus()
 	handler := NewAgentStreamHandler(follow.ctx, follow.sessionID, follow.assistantMessage.ID, follow.requestID, 1,
 		time.Now(), follow.assistantMessage, &capturingStreamManager{}, bus, nil, nil, nil)
-	wrong := &types.AgentUsageSettlement{SessionID: follow.sessionID, MessageID: follow.assistantMessage.ID,
-		RequestID: previous.requestID, TurnID: 1, Usage: &types.TokenUsage{TotalTokens: 999}}
+	wrong := &types.AgentUsageSettlement{
+		SessionID: follow.sessionID, MessageID: follow.assistantMessage.ID,
+		RequestID: previous.requestID, TurnID: 1, Usage: &types.TokenUsage{TotalTokens: 999},
+	}
 	require.NoError(t, handler.handleComplete(follow.ctx, event.Event{Data: event.AgentCompleteData{
 		MessageID: follow.assistantMessage.ID, UsageSettlement: wrong, Usage: wrong.Usage,
 	}}))

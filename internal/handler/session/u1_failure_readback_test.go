@@ -20,9 +20,15 @@ type u1FailureReadbackMessages struct {
 func (m *u1FailureReadbackMessages) GetMessageStreamAuth(context.Context, string, string) (*types.Message, error) {
 	return m.row, m.readErr
 }
-func (*u1FailureReadbackMessages) UpdatePendingMessageEvidence(context.Context, string, string, types.References) error {
+
+func (*u1FailureReadbackMessages) UpdatePendingMessageEvidence(context.Context,
+	string,
+	string,
+	types.References,
+) error {
 	return access.ErrForbidden
 }
+
 func (*u1FailureReadbackMessages) ClearMessageEvidence(context.Context, string, string) error {
 	return access.ErrForbidden
 }
@@ -31,10 +37,16 @@ func TestU1FailureAnalyticsAndCompletionRequireBoundReadback(t *testing.T) {
 	for _, mode := range []string{"stored_cut", "wrong_binding", "read_failure"} {
 		t.Run(mode, func(t *testing.T) {
 			base := &failureTerminalMessageService{}
-			stored := &types.Message{ID: "m", SessionID: "s", RequestID: "B", Role: "assistant", IsCompleted: true,
-				Usage: &types.TokenUsage{TotalTokens: 7}, ExecutionContext: types.MessageExecutionContext{UsagePartial: true,
-					ExecutionTerminal: &types.MessageExecutionTerminal{State: "failed", Code: "cancelled", RequestID: "B",
-						Usage: &types.TokenUsage{TotalTokens: 7}, UsagePartial: true}}}
+			stored := &types.Message{
+				ID: "m", SessionID: "s", RequestID: "B", Role: "assistant", IsCompleted: true,
+				Usage: &types.TokenUsage{TotalTokens: 7}, ExecutionContext: types.MessageExecutionContext{
+					UsagePartial: true,
+					ExecutionTerminal: &types.MessageExecutionTerminal{
+						State: "failed", Code: "cancelled", RequestID: "B",
+						Usage: &types.TokenUsage{TotalTokens: 7}, UsagePartial: true,
+					},
+				},
+			}
 			messages := &u1FailureReadbackMessages{failureTerminalMessageService: base, row: stored}
 			if mode == "wrong_binding" {
 				stored.RequestID = "A"
@@ -48,11 +60,24 @@ func TestU1FailureAnalyticsAndCompletionRequireBoundReadback(t *testing.T) {
 			msg := &types.Message{ID: "m", SessionID: "s", RequestID: "B", Role: "assistant"}
 			stream := &sseStreamContext{assistantMessage: msg}
 			frames := &capturingStreamManager{}
-			handler := NewAgentStreamHandler(ctx, "s", "m", "B", 1, time.Now(), msg, frames, event.NewEventBus(), nil, nil, nil)
+			handler := NewAgentStreamHandler(ctx,
+				"s",
+				"m",
+				"B",
+				1,
+				time.Now(),
+				msg,
+				frames,
+				event.NewEventBus(),
+				nil,
+				nil,
+				nil)
 			handler.streamContext, stream.streamHandler = stream, handler
 			stream.setFailureTerminal(&types.MessageExecutionTerminal{State: "failed", Code: "execution_error"})
-			cut := &types.AgentUsageSettlement{SessionID: "s", MessageID: "m", RequestID: "B", TurnID: 2,
-				Usage: &types.TokenUsage{TotalTokens: 999}}
+			cut := &types.AgentUsageSettlement{
+				SessionID: "s", MessageID: "m", RequestID: "B", TurnID: 2,
+				Usage: &types.TokenUsage{TotalTokens: 999},
+			}
 			require.NoError(t, handler.handleComplete(ctx, event.Event{Data: event.AgentCompleteData{
 				MessageID: "m", UsageSettlement: cut, Usage: cut.Usage,
 			}}))

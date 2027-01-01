@@ -4,8 +4,10 @@ import "context"
 
 // A package-private typed key cannot be injected through HTTP/JSON/header data.
 // This value is accounting provenance only, never an authorization credential.
-type boundFailureUsageKey struct{}
-type boundFailureUsageValue struct{ cut *AgentUsageSettlement }
+type (
+	boundFailureUsageKey   struct{}
+	boundFailureUsageValue struct{ cut *AgentUsageSettlement }
+)
 
 // WithBoundFailureUsageCut is called only after a handler has bound an engine
 // cut by exact identity. Both storage and retrieval detach mutable usage.

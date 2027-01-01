@@ -62,7 +62,7 @@ func (s *messageService) GetMessageStreamAuth(ctx context.Context, session, id s
 		ExecutionContext: types.MessageExecutionContext{
 			UsagePartial:      message.ExecutionContext.UsagePartial,
 			ExecutionTerminal: types.CloneMessageExecutionTerminal(message.ExecutionContext.ExecutionTerminal),
-			KnowledgeScope: message.ExecutionContext.KnowledgeScope.Clone(), KnowledgeEvidence: evidence,
+			KnowledgeScope:    message.ExecutionContext.KnowledgeScope.Clone(), KnowledgeEvidence: evidence,
 			KnowledgeEvidenceVerified: message.ExecutionContext.KnowledgeEvidenceVerified,
 		},
 	}, nil
