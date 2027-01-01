@@ -657,14 +657,33 @@ func TestIncidentProcessSyncVerifiedHoldDelaysForeignAndRejectsHardClose(t *test
 	for _, hardTrip := range []string{"operator_manual_canary_closed", "operator_emergency_stop"} {
 		require.NoError(t, f.incidentRedis.Set(web, prefix+"trip", hardTrip, 0).Err())
 		for _, tc := range cases {
+			// The first hard refusal finalizes an unclaimed intent. Give each
+			// independent stop its own row; a terminal duplicate is an idempotent
+			// no-op and cannot prove admission under the next stop condition.
+			refused := types.SyncLog{
+				ID: uuid.NewString(), DataSourceID: tc.sourceID, TenantID: f.source.TenantID,
+				Status: types.SyncLogStatusRunning, Trigger: tc.trigger, StartedAt: old, UpdatedAt: old,
+			}
+			require.NoError(t, f.db.Create(&refused).Error)
 			rawPayload, err := json.Marshal(types.DataSourceSyncPayload{
-				DataSourceID: tc.sourceID, TenantID: f.source.TenantID, SyncLogID: tc.logID, Trigger: tc.trigger,
+				DataSourceID: tc.sourceID, TenantID: f.source.TenantID, SyncLogID: refused.ID, Trigger: tc.trigger,
 			})
 			require.NoError(t, err)
-			err = f.svc.ProcessSync(context.Background(), asynq.NewTask(types.TypeDataSourceSync, rawPayload))
-			require.Error(t, err, hardTrip+"/"+tc.name)
+			task := asynq.NewTask(types.TypeDataSourceSync, rawPayload)
+			err = f.svc.ProcessSync(context.Background(), task)
+			require.ErrorIs(t, err, feishusynccontrol.ErrNormalQueueStopped, hardTrip+"/"+tc.name)
 			var blockedWait *feishusynccontrol.AutomaticSourceWait
 			require.False(t, errors.As(err, &blockedWait), hardTrip+"/"+tc.name)
+			var terminal types.SyncLog
+			require.NoError(t, f.db.First(&terminal, "id=?", refused.ID).Error)
+			require.Equal(t, types.SyncLogStatusFailed, terminal.Status)
+			require.False(t, terminal.ExecutionClaimed)
+			require.NotNil(t, terminal.FinishedAt)
+			closed := incidentSQLSnapshot(t, f, tc.sourceID, refused.ID)
+			require.NoError(t, f.svc.ProcessSync(context.Background(), task), "terminal duplicate is a no-op")
+			require.Equal(t, closed, incidentSQLSnapshot(t, f, tc.sourceID, refused.ID))
+			require.Equal(t, callsBefore, f.remote.Load())
+			require.Equal(t, tokensBefore, f.tokens.Load())
 		}
 	}
 }
