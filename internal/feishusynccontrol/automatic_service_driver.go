@@ -86,20 +86,83 @@ func (s *automaticService) step(ctx context.Context) error {
 			return c.freeze(ctx, "system_consumer_identity_conflict", true)
 		}
 	}
-	if trip != "" && !automaticServiceRecoverableTrip(trip) && !s.retiredReservationRepair(ctx, proof, raw, trip) {
+	receipt, err := readSystemReceipt(ctx, s.db)
+	if err != nil {
+		return s.withdraw(ctx, "durable_epoch_unavailable")
+	}
+	if receipt != nil && receipt.Phase == "prepared" && receipt.IncidentOperation != "" {
+		if err := s.reconcileIncidentPrepared(ctx, proof, receipt, raw, trip); err != nil {
+			return s.withdraw(ctx, "incident_prepared_closed")
+		}
+		raw, err = systemRead(ctx, c.Client, c.prefix+"system_service")
+		if err != nil {
+			return s.withdraw(ctx, "system_state_unavailable")
+		}
+		state, err = systemState(raw)
+		if err != nil {
+			return s.withdraw(ctx, "system_state_invalid")
+		}
+		trip, err = systemRead(ctx, c.Client, c.prefix+"trip")
+		if err != nil {
+			return s.withdraw(ctx, "stop_state_unavailable")
+		}
+		receipt, err = readSystemReceipt(ctx, s.db)
+		if err != nil {
+			return s.withdraw(ctx, "durable_epoch_unavailable")
+		}
+		if receipt != nil && receipt.Phase == "active" && receipt.IncidentOperation == "scoped_restart" &&
+			state.Phase == "canary" && state.RuntimeSHA == c.Config.SourceSHA &&
+			state.WorkerValue == proof.WorkerValue && state.MembershipRevision == proof.MembershipRevision &&
+			state.ConsumerServerID == proof.ConsumerServerIDs[0] {
+			s.needsCanary = false
+		}
+	}
+	managed := trip == incidentCanaryMarker || trip == scopedServiceMarker
+	if managed {
+		if receipt == nil || receipt.Phase != "active" || checkSystemReceipt(ctx, s.db, state) != nil ||
+			state.GuardFingerprint != c.Guard.Fingerprint() || s.verifyIncidentState(ctx, s.db, state, receipt) != nil {
+			return s.withdraw(ctx, "incident_receipt_unavailable")
+		}
+		changed := state.WorkerValue != proof.WorkerValue || state.RuntimeSHA != c.Config.SourceSHA ||
+			state.MembershipRevision != proof.MembershipRevision || state.ConsumerServerID != proof.ConsumerServerIDs[0]
+		if state.ManualCanaryLocked {
+			if trip != incidentCanaryMarker || changed || s.needsCanary {
+				return c.freeze(ctx, "operator_manual_canary_closed", true)
+			}
+			if err := s.observeManualCanaryRun(ctx, state, raw); err != nil {
+				return s.withdraw(ctx, "manual_canary_closed")
+			}
+			state, raw, err = s.current(ctx)
+			if err != nil {
+				return s.withdraw(ctx, "incident_receipt_unavailable")
+			}
+		} else {
+			if trip != scopedServiceMarker {
+				return s.withdraw(ctx, "incident_marker_mismatch")
+			}
+			if changed || s.needsCanary {
+				if err := s.migrateScopedService(ctx, proof, raw, trip, state, receipt); err != nil {
+					return s.withdraw(ctx, "scoped_restart_closed")
+				}
+				s.needsCanary = false
+				state, raw, err = s.current(ctx)
+				if err != nil {
+					return s.withdraw(ctx, "scoped_restart_epoch_unavailable")
+				}
+			}
+		}
+	}
+	if trip != "" && !managed && !automaticServiceRecoverableTrip(trip) &&
+		!s.retiredReservationRepair(ctx, proof, raw, trip) {
 		return s.withdraw(ctx, "hard_stop_preserved")
 	}
 	// A Redis commit followed by a failed SQL acknowledgment has a valid root
 	// but no executable authority. Reconcile its immutable receipt explicitly;
 	// otherwise current() would reject prepared forever without revisiting CAS.
-	receipt, err := readSystemReceipt(ctx, s.db)
-	if err != nil {
-		return s.withdraw(ctx, "durable_epoch_unavailable")
-	}
-	prepared := receipt != nil && receipt.Phase == "prepared"
+	prepared := !managed && receipt != nil && receipt.Phase == "prepared"
 	if raw == "" || state.WorkerValue != proof.WorkerValue || state.RuntimeSHA != c.Config.SourceSHA ||
 		state.MembershipRevision != proof.MembershipRevision ||
-		trip != "" || s.needsCanary ||
+		(trip != "" && !managed) || s.needsCanary ||
 		prepared {
 		c.Guard.SuspendDependency(true)
 		if err := c.Client.Del(ctx, c.Guard.PermitKey()).Err(); err != nil {
@@ -225,11 +288,17 @@ func systemServiceRenewClass(err error) string {
 }
 
 var renewSystemService = redis.NewScript(systemHealthLua + `
-if redis.call('GET',KEYS[6])~=ARGV[5] or redis.call('EXISTS',KEYS[7])~=0 then
+local s=cjson.decode(ARGV[6]);local expected=''
+if s.manual_canary_locked==true then expected='operator_incident_canary_active'
+elseif type(s.allowed_source_ids)=='table' and #s.allowed_source_ids>0 then
+ expected='operator_scoped_service_active'
+end
+if redis.call('GET',KEYS[6])~=ARGV[5] or (redis.call('GET',KEYS[7]) or '')~=expected then
  return redis.error_reply('SYSTEM_STATE_CHANGED') end
-local s=cjson.decode(ARGV[6])
 if s.worker_id~=ARGV[1] or s.worker_value~=ARGV[2] or s.membership_revision~=ARGV[3] or
- (s.phase~='canary' and s.phase~='ramp' and s.phase~='normal') then return redis.error_reply('SYSTEM_PHASE_CLOSED') end
+ (s.phase~='canary' and s.phase~='ramp' and s.phase~='normal' and s.phase~='scoped_normal') then
+ return redis.error_reply('SYSTEM_PHASE_CLOSED')
+end
 local owned={feishu_safety_stop=true,invalid_feishu_safety_configuration=true,
  approved_sync_frozen=true,feishu_recovery_canary=true}
 local approved=redis.call('GET',KEYS[10])

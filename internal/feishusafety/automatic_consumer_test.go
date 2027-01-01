@@ -5,7 +5,11 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -295,6 +299,324 @@ func TestAutomaticConsumerInvalidStateRemainsClosed(t *testing.T) {
 			if fault == "metadata-missing" {
 				require.ErrorIs(t, err, ErrControlTemporarilyUnavailable)
 			}
+		})
+	}
+}
+
+type fakeTimeoutNetError struct{}
+
+func (fakeTimeoutNetError) Error() string   { return "synthetic timeout" }
+func (fakeTimeoutNetError) Timeout() bool   { return true }
+func (fakeTimeoutNetError) Temporary() bool { return true }
+
+func TestAutomaticConsumerScopedNormalAllowsTargetAndRejectsMalformedRoot(t *testing.T) {
+	target := "44303960-c004-432d-9ec9-3d45d3a5d063"
+	other := uuid.NewString()
+	for _, scenario := range []string{
+		"target_allowed",
+		"foreign_denied",
+		"empty_allowed_sources",
+		"multiple_allowed_sources",
+		"non_uuid_allowed_source",
+		"manual_locked_in_scoped_normal",
+		"missing_scoped_trip",
+		"hard_trip_overrides_scoped",
+	} {
+		t.Run(scenario, func(t *testing.T) {
+			g, client := fixture(t, Config{})
+			ctx := context.Background()
+			g.RequireAutomaticService()
+			g.SetApprovedSourceValidator(func(context.Context, string, string) error { return nil })
+			epoch, run := uuid.NewString(), uuid.NewString()
+			serverID := uuid.NewString()
+			serverKey := "asynq:servers:{worker:123:" + serverID + "}"
+			message := automaticConsumerMessage(t, serverID)
+			metadata := automaticConsumerWire(t, message)
+			metadataDigest := sha1.Sum(metadata)
+			root := map[string]any{
+				"version":                1,
+				"namespace":              g.prefix,
+				"epoch":                  epoch,
+				"guard_fingerprint":      g.Fingerprint(),
+				"consumer_server_id":     serverID,
+				"consumer_metadata_sha1": hex.EncodeToString(metadataDigest[:]),
+				"phase":                  "scoped_normal",
+				"allowed_source_ids":     []string{target},
+				"worker_id":              "worker:123",
+				"worker_value":           "worker:incarnation",
+				"membership_revision":    "7",
+			}
+			trip := "operator_scoped_service_active"
+			reqSource := target
+			switch scenario {
+			case "foreign_denied":
+				reqSource = other
+			case "empty_allowed_sources":
+				root["allowed_source_ids"] = []string{}
+			case "multiple_allowed_sources":
+				root["allowed_source_ids"] = []string{target, other}
+			case "non_uuid_allowed_source":
+				root["allowed_source_ids"] = []string{"not-a-canonical-uuid-36-chars-xxxxxx"}
+			case "manual_locked_in_scoped_normal":
+				root["manual_canary_locked"] = true
+			case "missing_scoped_trip":
+				trip = ""
+			case "hard_trip_overrides_scoped":
+				trip = "operator_emergency_stop"
+			}
+			automaticConsumerStoreRoot(t, g, client, root)
+			if trip != "" {
+				require.NoError(t, client.Set(ctx, g.key("trip"), trip, 0).Err())
+			}
+			for _, src := range []string{target, other} {
+				entry, err := json.Marshal(
+					map[string]string{"epoch": epoch, "source_id": src, "config_sha256": "config"},
+				)
+				require.NoError(t, err)
+				require.NoError(t, client.HSet(ctx, g.key("system_sources"), src, entry).Err())
+			}
+			require.NoError(t, client.HSet(ctx, g.key("workers"), "worker:123", "worker:incarnation").Err())
+			now, err := client.Time(ctx).Result()
+			require.NoError(t, err)
+			require.NoError(
+				t,
+				client.ZAdd(ctx, g.key("leases"), redis.Z{
+					Member: "worker:123",
+					Score:  float64(now.Add(time.Second).UnixMilli()),
+				}).Err(),
+			)
+			require.NoError(t, client.Set(ctx, g.key("membership_revision"), "7", 0).Err())
+			require.NoError(t, client.Set(ctx, serverKey, metadata, 10*time.Second).Err())
+			require.NoError(
+				t,
+				client.ZAdd(ctx, "asynq:servers", redis.Z{
+					Member: serverKey,
+					Score:  float64(now.Add(10 * time.Second).Unix()),
+				}).Err(),
+			)
+			work := WithScope(ctx, reqSource)
+			work = WithRecoveryContext(work, RecoveryContext{
+				Plan: epoch, Config: "config", Run: run, Generation: 1,
+			})
+			if scenario == "target_allowed" {
+				digest, err := g.automaticConsumerDigest(ctx)
+				require.NoError(t, err)
+				require.Equal(t, hex.EncodeToString(metadataDigest[:]), digest)
+				require.NoError(t, g.Check(work))
+				release, err := g.tryBegin(work, 16)
+				require.NoError(t, err)
+				require.NotNil(t, release)
+				release()
+				return
+			}
+			require.Error(t, g.Check(work))
+			release, err := g.tryBegin(work, 16)
+			require.Error(t, err)
+			require.Nil(t, release)
+			if scenario == "foreign_denied" {
+				require.ErrorIs(t, err, ErrSourceAdmissionChanged)
+			}
+		})
+	}
+}
+
+func TestPermitAdmissionCodePreservesWatchdogCancelCause(t *testing.T) {
+	cases := []struct {
+		name  string
+		cause error
+		want  string
+	}{
+		{"deadline", fmt.Errorf("%w: %w", ErrClosed, context.DeadlineExceeded), "permit_probe_deadline"},
+		{"canceled", fmt.Errorf("%w: %w", ErrClosed, context.Canceled), "permit_probe_canceled"},
+		{"timeout", fmt.Errorf("%w: %w", ErrClosed, fakeTimeoutNetError{}), "permit_probe_timeout"},
+		{"closed", fmt.Errorf("%w: %w", ErrClosed, errors.New("SAFETY_TRIPPED")), "permit_probe_closed"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancelCause(context.Background())
+			cancel(tc.cause)
+			denial := canceledAdmission(ctx)
+			require.ErrorIs(t, denial, ErrClosed)
+			require.Equal(t, tc.want, permitAdmissionCode(denial))
+		})
+	}
+	for _, sentinel := range []error{
+		ErrControlTemporarilyUnavailable,
+		ErrSourceValidationUnavailable,
+		ErrSourceAdmissionChanged,
+	} {
+		ctx, cancel := context.WithCancelCause(context.Background())
+		cancel(sentinel)
+		require.ErrorIs(t, canceledAdmission(ctx), sentinel)
+	}
+}
+
+type stallCheckHook struct {
+	stall atomic.Bool
+}
+
+func (h *stallCheckHook) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (h *stallCheckHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+func (h *stallCheckHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if h.stall.Load() {
+			if cmd.Name() == "evalsha" {
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			if cmd.Name() == "eval" && len(cmd.Args()) > 1 {
+				script, _ := cmd.Args()[1].(string)
+				if !strings.Contains(script, "replaced_managed_marker") {
+					<-ctx.Done()
+					return ctx.Err()
+				}
+			}
+		}
+		return next(ctx, cmd)
+	}
+}
+
+// End-to-end watchdog->Transport->control probe->cancelCause->Trip/transient
+// handling->Redis audit stream draft covering both non-automatic and automatic
+// modes without mocking canceledAdmissionError.
+func TestSafetyPermitWatchdogAuditRecordsAdmissionCode(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		automatic bool
+		wantTrip  bool
+		wantCode  string
+	}{
+		{"legacy_permit_deleted", false, true, "permit_probe_closed"},
+		{"legacy_probe_deadline", false, true, "permit_probe_deadline"},
+		{"automatic_probe_deadline_transient", true, false, ""},
+		{"automatic_service_closed_hard_trip", true, true, "permit_probe_closed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, client := fixture(t, Config{})
+			InstallDefault(g)
+			t.Cleanup(func() { InstallDefault(nil) })
+			ctx := context.Background()
+			reqCtx := WithScope(ctx, "source")
+			var root map[string]any
+			if tc.automatic {
+				target := "44303960-c004-432d-9ec9-3d45d3a5d063"
+				g.RequireAutomaticService()
+				g.SetApprovedSourceValidator(func(context.Context, string, string) error { return nil })
+				epoch, run := uuid.NewString(), uuid.NewString()
+				serverID := uuid.NewString()
+				serverKey := "asynq:servers:{worker:123:" + serverID + "}"
+				metadata := automaticConsumerWire(t, automaticConsumerMessage(t, serverID))
+				metadataDigest := sha1.Sum(metadata)
+				root = map[string]any{
+					"version":                1,
+					"namespace":              g.prefix,
+					"epoch":                  epoch,
+					"guard_fingerprint":      g.Fingerprint(),
+					"consumer_server_id":     serverID,
+					"consumer_metadata_sha1": hex.EncodeToString(metadataDigest[:]),
+					"phase":                  "scoped_normal",
+					"allowed_source_ids":     []string{target},
+					"worker_id":              "worker:123",
+					"worker_value":           "worker:incarnation",
+					"membership_revision":    "7",
+				}
+				automaticConsumerStoreRoot(t, g, client, root)
+				require.NoError(t, client.Set(ctx, g.key("trip"), "operator_scoped_service_active", 0).Err())
+				entry, err := json.Marshal(
+					map[string]string{"epoch": epoch, "source_id": target, "config_sha256": "config"},
+				)
+				require.NoError(t, err)
+				require.NoError(t, client.HSet(ctx, g.key("system_sources"), target, entry).Err())
+				require.NoError(t, client.HSet(ctx, g.key("workers"), "worker:123", "worker:incarnation").Err())
+				now, err := client.Time(ctx).Result()
+				require.NoError(t, err)
+				require.NoError(
+					t,
+					client.ZAdd(ctx, g.key("leases"), redis.Z{
+						Member: "worker:123",
+						Score:  float64(now.Add(5 * time.Second).UnixMilli()),
+					}).Err(),
+				)
+				require.NoError(t, client.Set(ctx, g.key("membership_revision"), "7", 0).Err())
+				require.NoError(t, client.Set(ctx, serverKey, metadata, 10*time.Second).Err())
+				require.NoError(
+					t,
+					client.ZAdd(ctx, "asynq:servers", redis.Z{
+						Member: serverKey,
+						Score:  float64(now.Add(10 * time.Second).Unix()),
+					}).Err(),
+				)
+				reqCtx = WithScope(ctx, target)
+				reqCtx = WithRecoveryContext(reqCtx, RecoveryContext{
+					Plan: epoch, Config: "config", Run: run, Generation: 1,
+				})
+			}
+			hook := &stallCheckHook{}
+			client.AddHook(hook)
+			started := make(chan struct{})
+			transport := Transport{Base: cancellationTransport{headers: false, started: started}}
+			req, err := http.NewRequestWithContext(
+				reqCtx,
+				http.MethodGet,
+				"https://source.invalid/metadata",
+				nil,
+			)
+			require.NoError(t, err)
+			done := make(chan error, 1)
+			go func() {
+				_, runErr := transport.RoundTrip(req)
+				done <- runErr
+			}()
+			<-started
+			switch tc.name {
+			case "legacy_permit_deleted":
+				require.NoError(t, client.Del(ctx, g.PermitKey()).Err())
+			case "legacy_probe_deadline", "automatic_probe_deadline_transient":
+				hook.stall.Store(true)
+			case "automatic_service_closed_hard_trip":
+				root["phase"] = "blocked"
+				automaticConsumerStoreRoot(t, g, client, root)
+			}
+			select {
+			case err = <-done:
+				if tc.wantTrip {
+					require.ErrorIs(t, err, ErrClosed)
+				} else {
+					require.ErrorIs(t, err, ErrControlTemporarilyUnavailable)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("watchdog did not cancel the request")
+			}
+			hook.stall.Store(false)
+			if !tc.wantTrip {
+				require.Equal(
+					t,
+					"operator_scoped_service_active",
+					client.Get(ctx, g.key("trip")).Val(),
+					"automatic probe deadline must stay transient and never escalate to a global hard trip",
+				)
+				return
+			}
+			require.Equal(
+				t,
+				"feishu_request_permit_unconfirmed",
+				client.Get(ctx, g.key("trip")).Val(),
+			)
+			rows, err := client.XRevRangeN(ctx, g.key("audit"), "+", "-", 10).Result()
+			require.NoError(t, err)
+			found := false
+			for _, row := range rows {
+				if row.Values["event"] == "trip" &&
+					row.Values["reason"] == "feishu_request_permit_unconfirmed" {
+					require.Equal(t, tc.wantCode, row.Values["admission_code"])
+					found = true
+					break
+				}
+			}
+			require.True(t, found, "expected persisted trip audit entry with admission_code")
 		})
 	}
 }

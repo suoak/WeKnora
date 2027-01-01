@@ -56,10 +56,19 @@ func automaticSourceAuthority(
 			return NormalSourceAuthority{}, ErrRecoveryRejected
 		}
 		work := automaticAuthorityDB(ctx, db, publication)
+		query := work.Table("sync_logs").
+			Where("id=? AND data_source_id=? AND tenant_id=? AND status='running'",
+				pending.RunID, source, pending.TenantID)
+		if pending.AllowStaleReclaim {
+			// Trusted pre-Claim continuation for verified non-manual scoped
+			// targets only; SQL ClaimExecution still owns atomic stale reclaim
+			// vs active duplicate dedupe, and outbound/publish require gen>=1.
+			query = query.Where("execution_claimed=false OR execution_generation>=1")
+		} else {
+			query = query.Where("execution_claimed=false")
+		}
 		var count int64
-		if err := work.Table("sync_logs").
-			Where("id=? AND data_source_id=? AND tenant_id=? AND status='running' AND execution_claimed=false",
-				pending.RunID, source, pending.TenantID).Count(&count).Error; err != nil {
+		if err := query.Count(&count).Error; err != nil {
 			return NormalSourceAuthority{}, err
 		}
 		if count != 1 {

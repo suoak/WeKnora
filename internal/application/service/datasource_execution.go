@@ -58,6 +58,15 @@ func (s *DataSourceService) ProcessSync(ctx context.Context, task *asynq.Task) (
 	work, automatic, prepareErr := feishusynccontrol.PrepareAutomaticSourceExecution(
 		ctx, payload.DataSourceID, payload.SyncLogID, payload.TenantID)
 	if automatic {
+		if held := feishusynccontrol.RestrictedSourceWait(prepareErr); held != nil {
+			return held // No wait recorder, finalizer, claim or source/SyncLog write.
+		}
+		if feishusynccontrol.RejectedAutomaticTaskShape(prepareErr) {
+			logger.Warnf(ctx, "sync ds=%s run=%s phase=admission category=task_shape_rejected reason=%s",
+				payload.DataSourceID, payload.SyncLogID,
+				feishusynccontrol.AutomaticTaskShapeReason(prepareErr))
+			return errors.Join(asynq.SkipRetry, prepareErr)
+		}
 		if errors.Is(prepareErr, types.ErrStaleSyncExecution) {
 			return nil // Duplicate/terminal delivery is never a new execution.
 		}
@@ -82,6 +91,18 @@ func (s *DataSourceService) ProcessSync(ctx context.Context, task *asynq.Task) (
 				}
 			}
 			return prepareErr // Finite ordinary retry; no implicit SkipRetry/archive.
+		}
+		if err := feishusynccontrol.ValidateAutomaticTaskShape(work, payload); err != nil {
+			if errors.Is(err, feishusynccontrol.ErrNotReady) {
+				return s.waitAutomaticSourceAdmission(ctx, payload, err)
+			}
+			if feishusynccontrol.RejectedAutomaticTaskShape(err) {
+				logger.Warnf(ctx, "sync ds=%s run=%s phase=admission category=task_shape_rejected reason=%s",
+					payload.DataSourceID, payload.SyncLogID,
+					feishusynccontrol.AutomaticTaskShapeReason(err))
+				return errors.Join(asynq.SkipRetry, err)
+			}
+			return err
 		}
 		ctx = work
 	}

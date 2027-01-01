@@ -29,7 +29,11 @@ if #raw>4096 then return redis.error_reply('SYSTEM_SERVICE_CLOSED') end
 local ok,s=pcall(cjson.decode,raw)
 if not ok or type(s)~='table' or s.version~=1 or s.namespace~=ARGV[1] or
  s.guard_fingerprint~=ARGV[2] or
- (s.phase~='canary' and s.phase~='ramp' and s.phase~='normal') or
+ (s.phase~='canary' and s.phase~='ramp' and s.phase~='normal' and s.phase~='scoped_normal') or
+ (s.phase=='scoped_normal' and (s.manual_canary_locked==true or
+  type(s.allowed_source_ids)~='table' or #s.allowed_source_ids~=1 or
+  type(s.allowed_source_ids[1])~='string' or #s.allowed_source_ids[1]~=36)) or
+ (s.manual_canary_locked==true and (s.phase~='canary' or s.hold_after_canary~=true)) or
  type(s.worker_id)~='string' or #s.worker_id<1 or #s.worker_id>128 or
  string.find(s.worker_id,'[{}%s]') or
  type(s.consumer_server_id)~='string' or #s.consumer_server_id~=36 then
@@ -90,15 +94,34 @@ func (g *Guard) automaticConsumerDigestForRead(ctx context.Context, rootEvidence
 		return fail("SYSTEM_SERVICE_CLOSED")
 	}
 	var state struct {
-		Version     int    `json:"version"`
-		Namespace   string `json:"namespace"`
-		WorkerID    string `json:"worker_id"`
-		ServerID    string `json:"consumer_server_id"`
-		Fingerprint string `json:"guard_fingerprint"`
-		Phase       string `json:"phase"`
+		Version            int      `json:"version"`
+		Namespace          string   `json:"namespace"`
+		WorkerID           string   `json:"worker_id"`
+		ServerID           string   `json:"consumer_server_id"`
+		Fingerprint        string   `json:"guard_fingerprint"`
+		Phase              string   `json:"phase"`
+		ManualCanaryLocked bool     `json:"manual_canary_locked"`
+		HoldAfterCanary    bool     `json:"hold_after_canary"`
+		AllowedSourceIDs   []string `json:"allowed_source_ids"`
 	}
 	if json.Unmarshal([]byte(root), &state) != nil || state.Version != 1 || state.Namespace != g.prefix ||
 		state.Fingerprint != g.fingerprint {
+		return fail("SYSTEM_SERVICE_CLOSED")
+	}
+	switch state.Phase {
+	case "canary", "ramp", "normal":
+		if state.ManualCanaryLocked && (state.Phase != "canary" || !state.HoldAfterCanary) {
+			return fail("SYSTEM_SERVICE_CLOSED")
+		}
+	case "scoped_normal":
+		if state.ManualCanaryLocked || len(state.AllowedSourceIDs) != 1 {
+			return fail("SYSTEM_SERVICE_CLOSED")
+		}
+		allowed, parseErr := uuid.Parse(state.AllowedSourceIDs[0])
+		if parseErr != nil || allowed.String() != state.AllowedSourceIDs[0] {
+			return fail("SYSTEM_SERVICE_CLOSED")
+		}
+	default:
 		return fail("SYSTEM_SERVICE_CLOSED")
 	}
 	id, iderr := uuid.Parse(state.ServerID)

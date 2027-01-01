@@ -60,9 +60,22 @@ import (
 // swallowed; the callback must NEVER alter the original task error.
 type OnDeadLetter func(ctx context.Context, t *asynq.Task, taskErr error)
 
+// SkipDeadLetter classifies an already verified non-business failure. It does
+// not acknowledge, reschedule or alter the error returned to Asynq.
+type SkipDeadLetter func(context.Context, *asynq.Task, error) bool
+
 // MiddlewareWithCallback is the extended form of Middleware. The callback may
 // be nil, in which case behaviour matches Middleware exactly.
 func MiddlewareWithCallback(repo interfaces.TaskDeadLetterRepository, cb OnDeadLetter) asynq.MiddlewareFunc {
+	return MiddlewareWithFilter(repo, cb, nil)
+}
+
+// MiddlewareWithFilter optionally excludes verified policy holds from both
+// business dead letters and their terminal-state callback. Ordinary failures
+// retain the original behavior, including when no filter is installed.
+func MiddlewareWithFilter(
+	repo interfaces.TaskDeadLetterRepository, cb OnDeadLetter, skip SkipDeadLetter,
+) asynq.MiddlewareFunc {
 	return func(next asynq.Handler) asynq.Handler {
 		return asynq.HandlerFunc(func(ctx context.Context, t *asynq.Task) error {
 			err := next.ProcessTask(ctx, t)
@@ -70,6 +83,9 @@ func MiddlewareWithCallback(repo interfaces.TaskDeadLetterRepository, cb OnDeadL
 				return nil
 			}
 			if !isFinalAttempt(ctx) {
+				return err
+			}
+			if skip != nil && skip(ctx, t, err) {
 				return err
 			}
 			attempts := 0

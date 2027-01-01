@@ -18,11 +18,15 @@ func EmergencyBlock(ctx context.Context, client redis.UniversalClient, namespace
 	}
 	prefix := "feishu:safety:{" + namespace + "}:"
 	blockErr := redis.NewScript(`
-redis.call('SET',KEYS[1],'operator_emergency_stop','NX')
 redis.call('DEL',KEYS[2])
-redis.call('XADD',KEYS[3],'MAXLEN','~',1000,'*','event','emergency_stop')
+local current=redis.call('GET',KEYS[1])
+local managed=current=='operator_incident_canary_active' or current=='operator_scoped_service_active'
+if not current or managed then redis.call('SET',KEYS[1],'operator_emergency_stop') end
+redis.call('XADD',KEYS[3],'MAXLEN','~',1000,'*','event','emergency_stop',
+ 'reason','operator_emergency_stop','replaced_managed_marker',managed and current or '')
 return 1`).
-		Run(ctx, client,
+		// A stop must not wait for a script-cache probe before revoking permission.
+		Eval(ctx, client,
 			[]string{prefix + "trip", prefix + "permit", prefix + "audit"}).
 		Err()
 	// Queue key is in a different Redis Cluster slot, so do not pretend both

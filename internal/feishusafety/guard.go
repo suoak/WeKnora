@@ -43,8 +43,13 @@ var (
 // source contents or changing the shared admission limits.
 type BudgetBusyError struct{ Reason string }
 
-func (e *BudgetBusyError) Error() string { return ErrBudgetBusy.Error() + ": " + e.Reason }
-func (e *BudgetBusyError) Unwrap() error { return ErrBudgetBusy }
+func (e *BudgetBusyError) Error() string {
+	return ErrBudgetBusy.Error() + ": " + e.Reason
+}
+
+func (e *BudgetBusyError) Unwrap() error {
+	return ErrBudgetBusy
+}
 
 // Config budgets belong to ONE shared gateway allocation, not to each worker.
 // TokenBoundVerified requires an administrator-verified tokenizer contract:
@@ -107,15 +112,27 @@ func New(client redis.UniversalClient, config Config) (*Guard, error) {
 }
 
 // Fingerprint identifies the complete local budget and token-bound policy.
-func (g *Guard) Fingerprint() string { return g.fingerprint }
+func (g *Guard) Fingerprint() string {
+	return g.fingerprint
+}
 
 // CloseLocal stops this process during a fenced graceful departure without
 // clearing or creating a deployment-global trip latch.
-func (g *Guard) CloseLocal() { g.localClosed.Store(true) }
+func (g *Guard) CloseLocal() {
+	g.localClosed.Store(true)
+}
+
+// LocalClosed reports the permanent process fence. Administrative recovery
+// must reject it, never replace or reopen the existing Guard incarnation.
+func (g *Guard) LocalClosed() bool {
+	return g == nil || g.localClosed.Load()
+}
 
 // SuspendDependency withdraws local execution until a complete controller Step
 // succeeds. Clearing this flag never clears localClosed or a distributed trip.
-func (g *Guard) SuspendDependency(waiting bool) { g.dependencySuspended.Store(waiting) }
+func (g *Guard) SuspendDependency(waiting bool) {
+	g.dependencySuspended.Store(waiting)
+}
 
 // DependencySuspended reports a temporary wait, excluding permanent local stops.
 func (g *Guard) DependencySuspended() bool {
@@ -124,11 +141,15 @@ func (g *Guard) DependencySuspended() bool {
 
 // PermitKey is exposed for the controller to issue short-lived permissions ONLY
 // after validating the complete expected worker inventory and metric freshness.
-func (g *Guard) PermitKey() string      { return g.prefix + "permit" }
-func (g *Guard) key(name string) string { return g.prefix + name }
+func (g *Guard) PermitKey() string {
+	return g.prefix + "permit"
+}
 
-var checkScript = redis.NewScript(`
-if redis.call('EXISTS',KEYS[2]) == 1 then return redis.error_reply('SAFETY_TRIPPED') end
+func (g *Guard) key(name string) string {
+	return g.prefix + name
+}
+
+var checkScript = redis.NewScript(automaticManagedTripLua(2, 8, 9) + `
 if redis.call('GET',KEYS[1]) ~= ARGV[1] or redis.call('PTTL',KEYS[1]) <= 0 then
  return redis.error_reply('SAFETY_NO_PERMIT')
 end
@@ -256,7 +277,9 @@ func (g *Guard) tripUsingDetails(
 	if client == nil {
 		return ErrClosed
 	}
-	if len(reason) > 128 ||
+	// Stop APIs cannot install control-plane admission markers.
+	if reason == "operator_incident_canary_active" || reason == "operator_scoped_service_active" ||
+		len(reason) > 128 ||
 		strings.IndexFunc(
 			reason,
 			func(r rune) bool { return r != '_' && (r < 'a' || r > 'z') && (r < '0' || r > '9') },
@@ -264,11 +287,14 @@ func (g *Guard) tripUsingDetails(
 		reason = "unspecified_safety_stop"
 	}
 	return redis.NewScript(`
-local first=redis.call('SET',KEYS[1],ARGV[1],'NX')
 redis.call('DEL',KEYS[2])
-if first then
+local current=redis.call('GET',KEYS[1])
+local managed=current=='operator_incident_canary_active' or current=='operator_scoped_service_active'
+if not current or managed then
+ redis.call('SET',KEYS[1],ARGV[1])
  redis.call('XADD',KEYS[3],'MAXLEN','~',1000,'*','event','trip','reason',ARGV[1],
-  'http_evidence',ARGV[2],'admission_code',ARGV[3])
+  'http_evidence',ARGV[2],'admission_code',ARGV[3],
+  'replaced_managed_marker',managed and current or '')
 elseif ARGV[1]=='operator_emergency_stop' then
  -- First-cause preservation must not hide a later independent operator stop.
  redis.call('XADD',KEYS[3],'MAXLEN','~',1000,'*','event','emergency_stop','reason',ARGV[1])
@@ -313,8 +339,7 @@ return {redis.call('GET',KEYS[1]) or '',redis.call('PTTL',KEYS[1]),
 	}, nil
 }
 
-var acquireScript = redis.NewScript(`
-if redis.call('EXISTS',KEYS[2]) == 1 then return redis.error_reply('SAFETY_TRIPPED') end
+var acquireScript = redis.NewScript(automaticManagedTripLua(2, 10, 15) + `
 if redis.call('GET',KEYS[1]) ~= ARGV[1] or redis.call('PTTL',KEYS[1]) <= 0 then
  return redis.error_reply('SAFETY_NO_PERMIT')
 end
@@ -491,10 +516,14 @@ func Scoped(ctx context.Context) bool { _, ok := ctx.Value(scopeKey{}).(Scope); 
 var installed atomic.Pointer[Guard]
 
 // InstallDefault installs the process-wide guard used by marked transports.
-func InstallDefault(g *Guard) { installed.Store(g) }
+func InstallDefault(g *Guard) {
+	installed.Store(g)
+}
 
 // Default returns the installed guard, or nil when none was configured.
-func Default() *Guard { return installed.Load() }
+func Default() *Guard {
+	return installed.Load()
+}
 
 // Check enforces the default gate only for marked background executions.
 func Check(ctx context.Context) error {

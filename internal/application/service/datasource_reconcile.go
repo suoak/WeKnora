@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
+	"github.com/Tencent/WeKnora/internal/feishusynccontrol"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"gorm.io/gorm"
@@ -53,7 +54,7 @@ func ReconcileDataSourceSyncs(ctx context.Context, db *gorm.DB, inspector interf
 			if live[types.SyncTaskKey(log.TenantID, log.DataSourceID, log.ID)] {
 				continue
 			}
-			changed, err := repo.ReconcileOrphan(ctx, log)
+			changed, err := repo.ReconcileOrphanWithGuard(ctx, log, feishusynccontrol.CheckRestrictedReconcileHold)
 			if err != nil {
 				return count, err
 			}

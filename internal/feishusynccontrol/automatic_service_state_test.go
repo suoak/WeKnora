@@ -62,6 +62,7 @@ func TestSystemServiceMigrationAtomicEvidenceAndFaults(t *testing.T) {
 	for _, fault := range []string{
 		"none", "membership", "metadata", "lease", "trip", "old-work", "audit", "incarnation",
 		"operator-stop", "unknown-stop", "consumer-lost-stop",
+		"manual-canary-marker", "scoped-service-marker", "unconfirmed-permit-stop",
 		"original-audit-missing",
 		"original-audit-mismatch",
 		"audit-tail-changed",
@@ -114,6 +115,12 @@ func TestSystemServiceMigrationAtomicEvidenceAndFaults(t *testing.T) {
 				reason = "unknown_new_failure"
 			case "consumer-lost-stop":
 				reason = "automatic_permit_consumer_lost"
+			case "manual-canary-marker":
+				reason = "operator_incident_canary_active"
+			case "scoped-service-marker":
+				reason = "operator_scoped_service_active"
+			case "unconfirmed-permit-stop":
+				reason = "feishu_request_permit_unconfirmed"
 			}
 			require.NoError(t, client.Set(ctx, keys[5], reason, 0).Err())
 			require.NoError(
@@ -224,6 +231,13 @@ func TestSystemServiceMigrationAtomicEvidenceAndFaults(t *testing.T) {
 			err = migrateSystemService.Run(ctx, client, keys, args...).Err()
 			if fault != "none" {
 				require.Error(t, err)
+				if fault == "manual-canary-marker" || fault == "scoped-service-marker" ||
+					fault == "unconfirmed-permit-stop" {
+					require.Equal(t, reason, client.Get(ctx, keys[5]).Val())
+					require.Zero(t, client.Exists(ctx, keys[17]).Val(), "rejected migration cannot issue a permit")
+					require.EqualValues(t, 1, client.XLen(ctx, keys[14]).Val())
+					require.Zero(t, client.Exists(ctx, keys[13], keys[18]).Val())
+				}
 				require.EqualValues(t, 0, client.Exists(ctx, keys[6]).Val())
 				require.EqualValues(
 					t,
@@ -261,6 +275,9 @@ func TestSystemServiceDoesNotRecoverUnknownOrHardStops(t *testing.T) {
 		"registry_incarnation_conflict",
 		"new_unknown_failure",
 		"data_integrity_failure",
+		"feishu_request_permit_unconfirmed",
+		"operator_incident_canary_active", "operator_scoped_service_active",
+		"operator_canary_verified_hold", "operator_manual_canary_closed",
 	} {
 		require.False(t, automaticServiceRecoverableTrip(reason), reason)
 	}

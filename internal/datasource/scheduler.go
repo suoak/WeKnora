@@ -230,6 +230,9 @@ func (s *Scheduler) triggerSyncContext(ctx context.Context, dataSourceID string,
 		}
 		var approved bool
 		normalQueued, err = feishusynccontrol.QueueScheduledSource(ctx, ds.ID, fingerprint)
+		if err == nil && normalQueued {
+			ctx = feishusynccontrol.BindAutomaticSyncLogAdmission(ctx, ds.ID, fingerprint, true)
+		}
 		if err == nil && !normalQueued {
 			ctx, approved, err = feishusynccontrol.BindApprovedSource(ctx, ds.ID, fingerprint)
 		}

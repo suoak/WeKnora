@@ -316,10 +316,10 @@ func (t Transport) roundTripAttempt(req *http.Request) (*http.Response, error) {
 						} else if controlErr == nil {
 							cancelCause(ErrSourceValidationUnavailable)
 						} else {
-							cancelCause(ErrClosed)
+							cancelCause(fmt.Errorf("%w: %w", ErrClosed, controlErr))
 						}
 					} else {
-						cancelCause(ErrClosed)
+						cancelCause(fmt.Errorf("%w: %w", ErrClosed, err))
 					}
 					return
 				}
@@ -460,7 +460,12 @@ func (b *guardedBody) Read(p []byte) (int, error) {
 	}
 	return n, err
 }
-func (b *guardedBody) Close() error { err := b.ReadCloser.Close(); b.finish(); return err }
+
+func (b *guardedBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.finish()
+	return err
+}
 
 func canceledAdmission(ctx context.Context) error {
 	if ctx == nil {
@@ -477,7 +482,7 @@ func canceledAdmission(ctx context.Context) error {
 		return ErrSourceAdmissionChanged
 	}
 	if errors.Is(cause, ErrClosed) {
-		return ErrClosed
+		return cause
 	}
 	return nil
 }
@@ -495,7 +500,26 @@ func canceledAdmissionError(g *Guard, denial error) error {
 	local := errors.Is(denial, ErrSourceAdmissionChanged) ||
 		errors.Is(denial, ErrSourceValidationUnavailable)
 	if !local && !g.localClosed.Load() {
-		trip(g, "feishu_request_permit_unconfirmed")
+		stop, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = g.tripUsingDetails(stop, g.client, "feishu_request_permit_unconfirmed", "", permitAdmissionCode(denial))
 	}
 	return fmt.Errorf("%w: request_permit_check_failed", denial)
+}
+
+func permitAdmissionCode(denial error) string {
+	switch {
+	case errors.Is(denial, context.DeadlineExceeded):
+		return "permit_probe_deadline"
+	case errors.Is(denial, context.Canceled):
+		return "permit_probe_canceled"
+	}
+	var network net.Error
+	if errors.As(denial, &network) && network.Timeout() {
+		return "permit_probe_timeout"
+	}
+	if errors.Is(denial, ErrClosed) {
+		return "permit_probe_closed"
+	}
+	return "permit_state_unconfirmed"
 }

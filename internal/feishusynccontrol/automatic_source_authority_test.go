@@ -285,6 +285,41 @@ func TestAutomaticSourcePostgresClaimAndPendingIdentity(t *testing.T) {
 		repository.NewTenantAPIKeyRepository(f.db).(AutomaticSourceKeyScopes),
 	)
 	require.Error(t, err, "unclaimed proof cannot replace an actual claim")
+	reclaimPending := pending
+	reclaimPending.AllowStaleReclaim = true
+	reclaimCtx := context.WithValue(context.Background(), systemPendingExecutionKey{}, reclaimPending)
+	reclaimAuth, err := automaticSourceAuthority(
+		reclaimCtx,
+		f.db,
+		nil,
+		f.source.ID,
+		f.config,
+		repository.NewTenantAPIKeyRepository(f.db).(AutomaticSourceKeyScopes),
+	)
+	require.NoError(t, err, "trusted scoped preclaim continuation allows pre-Claim read")
+	require.Equal(t, f.owner.ID, reclaimAuth.ActorID)
+	_, hasExecution := types.SyncExecutionFromContext(reclaimCtx)
+	require.False(t, hasExecution, "preclaim continuation must never synthesize a SyncExecution")
+	_, err = automaticSourceAuthority(
+		context.WithValue(f.userContext(f.owner), systemPendingExecutionKey{}, reclaimPending),
+		f.db,
+		nil,
+		f.source.ID,
+		f.config,
+		repository.NewTenantAPIKeyRepository(f.db).(AutomaticSourceKeyScopes),
+	)
+	require.Error(t, err, "HTTP principal must never use preclaim continuation")
+	wrongReclaim := reclaimPending
+	wrongReclaim.RunID = uuid.NewString()
+	_, err = automaticSourceAuthority(
+		context.WithValue(context.Background(), systemPendingExecutionKey{}, wrongReclaim),
+		f.db,
+		nil,
+		f.source.ID,
+		f.config,
+		repository.NewTenantAPIKeyRepository(f.db).(AutomaticSourceKeyScopes),
+	)
+	require.Error(t, err, "wrong run ID must be refused even with preclaim continuation")
 	audit := (types.TaskInitiator{UserID: "payload-actor", Role: types.TenantRoleOwner}).Apply(
 		context.Background(),
 	)
@@ -323,6 +358,15 @@ func TestAutomaticSourcePostgresClaimAndPendingIdentity(t *testing.T) {
 		t,
 		f.db.Table("sync_logs").Where("id=?", log.ID).Update("status", "canceled").Error,
 	)
+	_, err = automaticSourceAuthority(
+		reclaimCtx,
+		f.db,
+		nil,
+		f.source.ID,
+		f.config,
+		repository.NewTenantAPIKeyRepository(f.db).(AutomaticSourceKeyScopes),
+	)
+	require.Error(t, err, "terminal sync_log must be refused even with preclaim continuation")
 	_, err = automaticSourceAuthority(
 		worker,
 		f.db,
