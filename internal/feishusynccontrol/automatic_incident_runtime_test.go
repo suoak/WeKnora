@@ -127,6 +127,7 @@ func TestRestrictedHoldAtomicFinalReadRejectsHardTripOrEpochChange(t *testing.T)
 		}
 		err := m.system.holdRestrictedDelivery(ctx, state, raw, uuid.NewString(), uuid.NewString())
 		require.Error(t, err)
+		require.Equal(t, fault != "wrong_type", IsRestrictedHoldReadConflict(err))
 		require.Nil(t, RestrictedSourceWait(err))
 	}
 }

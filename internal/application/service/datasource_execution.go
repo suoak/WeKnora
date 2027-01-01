@@ -61,6 +61,9 @@ func (s *DataSourceService) ProcessSync(ctx context.Context, task *asynq.Task) (
 		if held := feishusynccontrol.RestrictedSourceWait(prepareErr); held != nil {
 			return held // No wait recorder, finalizer, claim or source/SyncLog write.
 		}
+		if feishusynccontrol.IsRestrictedHoldReadConflict(prepareErr) {
+			return prepareErr // Uncertain read boundary: no wait recorder, finalizer or SQL write.
+		}
 		if feishusynccontrol.RejectedAutomaticTaskShape(prepareErr) {
 			logger.Warnf(ctx, "sync ds=%s run=%s phase=admission category=task_shape_rejected reason=%s",
 				payload.DataSourceID, payload.SyncLogID,

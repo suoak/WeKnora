@@ -51,6 +51,7 @@ type workerSourceIdentityFixture struct {
 	incidentProcess    atomic.Bool
 	incidentRetrySeed  atomic.Int32
 	incidentFastRetry  atomic.Bool
+	holdReadFault      incidentHoldReadFault
 }
 
 // Synthetic OAuth/Feishu wire only. PostgreSQL migrations, source permissions,
@@ -268,6 +269,7 @@ func (f *workerSourceIdentityFixture) startAutomaticWorker(t *testing.T, executa
 		Network: "unix", Addr: socket, MaxRetries: -1,
 		ReadTimeout: 200 * time.Millisecond, WriteTimeout: 200 * time.Millisecond,
 	})
+	r.AddHook(&f.holdReadFault)
 	t.Cleanup(func() {
 		_ = r.ShutdownNoSave(context.Background()).Err()
 		_ = r.Close()

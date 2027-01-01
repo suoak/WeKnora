@@ -188,7 +188,8 @@ func CheckRestrictedReconcileHold(
 
 var (
 	// ErrArchivedHeldTaskMissing reports that the original archived task is unavailable.
-	ErrArchivedHeldTaskMissing        = errors.New("archived_held_task_missing")
+	ErrArchivedHeldTaskMissing = errors.New("archived_held_task_missing")
+	// ErrArchivedHeldTaskLookupRequired reports an ambiguous recovery needing inspection.
 	ErrArchivedHeldTaskLookupRequired = errors.New("archived_held_task_lookup_required")
 )
 

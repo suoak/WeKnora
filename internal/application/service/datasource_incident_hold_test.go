@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -148,6 +149,105 @@ func incidentWaitReservedRun(t *testing.T, f *workerSourceIdentityFixture, run s
 	}
 }
 
+// Re-reads only on the controller's classified final-CAS read conflict, never
+// on a hard trip, permission revocation or unknown error, proving zero SQL,
+// claim or remote side effects on every attempt.
+func incidentProcessExpectHold(
+	t *testing.T, f *workerSourceIdentityFixture, sourceID, logID string,
+	before [2]string, task *asynq.Task,
+) *feishusynccontrol.AutomaticSourceWait {
+	t.Helper()
+	remoteBefore, tokensBefore := f.remote.Load(), f.tokens.Load()
+	var held *feishusynccontrol.AutomaticSourceWait
+	var err error
+	for range 5 {
+		err = f.svc.ProcessSync(context.Background(), task)
+		require.Equal(t, before, incidentSQLSnapshot(t, f, sourceID, logID))
+		require.Equal(t, remoteBefore, f.remote.Load())
+		require.Equal(t, tokensBefore, f.tokens.Load())
+		if errors.As(err, &held) {
+			return held
+		}
+		require.True(t, feishusynccontrol.IsRestrictedHoldReadConflict(err),
+			"only a classified restricted-hold read conflict may re-read; got %v", err)
+	}
+	require.ErrorAs(t, err, &held)
+	return held
+}
+
+// Installed before the fixture starts any Redis user. Arming is atomic so the
+// live controller keeps running while only the final hold read is rejected.
+type incidentHoldReadFault struct {
+	armed atomic.Bool
+	hits  atomic.Int32
+}
+
+type incidentHoldReadReply string
+
+func (e incidentHoldReadReply) Error() string { return string(e) }
+func (incidentHoldReadReply) RedisError()     {}
+
+func (*incidentHoldReadFault) DialHook(next redis.DialHook) redis.DialHook { return next }
+
+func (*incidentHoldReadFault) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+func (h *incidentHoldReadFault) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		args := cmd.Args()
+		if cmd.Name() == "eval" && len(args) > 1 {
+			script, ok := args[1].(string)
+			if ok && strings.Contains(script, "SYSTEM_RESTRICTED_HOLD_CHANGED") &&
+				h.armed.CompareAndSwap(true, false) {
+				h.hits.Add(1)
+				return incidentHoldReadReply("ERR SYSTEM_RESTRICTED_HOLD_CHANGED")
+			}
+		}
+		return next(ctx, cmd)
+	}
+}
+
+func TestIncidentProcessSyncHoldReadConflictPreservesSQLAtExhaustedBudgets(t *testing.T) {
+	f, _, _ := incidentHoldFixture(t)
+	old := time.Now().UTC().Add(-25 * time.Hour)
+	log := &types.SyncLog{
+		ID: uuid.NewString(), DataSourceID: f.source.ID, TenantID: f.source.TenantID,
+		Status: types.SyncLogStatusRunning, Trigger: "scheduled", StartedAt: old, UpdatedAt: old,
+	}
+	require.NoError(t, f.db.Create(log).Error)
+	raw, err := json.Marshal(types.DataSourceSyncPayload{
+		DataSourceID: f.source.ID, SyncLogID: log.ID, TenantID: f.source.TenantID, Trigger: log.Trigger,
+	})
+	require.NoError(t, err)
+	task := asynq.NewTask(types.TypeDataSourceSync, raw)
+	before := incidentSQLSnapshot(t, f, f.source.ID, log.ID)
+	remote, tokens := f.remote.Load(), f.tokens.Load()
+	for _, tc := range []struct {
+		name     string
+		metadata bool
+		budget   int
+	}{{"no_metadata", false, 0}, {"zero_budget", true, 0}, {"exhausted_5", true, 5}} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			if tc.metadata {
+				ctx = types.WithTaskRetryMetadata(ctx, tc.budget, tc.budget)
+			}
+			hits := f.holdReadFault.hits.Load()
+			f.holdReadFault.armed.Store(true)
+			err := f.svc.ProcessSync(ctx, task)
+			require.Equal(t, hits+1, f.holdReadFault.hits.Load(), "must reach the final read boundary")
+			require.True(t, feishusynccontrol.IsRestrictedHoldReadConflict(err), "%v", err)
+			var wait *feishusynccontrol.AutomaticSourceWait
+			require.False(t, errors.As(err, &wait), "an unconfirmed read must not forge a policy hold")
+			require.Equal(t, before, incidentSQLSnapshot(t, f, f.source.ID, log.ID))
+			require.Equal(t, remote, f.remote.Load())
+			require.Equal(t, tokens, f.tokens.Load())
+		})
+	}
+	_ = incidentProcessExpectHold(t, f, f.source.ID, log.ID, before, task)
+}
+
 func TestIncidentProcessSyncForeignDeliveryNeverWritesEvenAfter24Hours(t *testing.T) {
 	for _, status := range []string{types.DataSourceStatusActive, types.DataSourceStatusPaused} {
 		t.Run(status, func(t *testing.T) { incidentForeignDelivery(t, status) })
@@ -176,12 +276,9 @@ func incidentForeignDelivery(t *testing.T, status string) {
 	before := incidentSQLSnapshot(t, f, source.ID, log.ID)
 	calls, tokens := f.remote.Load(), f.tokens.Load()
 	for range 2 {
-		err = f.svc.ProcessSync(context.Background(), task)
-		var wait *feishusynccontrol.AutomaticSourceWait
-		require.ErrorAs(t, err, &wait)
+		wait := incidentProcessExpectHold(t, f, source.ID, log.ID, before, task)
 		require.GreaterOrEqual(t, wait.Delay, 5*time.Minute)
 		require.Less(t, wait.Delay, 5*time.Minute+5*time.Second)
-		require.Equal(t, before, incidentSQLSnapshot(t, f, source.ID, log.ID))
 	}
 	f.incidentProcess.Store(true)
 	opt := asynq.RedisClientOpt{Network: "unix", Addr: f.incidentSocket}
@@ -264,10 +361,8 @@ func TestIncidentProcessSyncReservedRunPayloadTamperSkipsRetryWithoutClaim(t *te
 		TenantID:     f.source.TenantID, SyncLogID: oldLog.ID, Trigger: oldLog.Trigger,
 	})
 	require.NoError(t, err)
-	err = f.svc.ProcessSync(context.Background(), asynq.NewTask(types.TypeDataSourceSync, oldRaw))
-	var held *feishusynccontrol.AutomaticSourceWait
-	require.ErrorAs(t, err, &held)
-	require.Equal(t, oldBefore, incidentSQLSnapshot(t, f, f.source.ID, oldLog.ID))
+	_ = incidentProcessExpectHold(t, f, f.source.ID, oldLog.ID, oldBefore,
+		asynq.NewTask(types.TypeDataSourceSync, oldRaw))
 	for _, fault := range []string{"force_full", "trigger", "reconciliation", "max_items"} {
 		payload := types.DataSourceSyncPayload{
 			DataSourceID: f.source.ID,
@@ -416,14 +511,19 @@ func incidentRealPublishedVerifiedHold(t *testing.T) (*workerSourceIdentityFixtu
 	sum := sha256.Sum256(body)
 	sourceHash := hex.EncodeToString(sum[:])
 	store := repository.NewFeishuLegacyStore(f.db)
-	// Only the read view carries Caller/UserID. No explicit HTTP Principal or
-	// API-key scope is added: automaticSourceAuthority must still see a worker.
-	// PrivateKBReadUser uses the existing PrincipalFromContext UserID fallback;
-	// the real private-KB callback still checks the persisted owner on each read.
-	publishCtx := types.WithCaller(work, types.Caller{
-		TenantID: f.user.TenantID, UserID: f.user.ID, Role: types.TenantRoleOwner,
-	})
-	publishCtx = context.WithValue(publishCtx, types.UserIDContextKey, f.user.ID)
+	// Reuse the real production owner credential/source guard wiring while
+	// keeping the original worker pure and verifying live guard refusal.
+	publishCtx, err := f.svc.bindFeishuSource(work, f.source)
+	require.NoError(t, err)
+	guard, hasGuard := types.FeishuSourceGuardFromContext(publishCtx)
+	require.True(t, hasGuard, "real bindFeishuSource must install the source commit guard")
+	rollback := errors.New("rollback isolated guard refusal check")
+	require.ErrorIs(t, f.db.WithContext(publishCtx).Transaction(func(tx *gorm.DB) error {
+		require.NoError(t, tx.Model(&types.User{}).Where("id=?", f.user.ID).
+			Update("is_active", false).Error)
+		require.Error(t, guard(tx), "real source commit guard must reject revoked owner")
+		return rollback
+	}), rollback)
 	incidentAssertWorkerReadView(work, publishCtx, t, f, owner)
 	incidentAssertPublicationFences(publishCtx, t, f, owner)
 	// A second real Claim cannot turn this active manual gen1 into gen2.

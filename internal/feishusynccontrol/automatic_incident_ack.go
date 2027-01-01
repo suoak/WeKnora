@@ -1925,9 +1925,27 @@ if redis.call('GET',KEYS[1])~=ARGV[1] or redis.call('GET',KEYS[2])~=ARGV[2] then
 return redis.error_reply('SYSTEM_RESTRICTED_HOLD_CHANGED') end
 return 1`).Eval(ctx, s.c.Client, []string{s.c.prefix + "system_service", s.c.prefix + "trip"}, raw, expected).Err()
 	if err != nil {
+		var reply redis.Error
+		if errors.As(err, &reply) &&
+			strings.TrimPrefix(reply.Error(), "ERR ") == "SYSTEM_RESTRICTED_HOLD_CHANGED" {
+			return &restrictedHoldReadConflict{cause: err}
+		}
 		return err
 	}
 	return &restrictedSourceHold{epoch: state.Epoch, source: source, run: run}
+}
+
+type restrictedHoldReadConflict struct{ cause error }
+
+func (e *restrictedHoldReadConflict) Error() string { return e.cause.Error() }
+
+func (e *restrictedHoldReadConflict) Unwrap() error { return e.cause }
+
+// IsRestrictedHoldReadConflict reports a read-boundary CAS conflict from the
+// final restricted-hold check only. It is not a policy hold or terminal refusal.
+func IsRestrictedHoldReadConflict(err error) bool {
+	var conflict *restrictedHoldReadConflict
+	return errors.As(err, &conflict)
 }
 
 type invalidAutomaticTaskShape struct{ code string }
