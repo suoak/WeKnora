@@ -104,7 +104,7 @@ func (m *decisionLeadChat) ChatStream(ctx context.Context, messages []chat.Messa
 			return nil, ctx.Err()
 		case "ignore_parent":
 			time.Sleep(60 * time.Second) // Deliberately ignore the actual child AND parent cancellation.
-			synctest.Wait()              // Settle the real parent timer before observing its error at the exact ceiling.
+			synctest.Wait()              // Settle the parent timer before checking its error.
 			return nil, context.DeadlineExceeded
 		}
 		if err := decisionLeadWait(ctx, 7697*time.Millisecond); err != nil {
@@ -358,7 +358,8 @@ func TestDecisionLeadRequiredWorkFailuresNeverUseCachedBodies(t *testing.T) {
 					require.Equal(t, 1, r.model.final)
 					require.Equal(t, 1, r.rejects, "refusal must actually reach the pre-commit live callback")
 				} else {
-					require.Zero(t, r.model.final, "no generation or retry may erase a failed decision or necessary tool")
+					require.Zero(t, r.model.final,
+						"no generation or retry may erase a failed decision or necessary tool")
 				}
 				if strings.Contains(mode, "revoked") || strings.Contains(mode, "denied") {
 					require.ErrorIs(t, r.err, access.ErrForbidden)
