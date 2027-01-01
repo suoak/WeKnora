@@ -109,11 +109,16 @@ func TestStreamTerminalSafeScopedPersistence(t *testing.T) {
 			frames, _, err := store.GetEvents(root, "s", "m", 0)
 			require.NoError(t, err)
 			var published strings.Builder
+			var thinking strings.Builder
 			done, complete := 0, 0
 			for _, frame := range frames {
-				require.NotContains(t, frame.Content, "inner")
 				require.NotContains(t, frame.Content, "private")
+				if frame.Type != types.ResponseTypeThinking {
+					require.NotContains(t, frame.Content, "inner")
+				}
 				switch frame.Type {
+				case types.ResponseTypeThinking:
+					thinking.WriteString(frame.Content)
 				case types.ResponseTypeAnswer:
 					published.WriteString(frame.Content)
 					if frame.Done {
@@ -123,6 +128,7 @@ func TestStreamTerminalSafeScopedPersistence(t *testing.T) {
 					complete++
 				}
 			}
+			require.Equal(t, "inner", thinking.String(), "inline reasoning uses only the thinking channel")
 			require.Equal(t, messages.row.Content, published.String())
 			require.Equal(t, 1, done)
 			require.Equal(t, 1, complete)
