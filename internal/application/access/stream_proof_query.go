@@ -27,7 +27,7 @@ func ObserveStreamProofQuery(query *gorm.DB) *gorm.DB {
 	}
 	observed := query.Session(&gorm.Session{Initialized: true})
 	pool := &streamProofQueryPool{ConnPool: observed.Statement.ConnPool}
-	observed.Config.ConnPool, observed.Statement.ConnPool = pool, pool
+	observed.ConnPool, observed.Statement.ConnPool = pool, pool
 	return observed
 }
 

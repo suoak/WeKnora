@@ -86,7 +86,7 @@ func TestNativeKBReadInterruptionPrecedesSynchronousErrorLog(t *testing.T) {
 		}
 		synctest.Wait()
 		require.ErrorIs(t, err, context.DeadlineExceeded)
-		cause, observed := access.StreamReadInterruptionCause(err)
+		observed, cause := access.StreamReadInterruptionCause(err)
 		require.ErrorIs(t, cause, context.DeadlineExceeded)
 		require.Equal(t, returned, observed, "the raw read interruption preceded logging and the 12s hard boundary")
 		require.Error(t, phase.Err(), "the real server hard timer expired during the synchronous log")

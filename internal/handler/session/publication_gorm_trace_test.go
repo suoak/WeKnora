@@ -44,7 +44,7 @@ func (c publicationTraceConnector) Open(string) (driver.Conn, error) {
 }
 
 func (c publicationTraceConnector) Connect(context.Context) (driver.Conn, error) {
-	return publicationTraceConn{c.control}, nil
+	return publicationTraceConn(c), nil
 }
 
 type publicationTraceConn struct{ control *publicationTraceControl }
@@ -171,7 +171,7 @@ func TestPublicationRegularGormTraceCannotCreateReadProvenance(t *testing.T) {
 					docRepo := repository.NewKnowledgeRepository(db)
 					pool := sql.OpenDB(publicationTraceConnector{control})
 					defer func() { require.NoError(t, pool.Close()) }()
-					db.Config.ConnPool, db.Statement.ConnPool = pool, pool
+					db.ConnPool, db.Statement.ConnPool = pool, pool
 					db.Statement.DB = db
 					db.Config.Logger = publicationTraceLogger{Interface: gormlog.Discard, control: control}
 					kbService, docService := publicationTraceServices(t, kbRepo, docRepo)

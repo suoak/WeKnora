@@ -64,7 +64,7 @@ func TestStreamProofReadReturnTimePrecedesDelayedDiagnostics(t *testing.T) {
 		read := ObserveStreamProofReadError(context.DeadlineExceeded)
 		marked := (proofDiagnostics{preserveReadCause: true}).readError(read)
 		time.Sleep(time.Second) // A synchronous diagnostic/consumer may return later.
-		cause, at := StreamReadInterruptionCause(marked)
+		at, cause := StreamReadInterruptionCause(marked)
 		require.ErrorIs(t, cause, context.DeadlineExceeded)
 		require.Equal(t, returned, at)
 		require.True(t, at.Before(time.Now()))
@@ -94,7 +94,7 @@ func TestStreamProofNativeFinishDoesNotEraseMixedLifecycleFailure(t *testing.T) 
 	mapped := (proofDiagnostics{preserveReadCause: true}).readError(finished)
 	require.ErrorIs(t, mapped, ErrForbidden)
 	require.False(t, IsStreamReadInterruption(mapped))
-	cause, at := StreamReadInterruptionCause(mapped)
+	at, cause := StreamReadInterruptionCause(mapped)
 	require.Nil(t, cause)
 	require.True(t, at.IsZero())
 }

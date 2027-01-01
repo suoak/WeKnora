@@ -27,10 +27,11 @@ func TestPublicationReadReturningAfterHardCannotBorrowEarlierIdleExpiry(t *testi
 				}
 				work, done := PublicationContext(phase, parent)
 				defer done()
-				if mode == "overall_first" {
+				switch mode {
+				case "overall_first":
 					time.Sleep(3 * time.Second)
 					require.NoError(t, window.AuthorizedBody(time.Now()))
-				} else if mode == "parent_first" {
+				case "parent_first":
 					time.Sleep(3 * time.Second)
 					cancel()
 				}
