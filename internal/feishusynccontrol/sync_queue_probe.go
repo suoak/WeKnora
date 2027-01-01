@@ -18,7 +18,7 @@ type SyncQueueProbe struct {
 	Inspector *asynq.Inspector
 }
 
-// Archived/completed tasks are not live owners. Scan every live state and do
+// LiveSyncTasks Archived/completed tasks are not live owners. Scan every live state and do
 // not interpret a capped scan or Redis outage as evidence that work is absent.
 func (a *SyncQueueProbe) LiveSyncTasks(ctx context.Context) (map[string]bool, error) {
 	out := map[string]bool{}

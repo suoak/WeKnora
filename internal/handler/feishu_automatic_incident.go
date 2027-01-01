@@ -74,6 +74,7 @@ func (h *DataSourceHandler) automaticIncidentActor(
 	return m, actor, true
 }
 
+// FeishuIncidentPlan returns a Web-admin incident plan.
 func (h *DataSourceHandler) FeishuIncidentPlan(c *gin.Context) {
 	m, actor, ok := h.automaticIncidentActor(c, true)
 	if !ok {
@@ -92,6 +93,7 @@ func (h *DataSourceHandler) FeishuIncidentPlan(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"plan": plan, "plan_sha256": digest})
 }
 
+// FeishuIncidentAcknowledge accepts a signed Web-admin incident acknowledgment.
 func (h *DataSourceHandler) FeishuIncidentAcknowledge(c *gin.Context) {
 	m, actor, ok := h.automaticIncidentActor(c, true)
 	if !ok {
@@ -117,6 +119,7 @@ func (h *DataSourceHandler) FeishuIncidentAcknowledge(c *gin.Context) {
 	})
 }
 
+// FeishuIncidentPromotePlan returns the target-source promotion plan.
 func (h *DataSourceHandler) FeishuIncidentPromotePlan(c *gin.Context) {
 	m, actor, ok := h.automaticIncidentActor(c, true)
 	if !ok {
@@ -135,6 +138,7 @@ func (h *DataSourceHandler) FeishuIncidentPromotePlan(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"plan": plan, "plan_sha256": digest})
 }
 
+// FeishuIncidentPromote applies a signed target-source promotion.
 func (h *DataSourceHandler) FeishuIncidentPromote(c *gin.Context) {
 	m, actor, ok := h.automaticIncidentActor(c, true)
 	if !ok {
@@ -159,6 +163,7 @@ func (h *DataSourceHandler) FeishuIncidentPromote(c *gin.Context) {
 	})
 }
 
+// FeishuIncidentAbort closes the controlled incident canary.
 func (h *DataSourceHandler) FeishuIncidentAbort(c *gin.Context) {
 	m, actor, ok := h.automaticIncidentActor(c, false)
 	if !ok {

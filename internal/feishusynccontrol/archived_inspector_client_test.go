@@ -51,7 +51,7 @@ func TestArchivedInspectorAcceptsProductionControlClientAndPreservesEndpoint(t *
 func TestSyncQueueProbeMissingInspectorReturnsError(t *testing.T) {
 	for _, probe := range []*SyncQueueProbe{nil, {}, {Client: redis.NewClient(&redis.Options{Addr: "127.0.0.1:0"})}} {
 		if probe != nil && probe.Client != nil {
-			defer probe.Client.Close()
+			defer func() { _ = probe.Client.Close() }()
 		}
 		live, err := probe.LiveSyncTasks(context.Background())
 		require.Error(t, err)

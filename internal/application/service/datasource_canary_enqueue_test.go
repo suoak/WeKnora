@@ -51,7 +51,7 @@ func TestManualEnqueueUncertainRetainsDurableRunWithoutInlineClaim(t *testing.T)
 	svc := &DataSourceService{dsRepo: sources, syncLogRepo: logs}
 	lostReply := errors.New("injected lost queue response")
 	calls := 0
-	log, err := svc.manualSyncUsing(ctx, ds.ID, func(task *asynq.Task, _ ...asynq.Option) (*asynq.TaskInfo, error) {
+	log, err := svc.manualSyncUsing(ctx, ds.ID, func(_ *asynq.Task, _ ...asynq.Option) (*asynq.TaskInfo, error) {
 		calls++
 		var count int64
 		require.NoError(t, db.Model(&types.SyncLog{}).Where("id=?", inserted).Count(&count).Error)
@@ -60,7 +60,10 @@ func TestManualEnqueueUncertainRetainsDurableRunWithoutInlineClaim(t *testing.T)
 	})
 	require.Nil(t, log)
 	require.ErrorIs(t, err, lostReply)
-	require.ErrorContains(t, err, "lookup_sync_log="+inserted)
+	var uncertain *feishusynccontrol.CanaryEnqueueUncertainError
+	require.ErrorAs(t, err, &uncertain)
+	require.Equal(t, inserted, uncertain.SyncLogID)
+	require.EqualError(t, err, "manual_canary_enqueue_unconfirmed")
 	require.Equal(t, 1, calls)
 	stored, err := logs.FindByDataSource(context.Background(), ds.ID, 10, 0)
 	require.NoError(t, err)

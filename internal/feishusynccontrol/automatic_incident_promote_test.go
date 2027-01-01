@@ -236,7 +236,7 @@ func TestIncidentPromoteBothSplitFailuresRequireExactLookupOrFreshPlan(t *testin
 							strings.Contains(string(raw), `"phase":"active"`) &&
 							strings.Contains(string(raw), `"incident_operation":"scoped_promote"`) &&
 							once.CompareAndSwap(true, false) {
-							tx.AddError(errors.New("controlled scoped SQL ack failure"))
+							_ = tx.AddError(errors.New("controlled scoped SQL ack failure"))
 						}
 					}
 				}))

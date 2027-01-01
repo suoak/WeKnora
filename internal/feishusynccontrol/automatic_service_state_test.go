@@ -68,6 +68,7 @@ func TestSystemServiceMigrationAtomicEvidenceAndFaults(t *testing.T) {
 		"audit-tail-changed",
 		"observation-changed",
 		"required-changed",
+		"prior-null", "prior-scalar", "prior-invalid", "next-null", "next-scalar", "next-invalid",
 	} {
 		t.Run(fault, func(t *testing.T) {
 			ctx := context.Background()
@@ -177,6 +178,18 @@ func TestSystemServiceMigrationAtomicEvidenceAndFaults(t *testing.T) {
 				incidentID,
 			)
 			switch fault {
+			case "prior-null":
+				args[5] = "null"
+			case "prior-scalar":
+				args[5] = "true"
+			case "prior-invalid":
+				args[5] = "{"
+			case "next-null":
+				args[9] = "null"
+			case "next-scalar":
+				args[9] = "true"
+			case "next-invalid":
+				args[9] = "{"
 			case "membership":
 				require.NoError(t, client.Set(ctx, keys[2], "8", 0).Err())
 			case "metadata":

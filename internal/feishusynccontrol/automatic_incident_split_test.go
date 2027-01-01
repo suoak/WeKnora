@@ -109,7 +109,7 @@ func TestIncidentPreparedRedisCommitSQLAckFailureCompletesLookupWithoutCASReplay
 			if raw, ok := values["value"].(types.JSON); ok && strings.Contains(string(raw), `"phase":"active"`) &&
 				strings.Contains(string(raw), `"incident_operation":"incident_ack"`) &&
 				fail.CompareAndSwap(true, false) {
-				tx.AddError(errors.New("controlled incident SQL ack failure"))
+				_ = tx.AddError(errors.New("controlled incident SQL ack failure"))
 			}
 		}
 	}))

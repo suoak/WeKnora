@@ -130,6 +130,7 @@ func manualCanaryRunKey(epoch string) string {
 	return systemServiceSetting + ".canary_run." + epoch
 }
 
+// CanaryRunReservedError identifies an already reserved manual Canary run.
 type CanaryRunReservedError struct{ SyncLogID string }
 
 func (e *CanaryRunReservedError) Error() string {
@@ -286,7 +287,7 @@ func (s *automaticService) ReserveManualCanaryRun(tx *gorm.DB, ds *types.DataSou
 	return true, nil // Never delete/update this key, even on enqueue failure or terminal run.
 }
 
-// A trusted transactional continuation, not a serialized approval bit. Existing
+// BindAutomaticSyncLogAdmission A trusted transactional continuation, not a serialized approval bit. Existing
 // queueSource/queueScheduledSource retain caller/source permission checks;
 // this closure repeats them with the actual locked datasource before creation.
 func BindAutomaticSyncLogAdmission(ctx context.Context, source, config string, scheduled bool) context.Context {
@@ -302,7 +303,7 @@ func BindAutomaticSyncLogAdmission(ctx context.Context, source, config string, s
 		})
 }
 
-// Optional diagnostic wrapper keeps uncertain queue delivery explicit. It
+// CanaryEnqueueUncertainError Optional diagnostic wrapper keeps uncertain queue delivery explicit. It
 // never performs inline claim/ProcessSync or changes the reserved SyncLog.
 type CanaryEnqueueUncertainError struct {
 	SyncLogID string
@@ -317,11 +318,12 @@ func (e *CanaryEnqueueUncertainError) Unwrap() error {
 	return e.Cause
 }
 
+// UncertainCanaryEnqueue retains the run identity and original queue error.
 func UncertainCanaryEnqueue(run string, cause error) error {
 	return &CanaryEnqueueUncertainError{SyncLogID: run, Cause: cause}
 }
 
-// Content-free, exact object identity. The source itself and configuration are
+// ApprovedFailedDocumentRetry Content-free, exact object identity. The source itself and configuration are
 // bound by IncidentAckPlan; no raw token or document contents enter a receipt.
 type ApprovedFailedDocumentRetry struct {
 	SourceResourceIDSHA256 string `json:"source_resource_id_sha256"`
@@ -343,7 +345,7 @@ func (r ApprovedFailedDocumentRetry) matches(resource, external, code, version s
 		r.ExpectedFailureCode == code && r.ExpectedSourceVersion == version && r.ExpectedAttempts == attempts
 }
 
-// Independent signature domain: never interchangeable with legacy recovery or
+// AutomaticIncidentApproval Independent signature domain: never interchangeable with legacy recovery or
 // scoped promote. Canonical bytes use existing recoveryCanonical with Signature
 // empty: sorted JSON keys and the same escaping as the managed Python signer.
 type AutomaticIncidentApproval struct {
@@ -358,7 +360,7 @@ type AutomaticIncidentApproval struct {
 	Signature      string `json:"signature"`
 }
 
-// Lifecycle transitions and handlers are delivered in the next slice. This
+// IncidentAckPlan Lifecycle transitions and handlers are delivered in the next slice. This
 // typed contract is already complete for the fields consumed by queue/retry;
 // no API in this slice can create an active manual receipt or clear a trip.
 type IncidentAckPlan struct {
@@ -464,7 +466,7 @@ func (m *RecoveryManager) verifiedIncidentAuthorization(receipt *systemServiceRe
 	return &auth, nil
 }
 
-// Only the server-owned stream handler calls this read-only authorization. It
+// ApprovedRetryTarget Only the server-owned stream handler calls this read-only authorization. It
 // cannot reset a cursor, rebind knowledge, claim a run or create an API permit.
 func (m *RecoveryManager) ApprovedRetryTarget(ctx context.Context, source, resource, external, code, version string,
 	attempts int,
@@ -544,6 +546,7 @@ func incidentStreamAtOrAfter(id, boundary string) bool {
 	return okA && okB && ae == nil && be == nil && aqe == nil && bqe == nil && (am > bm || am == bm && aq >= bq)
 }
 
+// ScopedPromotePlan binds a scoped promotion to its reviewed incident and runtime.
 type ScopedPromotePlan struct {
 	IncidentAckPlan
 	CanaryStateJSONSHA256 string `json:"canary_state_json_sha256"`
@@ -566,7 +569,7 @@ type incidentSnapshot struct {
 	preparedDisposition, preparedReference string
 }
 
-// Startup-only, optional public verification key. This cannot replace Guard,
+// ConfigureAutomaticIncidentKey Startup-only, optional public verification key. This cannot replace Guard,
 // change provider identity, install state, issue a permit or resume a queue.
 func (m *RecoveryManager) ConfigureAutomaticIncidentKey(public ed25519.PublicKey) error {
 	if m == nil || m.system == nil || len(public) != ed25519.PublicKeySize {
@@ -903,6 +906,7 @@ func (m *RecoveryManager) captureIncident(
 	return snap, nil
 }
 
+// PlanIncidentAck builds a reviewed single-source incident acknowledgment plan.
 func (m *RecoveryManager) PlanIncidentAck(ctx context.Context, source, actor string) (IncidentAckPlan, error) {
 	if m == nil || m.system == nil {
 		return IncidentAckPlan{}, ErrRecoveryRejected
@@ -924,6 +928,7 @@ func validateIncidentPlanWindow(plan IncidentAckPlan, approval AutomaticIncident
 	return nil
 }
 
+// AcknowledgeIncident applies a signed single-source incident acknowledgment.
 func (m *RecoveryManager) AcknowledgeIncident(ctx context.Context, plan IncidentAckPlan,
 	approval AutomaticIncidentApproval, actor string,
 ) error {
@@ -986,6 +991,7 @@ func (m *RecoveryManager) AcknowledgeIncident(ctx context.Context, plan Incident
 	return m.system.commitIncidentReceipt(ctx, snap.proof, receipt, snap.receipt)
 }
 
+// PlanScopedPromote builds a signed promotion plan for the verified source.
 func (m *RecoveryManager) PlanScopedPromote(ctx context.Context, source, actor string) (ScopedPromotePlan, error) {
 	if m == nil || m.system == nil {
 		return ScopedPromotePlan{}, ErrRecoveryRejected
@@ -1002,6 +1008,7 @@ func (m *RecoveryManager) PlanScopedPromote(ctx context.Context, source, actor s
 	}, nil
 }
 
+// PromoteScopedService activates only the signed source scope.
 func (m *RecoveryManager) PromoteScopedService(ctx context.Context, plan ScopedPromotePlan,
 	approval AutomaticIncidentApproval, actor string,
 ) error {
@@ -1110,7 +1117,7 @@ func (s *automaticService) commitPreparedIncidentReceipt(ctx context.Context, pr
 	return acknowledgeSystemReceipt(ctx, s.db, *receipt)
 }
 
-// A fresh Web administrator with live target management authority can stop
+// AbortIncidentCanary A fresh Web administrator with live target management authority can stop
 // immediately; abort never needs a private signing key or a replacement Guard.
 func (m *RecoveryManager) AbortIncidentCanary(ctx context.Context, source, actor string) error {
 	if m == nil || m.system == nil {
@@ -1878,7 +1885,7 @@ func (e *restrictedSourceHold) Unwrap() error {
 	return ErrNormalQueueStopped
 }
 
-// Existing Asynq admission middleware preserves task ID and business retry
+// RestrictedSourceWait Existing Asynq admission middleware preserves task ID and business retry
 // budget. This policy hold does not call the SQL wait recorder/finalizer and
 // cannot be obtained from a generic Redis/SQL/unknown protocol error.
 func RestrictedSourceWait(cause error) *AutomaticSourceWait {
@@ -1890,6 +1897,7 @@ func RestrictedSourceWait(cause error) *AutomaticSourceWait {
 	return &AutomaticSourceWait{Cause: cause, Delay: RestrictedScopeWaitDelay(held.source)}
 }
 
+// RestrictedScopeWaitDelay returns the bounded policy hold delay for a source.
 func RestrictedScopeWaitDelay(source string) time.Duration {
 	hash := fnv.New32a()
 	_, _ = hash.Write([]byte(source))
@@ -1932,6 +1940,7 @@ func (e *invalidAutomaticTaskShape) Unwrap() error {
 	return ErrRecoveryRejected
 }
 
+// RejectedAutomaticTaskShape classifies a rejected controlled-task shape.
 func RejectedAutomaticTaskShape(cause error) bool {
 	var rejected *invalidAutomaticTaskShape
 	return errors.As(cause, &rejected)
@@ -1947,7 +1956,7 @@ func AutomaticTaskShapeReason(cause error) string {
 	return "unknown_task_shape"
 }
 
-// Payload fields can refuse a delivery; they cannot broaden the signed scope,
+// ValidateAutomaticTaskShape Payload fields can refuse a delivery; they cannot broaden the signed scope,
 // select another run, manufacture a generation, request full re-fetch or choose
 // legacy reconciliation. Run/trigger are loaded from SQL before Claim.
 func ValidateAutomaticTaskShape(ctx context.Context, payload types.DataSourceSyncPayload) error {
@@ -1990,7 +1999,7 @@ func ValidateAutomaticTaskShape(ctx context.Context, payload types.DataSourceSyn
 	return nil
 }
 
-// Public diagnostics reveal availability and public KeyID through a signed
+// IncidentVerificationAvailable Public diagnostics reveal availability and public KeyID through a signed
 // plan only. A missing verification key never blocks ordinary APP startup.
 func (m *RecoveryManager) IncidentVerificationAvailable() bool {
 	return m != nil && m.system != nil && len(m.key) == ed25519.PublicKeySize

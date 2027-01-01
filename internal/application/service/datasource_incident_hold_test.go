@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
 	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
@@ -124,6 +125,27 @@ func incidentSQLSnapshot(t *testing.T, f *workerSourceIdentityFixture, source, r
 	require.NoError(t, f.db.Raw("SELECT to_jsonb(s)::text FROM sync_logs s WHERE id=?", run).
 		Scan(&result[1]).Error)
 	return result
+}
+
+// Admission commits the SQL reservation before the monitor observes it. Wait
+// for that real observation, rather than racing its one-time root CAS with
+// the first worker registration. This performs no claim or binding write.
+func incidentWaitReservedRun(t *testing.T, f *workerSourceIdentityFixture, run string) {
+	t.Helper()
+	var lastErr error
+	observed := assert.Eventually(t, func() bool {
+		key := strings.TrimSuffix(f.guard.PermitKey(), "permit") + "system_service"
+		raw, err := f.incidentRedis.Get(context.Background(), key).Bytes()
+		lastErr = err
+		var state struct {
+			CanaryRunID string `json:"canary_run_id"`
+		}
+		return err == nil && json.Unmarshal(raw, &state) == nil && state.CanaryRunID == run
+	}, 5*time.Second, 20*time.Millisecond, "monitor did not observe reserved run %s", run)
+	if !observed {
+		require.NoError(t, lastErr)
+		t.FailNow()
+	}
 }
 
 func TestIncidentProcessSyncForeignDeliveryNeverWritesEvenAfter24Hours(t *testing.T) {
@@ -229,6 +251,7 @@ func TestIncidentProcessSyncReservedRunPayloadTamperSkipsRetryWithoutClaim(t *te
 		feishusynccontrol.BindAutomaticSyncLogAdmission(web, f.source.ID, config, false), log)
 	require.NoError(t, err)
 	require.True(t, created)
+	incidentWaitReservedRun(t, f, log.ID)
 	before := incidentSQLSnapshot(t, f, f.source.ID, log.ID)
 	oldLog := &types.SyncLog{
 		DataSourceID: f.source.ID, TenantID: f.source.TenantID,
@@ -275,7 +298,7 @@ func TestIncidentProcessSyncReservedRunPayloadTamperSkipsRetryWithoutClaim(t *te
 // explicit PrincipalContextKey accepted from HTTP. The original worker remains
 // unchanged, and both views retain the DB-issued Claim and installed live guard.
 func incidentAssertWorkerReadView(
-	t *testing.T, f *workerSourceIdentityFixture, work, read context.Context, owner types.SyncExecution,
+	work, read context.Context, t *testing.T, f *workerSourceIdentityFixture, owner types.SyncExecution,
 ) {
 	t.Helper()
 	for _, ctx := range []context.Context{work, read} {
@@ -311,7 +334,7 @@ func incidentAssertWorkerReadView(
 
 // These are actual SQL/production guard checks, never a replacement guard.
 func incidentAssertPublicationFences(
-	t *testing.T, f *workerSourceIdentityFixture, ctx context.Context, owner types.SyncExecution,
+	ctx context.Context, t *testing.T, f *workerSourceIdentityFixture, owner types.SyncExecution,
 ) {
 	t.Helper()
 	var count int64
@@ -368,6 +391,7 @@ func incidentRealPublishedVerifiedHold(t *testing.T) (*workerSourceIdentityFixtu
 	)
 	require.NoError(t, err)
 	require.True(t, created)
+	incidentWaitReservedRun(t, f, log.ID)
 	execRepo := f.svc.syncLogRepo.(interfaces.SyncExecutionRepository)
 	work, handled, err := feishusynccontrol.PrepareAutomaticSourceExecution(
 		context.Background(), f.source.ID, log.ID, f.source.TenantID,
@@ -400,8 +424,8 @@ func incidentRealPublishedVerifiedHold(t *testing.T) (*workerSourceIdentityFixtu
 		TenantID: f.user.TenantID, UserID: f.user.ID, Role: types.TenantRoleOwner,
 	})
 	publishCtx = context.WithValue(publishCtx, types.UserIDContextKey, f.user.ID)
-	incidentAssertWorkerReadView(t, f, work, publishCtx, owner)
-	incidentAssertPublicationFences(t, f, publishCtx, owner)
+	incidentAssertWorkerReadView(work, publishCtx, t, f, owner)
+	incidentAssertPublicationFences(publishCtx, t, f, owner)
 	// A second real Claim cannot turn this active manual gen1 into gen2.
 	_, duplicate, err := execRepo.ClaimExecution(work, f.source.ID, log.ID, f.source.TenantID)
 	require.NoError(t, err)
@@ -439,8 +463,8 @@ func incidentRealPublishedVerifiedHold(t *testing.T) (*workerSourceIdentityFixtu
 	require.NoError(t, err)
 	require.EqualValues(t, 1, publication.Chunks)
 	require.EqualValues(t, 1, publication.Vectors)
-	incidentAssertWorkerReadView(t, f, work, publishCtx, owner)
-	incidentAssertPublicationFences(t, f, publishCtx, owner)
+	incidentAssertWorkerReadView(work, publishCtx, t, f, owner)
+	incidentAssertPublicationFences(publishCtx, t, f, owner)
 	types.AddLegacyReceipt(work, *publication)
 	finished := time.Now().UTC()
 	log.Status, log.FinishedAt = types.SyncLogStatusSuccess, &finished
@@ -577,6 +601,7 @@ func TestIncidentProcessSyncClaimedForeignRefusedAndManualCanaryRemainsGenOne(t 
 	)
 	require.NoError(t, err)
 	require.True(t, created)
+	incidentWaitReservedRun(t, f, reserved.ID)
 	execRepo := f.svc.syncLogRepo.(interfaces.SyncExecutionRepository)
 	work, handled, err := feishusynccontrol.PrepareAutomaticSourceExecution(
 		context.Background(), f.source.ID, reserved.ID, f.source.TenantID,

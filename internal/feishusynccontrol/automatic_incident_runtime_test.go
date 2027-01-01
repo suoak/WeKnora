@@ -420,7 +420,7 @@ func TestScopedRestartPreparedSplitSupersedesOnSecondRestartAndFencesLateOldCAS(
 				strings.Contains(string(raw), `"phase":"active"`) &&
 				strings.Contains(string(raw), `"incident_operation":"scoped_restart"`) &&
 				failAck.CompareAndSwap(true, false) {
-				tx.AddError(errors.New("controlled scoped_restart SQL ack failure"))
+				_ = tx.AddError(errors.New("controlled scoped_restart SQL ack failure"))
 			}
 		}
 	}))

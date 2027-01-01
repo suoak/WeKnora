@@ -41,6 +41,7 @@ func (r *SyncLogRepository) ReconcileOrphan(ctx context.Context, snapshot *types
 	return r.ReconcileOrphanWithGuard(ctx, snapshot, nil)
 }
 
+// ReconcileOrphanWithGuard checks the supplied guard inside the orphan finalization transaction.
 func (r *SyncLogRepository) ReconcileOrphanWithGuard(
 	ctx context.Context, snapshot *types.SyncLog, guard ReconcileOrphanGuard,
 ) (bool, error) {

@@ -142,6 +142,9 @@ local recoverable={automatic_asynq_consumer_consumer_absent=true,
  automatic_redis_ping_redis_timeout=true,automatic_redis_ping_context_deadline=true,
  automatic_asynq_inspection_redis_timeout=true,automatic_asynq_inspection_context_deadline=true}
 local priorOk,prior=pcall(cjson.decode,ARGV[6]);local nextOk,nextState=pcall(cjson.decode,ARGV[10])
+priorOk=priorOk and type(prior)=='table'
+if ARGV[6]~='' and not priorOk then return redis.error_reply('SYSTEM_PRIOR_STATE_INVALID') end
+if not nextOk or type(nextState)~='table' then return redis.error_reply('SYSTEM_MIGRATION_STATE_INVALID') end
 local operation=ARGV[18] or ''
 local manualAck=operation=='incident_ack'
 local scopedPromote=operation=='scoped_promote'

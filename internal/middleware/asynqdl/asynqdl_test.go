@@ -30,7 +30,7 @@ func TestDeadLetterFilterPreservesOriginalErrorAndCallbackPolicy(t *testing.T) {
 			callbacks, probes := 0, 0
 			middleware := MiddlewareWithFilter(repo, func(context.Context, *asynq.Task, error) {
 				callbacks++
-			}, func(ctx context.Context, task *asynq.Task, err error) bool {
+			}, func(_ context.Context, task *asynq.Task, err error) bool {
 				probes++
 				if err != original || task.Type() != "sync:test" {
 					t.Fatal("filter did not receive the original delivery")

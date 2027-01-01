@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -70,6 +71,37 @@ func archivedHeldTaskPublicRecovery(t *testing.T, budget int) {
 	})
 	require.NoError(t, err)
 	raw := m.system.c.Client
+	// Match production's wrapped control client before starting its sole
+	// serialized monitor. Keep the worker lease and 750ms permit alive while
+	// native Asynq schedules ordinary retries and the recovered delivery.
+	wrapped, transport := NewControlClient(raw.(*redis.Client))
+	require.NotNil(t, wrapped)
+	require.NotNil(t, transport)
+	m.system.c.Client = wrapped
+	var eventMu sync.Mutex
+	var events []Event
+	audit := m.system.c.Audit
+	m.system.c.Audit = func(event Event) error {
+		if event.Kind == "archived_held_task_recovery" {
+			eventMu.Lock()
+			events = append(events, event)
+			eventMu.Unlock()
+		}
+		return audit(event)
+	}
+	monitorCtx, cancelMonitor := context.WithCancel(context.Background())
+	monitorDone := make(chan struct{})
+	go func() {
+		defer close(monitorDone)
+		m.controller.Run(monitorCtx)
+	}()
+	t.Cleanup(func() {
+		cancelMonitor()
+		<-monitorDone
+		m.system.c.Audit = audit
+		m.system.c.Client = raw
+		_ = wrapped.Close()
+	})
 	client := asynq.NewClientFromRedisClient(raw)
 	inspector := asynq.NewInspectorFromRedisClient(raw)
 	id := "original-held-" + uuid.NewString()
@@ -90,24 +122,14 @@ func archivedHeldTaskPublicRecovery(t *testing.T, budget int) {
 		Queue: before.Queue, TaskID: id, SourceID: f.source.ID,
 		RunID: log.ID, TenantID: f.tenant.ID, LastFailedAt: before.LastFailedAt,
 	}
-	// Match the actual container wiring, including its bounded control wrapper.
-	wrapped, _ := NewControlClient(raw.(*redis.Client))
-	m.system.c.Client = wrapped
-	defer func() { m.system.c.Client = raw; _ = wrapped.Close() }()
 	require.Error(t, m.RecoverArchivedHeldTask(web, f.owner.ID, request), "verified hold is not scoped promote")
 	require.Zero(t, claimed.Load())
 	plan, err := m.PlanScopedPromote(web, f.source.ID, f.owner.ID)
 	require.NoError(t, err)
 	require.NoError(t, m.PromoteScopedService(web, plan, signScopedForTest(t, m, private, plan), f.owner.ID))
-	var events []Event
-	audit := m.system.c.Audit
-	m.system.c.Audit = func(event Event) error {
-		if event.Kind == "archived_held_task_recovery" {
-			events = append(events, event)
-		}
-		return audit(event)
-	}
-	defer func() { m.system.c.Audit = audit }()
+	require.Eventually(t, func() bool {
+		return raw.Exists(context.Background(), m.controller.Guard.PermitKey()).Val() == 1
+	}, 5*time.Second, 20*time.Millisecond, "the real scoped controller must renew before redelivery")
 	require.NoError(t, m.RecoverArchivedHeldTask(web, f.owner.ID, request))
 	require.Eventually(t, func() bool {
 		info, read := inspector.GetTaskInfo(request.Queue, id)
@@ -120,9 +142,12 @@ func archivedHeldTaskPublicRecovery(t *testing.T, budget int) {
 	require.Equal(t, before.MaxRetry, after.MaxRetry)
 	require.Equal(t, before.Retried, after.Retried)
 	require.EqualValues(t, 1, claimed.Load())
-	require.Len(t, events, 2)
-	require.Contains(t, events[0].Reason, `"outcome":"requested"`)
-	require.Contains(t, events[1].Reason, `"outcome":"queued"`)
+	eventMu.Lock()
+	recorded := append([]Event(nil), events...)
+	eventMu.Unlock()
+	require.Len(t, recorded, 2)
+	require.Contains(t, recorded[0].Reason, `"outcome":"requested"`)
+	require.Contains(t, recorded[1].Reason, `"outcome":"queued"`)
 	require.Error(t, m.RecoverArchivedHeldTask(web, f.owner.ID, request), "an already-run task is never reissued")
 	require.EqualValues(t, 1, claimed.Load())
 }
@@ -141,11 +166,11 @@ func (f *archivedInspectorFault) GetTaskInfo(string, string) (*asynq.TaskInfo, e
 	if f.fault == "redis_error" {
 		return nil, errors.New("synthetic inspector connection unavailable")
 	}
-	copy := *f.info
+	observed := *f.info
 	if f.fault == "changed_time" && f.reads == 2 {
-		copy.LastFailedAt = copy.LastFailedAt.Add(time.Second)
+		observed.LastFailedAt = observed.LastFailedAt.Add(time.Second)
 	}
-	return &copy, nil
+	return &observed, nil
 }
 
 func (f *archivedInspectorFault) RunTask(string, string) error {
