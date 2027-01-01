@@ -201,6 +201,67 @@ func TestOrdinaryProofFailureRevocationAndLimits(t *testing.T) {
 	}
 }
 
+func TestOrdinaryProofWindowQualificationNeverCreatesCompleteCredit(t *testing.T) {
+	for _, mode := range []string{
+		"mixed_page", "focused_read", "directory_next_page", "failed", "truncated", "incomplete",
+		"partial_failures", "omitted_for_budget",
+		"mode_fallbacks", "rerank_degraded", "coverage_incomplete", "coverage_timeout", "acl_denied",
+		"metadata_only", "ambiguous_namespace", "missing_type", "proxy", "no_strict_scope", "held_denial",
+	} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				root, _, _, _, _, _, _, _ := answerRefsScopedFixture(t)
+				if mode == "no_strict_scope" {
+					root = context.Background()
+				}
+				e := newTestEngine(t, &mockChat{})
+				e.SetSteerSink(&ordinaryWindowSteer{started: time.Now(), at: 1000 * time.Second})
+				search, read := requiredReadReserveSearch(), requiredReadReserveRead()
+				read.Result.Data["total_chunks"] = 2
+				read.Result.Data["next_offset"] = 1
+				switch mode {
+				case "focused_read":
+					read.Result.Data["focus_chunk_id"] = "search-chunk"
+				case "directory_next_page":
+					read.Name = agenttools.ToolListDocuments
+					read.Result.Data = map[string]any{"display_type": "document_info", "next_page": 2}
+				case "failed":
+					read.Result.Success = false
+				case "metadata_only":
+					delete(read.Result.Data, "chunks")
+				case "ambiguous_namespace":
+					read.Result.Data["chunks"].([]map[string]any)[0]["knowledge_base_id"] = "another-kb"
+				case "missing_type":
+					delete(read.Result.Data["chunks"].([]map[string]any)[0], "chunk_type")
+				case "proxy":
+					read.Target = &types.ToolCallTarget{Name: agenttools.ToolReadDocument}
+				case "mixed_page", "no_strict_scope", "held_denial":
+				default:
+					read.Result.Data[mode] = true
+				}
+				state := &types.AgentState{RoundSteps: []types.AgentStep{{ToolCalls: []types.ToolCall{read, search}}}}
+				p := &retrievalProgress{started: time.Now(), phase: retrievalPhaseRetrieve}
+				if mode == "held_denial" {
+					p.accessDenied = access.ErrForbidden
+				}
+				turn := &turnExecution{parent: root, state: state, retrieval: p}
+				ctx := context.WithValue(root, turnExecutionKey{}, turn)
+				_, window := e.ordinaryAnswerContext(ctx, root, p, "s", "m")
+				if window != nil {
+					defer window.Close()
+				}
+				if mode == "mixed_page" || mode == "focused_read" || mode == "directory_next_page" {
+					require.NotNil(t, window, "a returned page is eligible only for provisional same-stream body")
+				} else {
+					require.Nil(t, window, "uncertain results cannot acquire this additional answer window")
+				}
+				require.False(t, p.completeSearchEvidence)
+				require.False(t, completedRetrievalRequests(state))
+			})
+		})
+	}
+}
+
 func runOrdinaryProofWindow(t *testing.T, mode string) {
 	t.Helper()
 	root, scope, _, members, _, _, _, _ := answerRefsScopedFixture(t)
