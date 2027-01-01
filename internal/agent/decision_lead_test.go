@@ -87,10 +87,7 @@ func (m *decisionLeadChat) ChatStream(ctx context.Context, messages []chat.Messa
 			{ResponseType: types.ResponseTypeAnswer, Content: "Complete.", Done: true, FinishReason: "stop"},
 		}})
 	}
-	for _, message := range messages {
-		if message.Content != generationDecisionPrompt {
-			continue
-		}
+	if decisionLeadRequest(messages) {
 		m.decisions++
 		m.decisionAt, m.decisionEnd = time.Now(), time.Time{}
 		m.decisionEnd, _ = ctx.Deadline()
@@ -105,6 +102,10 @@ func (m *decisionLeadChat) ChatStream(ctx context.Context, messages []chat.Messa
 		case "decision_timeout":
 			<-ctx.Done()
 			return nil, ctx.Err()
+		case "ignore_parent":
+			time.Sleep(60 * time.Second) // Deliberately ignore the actual child AND parent cancellation.
+			synctest.Wait()              // Settle the real parent timer before observing its error at the exact ceiling.
+			return nil, context.DeadlineExceeded
 		}
 		if err := decisionLeadWait(ctx, 7697*time.Millisecond); err != nil {
 			return nil, err
@@ -115,6 +116,9 @@ func (m *decisionLeadChat) ChatStream(ctx context.Context, messages []chat.Messa
 	m.ordinary++
 	m.starts = append(m.starts, time.Now())
 	if m.ordinary > len(m.rounds) {
+		if m.mode == "anomaly_required" && m.ordinary == len(m.rounds)+2 {
+			return reply(plainAnswerResponse(decisionLeadBody))
+		}
 		if m.mode == "history_partial" {
 			return nil, access.ErrForbidden // Required work still has to run; no cached-body fallback.
 		}
@@ -160,6 +164,17 @@ func runDecisionLead(t *testing.T, mode string, constant bool, parentLimit time.
 		for i := time.Duration(0); i < 6; i++ {
 			base := i * 35000
 			m.rounds = append(m.rounds, decisionLeadRound{base + 1306, base + 16000, base + 25000, base + 35000})
+		}
+	}
+	if mode == "anomaly_required" || mode == "ignore_parent" {
+		end := time.Duration(130000)
+		if mode == "ignore_parent" {
+			end = 140000
+		}
+		m.rounds = []decisionLeadRound{
+			{1306, 16000, 25000, 35000},
+			{36306, 51000, 60000, 70000},
+			{71306, 100000, 120000, end},
 		}
 	}
 	e := newTestEngine(t, m, withMaxIterations(20))
@@ -399,4 +414,86 @@ func TestDecisionLeadFinalGenerationStillHitsParentCeiling(t *testing.T) {
 		require.Equal(t, decisionLeadBody, r.body)
 		require.Equal(t, 1, r.done)
 	})
+}
+
+func TestDecisionLeadOutlierStillRunsNecessaryOrdinaryWork(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := runDecisionLead(t, "anomaly_required", false, 300*time.Second)
+		require.NoError(t, r.err)
+		// The third cost jumps from 35s to 60s. Its conservative forecast
+		// cannot fit two costs now; that uncertainty cannot refuse the task.
+		require.Zero(t, r.model.decisions)
+		require.Zero(t, r.model.final)
+		require.Equal(t, 5, r.model.ordinary)
+		require.Equal(t, 7, r.successes)
+		require.Equal(t, r.model.start.Add(137697*time.Millisecond), r.requiredAt)
+		require.Equal(t, r.model.start.Add(147697*time.Millisecond), r.requiredEnd)
+		require.NoError(t, r.toolErr)
+		require.True(t, r.state.IsComplete)
+		require.Equal(t, decisionLeadBody, r.state.FinalAnswer)
+		require.Equal(t, decisionLeadBody, r.body)
+		require.Equal(t, 1, r.done)
+	})
+}
+
+func TestDecisionLeadIgnoringDecisionStillHitsRealParent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := runDecisionLead(t, "ignore_parent", false, 200*time.Second)
+		require.ErrorIs(t, r.err, context.DeadlineExceeded)
+		require.Equal(t, 3, r.model.ordinary)
+		require.Equal(t, 1, r.model.decisions)
+		require.Equal(t, r.model.start.Add(140*time.Second), r.model.decisionAt)
+		require.Equal(t, r.model.start.Add(160653*time.Millisecond), r.model.decisionEnd)
+		require.Equal(t, r.model.start.Add(200*time.Second), time.Now())
+		require.False(t, time.Now().Before(r.model.decisionEnd), "the provider actually ignored its child deadline")
+		require.Zero(t, r.model.final)
+		require.Empty(t, r.body)
+		require.Zero(t, r.done)
+		require.False(t, r.state.IsComplete)
+		require.Empty(t, r.state.FinalAnswer)
+		require.Equal(t, "parent", r.state.LifecycleFailure.DeadlineOrigin)
+	})
+}
+
+// Match only the current request's exact control prompt. A live transcript
+// containing an earlier prompt must not misclassify an ordinary model call.
+func decisionLeadRequest(messages []chat.Message) bool {
+	return len(messages) > 0 && messages[len(messages)-1].Role == "user" &&
+		messages[len(messages)-1].Content == generationDecisionPrompt
+}
+
+type decisionLeadStallChat struct {
+	*reserveRegressionChat
+	ignore                       bool
+	decisions                    int
+	decisionAt, decisionDeadline time.Time
+}
+
+func (m *decisionLeadStallChat) ChatStream(ctx context.Context, messages []chat.Message,
+	opts *chat.ChatOptions,
+) (<-chan types.StreamResponse, error) {
+	if !decisionLeadRequest(messages) {
+		return m.reserveRegressionChat.ChatStream(ctx, messages, opts)
+	}
+	m.decisions++
+	m.decisionAt, m.decisionDeadline = m.clock.Now(), time.Time{}
+	m.decisionDeadline, _ = ctx.Deadline()
+	if m.ignore {
+		m.clock.Advance(60 * time.Second)
+	} else {
+		m.clock.Advance(m.decisionDeadline.Sub(m.clock.Now()))
+	}
+	return nil, context.DeadlineExceeded
+}
+
+func TestDecisionLeadControlPromptIsCurrentRequestOnly(t *testing.T) {
+	for _, messages := range [][]chat.Message{
+		nil,
+		{{Role: "user", Content: generationDecisionPrompt}, {Role: "user", Content: "new required work"}},
+		{{Role: "system", Content: generationDecisionPrompt}},
+		{{Role: "user", Content: generationDecisionPrompt + " "}},
+	} {
+		require.False(t, decisionLeadRequest(messages))
+	}
+	require.True(t, decisionLeadRequest([]chat.Message{{Role: "user", Content: generationDecisionPrompt}}))
 }

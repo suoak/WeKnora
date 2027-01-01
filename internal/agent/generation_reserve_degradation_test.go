@@ -118,17 +118,14 @@ func TestGenerationReserveDecisionTimeoutFailsClosed(t *testing.T) {
 				clock := newVirtualClock()
 				start := clock.Now()
 				legacy := &reserveRegressionChat{mockChat: &mockChat{}, clock: clock}
-				for i := 0; i < 4; i++ {
+				for i := 0; i < 3; i++ {
 					legacy.responses = append(legacy.responses, retrievalToolResponse("s",
 						"search_knowledge", `{"query":"lead"}`))
 				}
 				legacy.responses = append(legacy.responses, plainAnswerResponse("must not fabricate completion"))
-				bounded := &boundedReserveChat{reserveRegressionChat: legacy, stall: true}
+				bounded := &decisionLeadStallChat{reserveRegressionChat: legacy, ignore: ignoresDeadline}
 				e := newTestEngine(t, bounded, withMaxIterations(60))
 				e.now = clock.Now
-				if ignoresDeadline {
-					e.chatModel = legacy
-				}
 				search := newResultSequenceTool("search_knowledge", generationWorkflowSearchData)
 				search.onCall = func(int) { clock.Advance(35 * time.Second) }
 				registerGenerationDefaultTools(e, search)
@@ -139,18 +136,23 @@ func TestGenerationReserveDecisionTimeoutFailsClosed(t *testing.T) {
 				require.Error(t, err)
 				require.False(t, s.IsComplete)
 				require.Empty(t, s.FinalAnswer)
-				require.Equal(t, 4, search.count())
+				require.Equal(t, 3, search.count())
+				require.Equal(t, 3, legacy.ordinary)
+				require.Equal(t, 1, bounded.decisions, "one exact-current-prompt decision, with no retry")
+				require.Equal(t, start.Add(105*time.Second), bounded.decisionAt)
+				require.Equal(t, start.Add(142500*time.Millisecond), bounded.decisionDeadline)
 				require.Zero(t, legacy.final)
 				if !ignoresDeadline {
-					require.Equal(t, 1, bounded.decisions)
 					require.Equal(t, bounded.decisionDeadline, clock.Now())
 					require.True(t, clock.Now().Before(start.Add(retrievalTurnBudget)))
-					require.Equal(t, "retrieval_deadline", s.LifecycleFailure.StopReason)
-					require.Equal(t, "retrieval_child", s.LifecycleFailure.DeadlineOrigin)
 				} else {
-					require.Equal(t, 5, legacy.ordinary)
-					require.Equal(t, start.Add(200*time.Second), clock.Now())
+					require.Equal(t, start.Add(165*time.Second), clock.Now())
+					require.Equal(t, 60*time.Second, clock.Now().Sub(bounded.decisionAt))
+					require.True(t, clock.Now().After(bounded.decisionDeadline))
+					require.True(t, clock.Now().Before(start.Add(200*time.Second)))
 				}
+				require.Equal(t, "retrieval_deadline", s.LifecycleFailure.StopReason)
+				require.Equal(t, "retrieval_child", s.LifecycleFailure.DeadlineOrigin)
 			})
 	}
 }

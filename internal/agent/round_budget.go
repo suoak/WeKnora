@@ -15,8 +15,11 @@ var errRetrievalRoundBudget = fmt.Errorf("retrieval deadline reached before the 
 // retrievalRoundBudget is a per-turn scheduling estimate, never source proof or
 // task-completion credit. Original deadlines still bound every actual call.
 type retrievalRoundBudget struct {
-	longest time.Duration
-	epoch   uint64
+	longest  time.Duration
+	previous time.Duration
+	growth   time.Duration
+	samples  int
+	epoch    uint64
 }
 
 // New steering invalidates the prior decision, not the turn's authority or deadlines.
@@ -25,24 +28,32 @@ func (g *loopGuards) resetGenerationDecision() {
 	g.retrieval.reserveDecisionDone = false
 	g.retrieval.decisionDeadline = time.Time{}
 	g.retrieval.completeSearchEvidence = false
-	g.roundBudget.longest = 0
-	g.roundBudget.epoch++
+	g.roundBudget = retrievalRoundBudget{epoch: g.roundBudget.epoch + 1}
 }
 
 func (b *retrievalRoundBudget) observe(elapsed time.Duration) {
+	if elapsed <= 0 {
+		return
+	}
+	if b.samples > 0 {
+		b.growth = max(b.growth, elapsed-b.previous)
+	}
 	b.longest = max(b.longest, elapsed)
+	b.previous = elapsed
+	b.samples = min(b.samples+1, 2)
 }
 
-// budgetNextRetrievalRound leaves the complete-search reserve policy intact.
-// Without that credit, a slow ordinary call must leave room for the existing
-// required-work decision, whose call and selected tools share half the remaining
-// retrieval window. Reserving two observed round costs after the next ordinary
-// round requires three costs now. This is admission, not a deadline extension.
+// budgetNextRetrievalRound can admit the existing required-work decision before
+// the fixed reserve. Its call and selected tools share half the remaining
+// retrieval window. Leaving two round costs after another ordinary round needs
+// three costs now. Complete-search runs also account for observed cost growth:
+// waiting for the fixed reserve can strand required work in a very short slice.
+// This estimates scheduling cost, never task completion or source authority.
 func (e *AgentEngine) budgetNextRetrievalRound(state *types.AgentState, guards *loopGuards,
 	now time.Time,
 ) (bool, error) {
 	p, budget := &guards.retrieval, &guards.roundBudget
-	if !p.active() || p.completeSearchEvidence || budget.longest <= 0 ||
+	if !p.active() || budget.longest <= 0 ||
 		!p.overallDeadline().After(p.retrievalDeadline()) ||
 		p.budgets.resolved().synthesis >= p.retrievalDeadline().Sub(p.started) ||
 		!e.generationReserveAllowsTools() {
@@ -52,6 +63,14 @@ func (e *AgentEngine) budgetNextRetrievalRound(state *types.AgentState, guards *
 		return false, p.accessDenied
 	}
 	cost := max(budget.longest, p.budgets.resolved().synthesis/2)
+	if p.completeSearchEvidence {
+		// Two completed rounds distinguish a cost trend from startup latency.
+		// Search-only surfaces retain their existing direct-generation reserve.
+		if budget.samples < 2 || !e.generationReserveHasFollowupTools() {
+			return false, nil
+		}
+		cost = max(cost, budget.longest+budget.growth)
+	}
 	remaining := p.retrievalDeadline().Sub(now)
 	if remaining <= 0 {
 		return false, errRetrievalRoundBudget
