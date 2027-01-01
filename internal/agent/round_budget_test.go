@@ -160,6 +160,10 @@ func TestRoundBudgetQA720MixedBatchPreservesIndependentGeneration(t *testing.T) 
 	require.True(t, state.IsComplete)
 	require.Equal(t, "verified live transcript summary", state.FinalAnswer)
 	require.Equal(t, 5, model.ordinary)
+	require.Equal(t, []time.Time{
+		model.start, model.start.Add(13637 * time.Millisecond), model.start.Add(32881 * time.Millisecond),
+		model.start.Add(53254 * time.Millisecond), model.start.Add(79300 * time.Millisecond),
+	}, model.starts)
 	require.Equal(t, 1, model.decisions)
 	require.False(t, model.creditAtDecision, "round scheduling must not restore mixed-batch evidence credit")
 	require.Equal(t, 1, model.final)
@@ -186,7 +190,7 @@ func TestRoundBudgetQA720MixedBatchPreservesIndependentGeneration(t *testing.T) 
 }
 
 func TestRoundBudgetIncompleteEvidenceCannotBuyGeneration(t *testing.T) {
-	for _, mode := range []string{"pagination", "failed", "missing_read_body"} {
+	for _, mode := range []string{"pagination", "failed", "missing_read_body", "short_page", "focused_read"} {
 		t.Run(mode, func(t *testing.T) {
 			e, model, registered := newRoundBudgetFixture(t)
 			search := registered[agenttools.ToolSearchKnowledge]
@@ -206,11 +210,24 @@ func TestRoundBudgetIncompleteEvidenceCannotBuyGeneration(t *testing.T) {
 					return map[string]any{"knowledge_id": "reserve-doc"}
 				}
 			}
+			if mode == "short_page" || mode == "focused_read" {
+				registered[agenttools.ToolReadDocument].dataFor = func(int) map[string]any {
+					data := requiredReadReserveRead().Result.Data
+					if mode == "short_page" {
+						data["total_chunks"] = 2
+					} else {
+						data["focus_chunk_id"] = "search-chunk"
+					}
+					return data
+				}
+			}
 			state, err := e.executeLoop(context.Background(), &types.AgentState{}, "finish required work",
 				emptyMessages(), nil, "s", "m")
 			require.ErrorContains(t, err, "ordinary retrieval round cannot fit")
 			require.False(t, state.IsComplete)
 			require.Empty(t, state.FinalAnswer)
+			require.NotNil(t, state.LifecycleFailure)
+			require.Equal(t, "execution_error", state.LifecycleFailure.Code, "budget refusal is not revocation")
 			require.Equal(t, 7, model.ordinary, "no eighth ordinary request with only 3.452s left")
 			require.Zero(t, model.decisions)
 			require.Zero(t, model.final)
@@ -220,7 +237,9 @@ func TestRoundBudgetIncompleteEvidenceCannotBuyGeneration(t *testing.T) {
 
 func TestRoundBudgetRequiredDecisionAndLiveDenials(t *testing.T) {
 	for _, mode := range []string{
-		"read", "read_partial", "read_failed", "read_late", "error", "late", "cancel", "denial", "publication_denied",
+		"read", "read_partial", "read_failed", "read_late", "read_metadata",
+		"read_coverage", "read_rerank", "read_acl_data",
+		"error", "late", "cancel", "denial", "publication_denied",
 	} {
 		t.Run(mode, func(t *testing.T) {
 			e, model, registered := newRoundBudgetFixture(t)
@@ -239,6 +258,14 @@ func TestRoundBudgetRequiredDecisionAndLiveDenials(t *testing.T) {
 						result.Success, result.Error = false, "required read failed"
 					case "read_late":
 						model.clock.Advance(model.decisionEnd.Sub(model.clock.Now()) + time.Nanosecond)
+					case "read_metadata":
+						result.Data = map[string]any{"knowledge_id": "reserve-doc", "content": "detail"}
+					case "read_coverage":
+						result.Data["coverage_incomplete"] = true
+					case "read_rerank":
+						result.Data["rerank_outcome"] = "model_error"
+					case "read_acl_data":
+						result.Data["acl_denied"] = true
 					}
 				}
 				return result, err
@@ -339,4 +366,24 @@ func TestRoundBudgetKeepsOriginalParentAndPhaseLimits(t *testing.T) {
 	require.LessOrEqual(t, model.finalDeadline.Sub(model.finalAt), retrievalSynthesisBudget)
 	require.Equal(t, 1, model.decisions)
 	require.Equal(t, 1, model.final)
+}
+
+func TestRoundBudgetDoesNotOpenAlreadyStarvedDecision(t *testing.T) {
+	e, model, registered := newRoundBudgetFixture(t)
+	search := registered[agenttools.ToolSearchKnowledge]
+	finish := search.onCall
+	search.onCall = func(call int) {
+		finish(call)
+		if call == 4 {
+			model.clock.Advance(model.start.Add(176548 * time.Millisecond).Sub(model.clock.Now()))
+		}
+	}
+	state, err := e.executeLoop(context.Background(), &types.AgentState{}, "finish required work",
+		emptyMessages(), nil, "s", "m")
+	require.ErrorContains(t, err, "ordinary retrieval round cannot fit")
+	require.False(t, state.IsComplete)
+	require.Empty(t, state.FinalAnswer)
+	require.Equal(t, 3, model.ordinary)
+	require.Zero(t, model.decisions, "a bounded child is not permission to open a starved decision")
+	require.Zero(t, model.final, "time alone cannot bypass the necessary-work decision")
 }

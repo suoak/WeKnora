@@ -41,6 +41,26 @@ not activate this earlier decision policy. The decision lead must lie after
 retrieval start; a generation budget larger than retrieval cannot preempt the
 first ordinary follow-up round.
 
+Mixed batches and uncertain results still never acquire complete-search credit.
+An independent ordinary-round admission uses the longest completed ordinary
+round, with half a synthesis budget as a conservative cost floor. If another
+ordinary round would leave insufficient room for the existing half-window
+required-work decision, known successful, non-degraded retrieval requests enter
+that decision instead. This is not direct final-generation admission: the marker
+and any selected necessary tools retain all their existing checks. Reads on this
+new path must return a whole first-page envelope, not focused or partial content.
+Known failed, partial or missing results keep an ordinary followup while one
+fits; otherwise admission fails without another provider request or
+cached-evidence synthesis.
+If even the bounded decision cannot fit its observed cost, admission also fails
+instead of opening that decision or skipping it. Short caller windows and a
+synthesis budget at least as long as retrieval keep their existing scheduling.
+New user instructions reset this scheduling estimate. External tool surfaces,
+parent cancellation, live authorization and all original budgets stay unchanged.
+Complete-search credit keeps its original reserve policy. Observed round cost
+is a scheduling estimate, not a guarantee about the next provider call; the
+unchanged child and parent deadlines still govern a slower decision or tool.
+
 The synthesis budget start/end diagnostics record only relative milliseconds,
 the effective limiting boundary (`synthesis`, `overall` or `parent`), and timeout
 or cancellation disposition. The terminal's existing synthesis failure category
