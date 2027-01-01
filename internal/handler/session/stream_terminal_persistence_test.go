@@ -56,6 +56,8 @@ func TestStreamTerminalSafeScopedPersistence(t *testing.T) {
 	for _, reason := range []string{"stop", "length", "content_filter"} {
 		t.Run(reason, func(t *testing.T) {
 			h, root, s, messages, _, _, _ := scopedStreamFixture(t)
+			// Production middleware binds the assistant's request ID before Execute.
+			root = context.WithValue(root, types.RequestIDContextKey, s.assistantMessage.RequestID)
 			docs := h.knowledgeService.(streamProofDocuments)
 			kbs := h.knowledgebaseService.(streamProofKBs)
 			ws, err := access.WebWorkspaceAccessFromContext(root)
@@ -66,6 +68,9 @@ func TestStreamTerminalSafeScopedPersistence(t *testing.T) {
 			require.NoError(t, scope.CheckDocument(root, docs.row))
 			root, err = scope.Context(root)
 			require.NoError(t, err)
+			requestID, ok := types.RequestIDFromContext(root)
+			require.True(t, ok)
+			require.Equal(t, s.assistantMessage.RequestID, requestID)
 			s.asyncCtx = root
 			s.setKnowledgeEvidenceProvider(scope.EvidenceSnapshot)
 			h.messageService = streamTerminalMessages{ordinaryProgressMessages{messages}}
@@ -84,6 +89,14 @@ func TestStreamTerminalSafeScopedPersistence(t *testing.T) {
 			state, err := engine.Execute(root, "s", "m", "question", nil)
 			require.NoError(t, err)
 			require.True(t, state.IsComplete)
+			require.Len(t, model.opts, 1)
+			require.Equal(t, "  ok ", state.FinalAnswer)
+			require.NotNil(t, state.UsageSettlement)
+			require.True(t, state.UsageSettlement.Matches("s", "m", requestID))
+			require.NotNil(t, handler.usageSettlement, "the real completion must pass the request binding gate")
+			require.True(t, handler.usageSettlement.Matches("s", "m", requestID))
+			require.Equal(t, state.UsageSettlement.TurnID, handler.usageSettlement.TurnID)
+			require.Equal(t, state.FinalAnswer, s.assistantMessage.Content)
 			h.completeStreamAssistantMessage(root, s, "", "")
 			require.Nil(t, s.getFailureTerminal())
 			require.Equal(t, 1, messages.messageUpdates)
@@ -96,9 +109,16 @@ func TestStreamTerminalSafeScopedPersistence(t *testing.T) {
 			frames, _, err := store.GetEvents(root, "s", "m", 0)
 			require.NoError(t, err)
 			var published strings.Builder
+			var thinking strings.Builder
 			done, complete := 0, 0
 			for _, frame := range frames {
+				require.NotContains(t, frame.Content, "private")
+				if frame.Type != types.ResponseTypeThinking {
+					require.NotContains(t, frame.Content, "inner")
+				}
 				switch frame.Type {
+				case types.ResponseTypeThinking:
+					thinking.WriteString(frame.Content)
 				case types.ResponseTypeAnswer:
 					published.WriteString(frame.Content)
 					if frame.Done {
@@ -108,6 +128,7 @@ func TestStreamTerminalSafeScopedPersistence(t *testing.T) {
 					complete++
 				}
 			}
+			require.Equal(t, "inner", thinking.String(), "inline reasoning uses only the thinking channel")
 			require.Equal(t, messages.row.Content, published.String())
 			require.Equal(t, 1, done)
 			require.Equal(t, 1, complete)
