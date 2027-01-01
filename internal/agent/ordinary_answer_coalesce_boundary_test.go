@@ -36,9 +36,10 @@ func TestOrdinaryAnswerCoalesceTimerAndRejection(t *testing.T) {
 				var body strings.Builder
 				calls := 0
 				var rejected error
-				if mode == "revoked" {
+				switch mode {
+				case "revoked":
 					rejected = access.ErrForbidden
-				} else if mode == "unknown_write" {
+				case "unknown_write":
 					rejected = errors.New("synthetic write acknowledgement unknown")
 				}
 				e.eventBus.On(event.EventAgentFinalAnswer, func(work context.Context, evt event.Event) error {
@@ -62,9 +63,10 @@ func TestOrdinaryAnswerCoalesceTimerAndRejection(t *testing.T) {
 				synctest.Wait()
 				require.Equal(t, "first", body.String())
 				require.Equal(t, 1, calls)
-				if mode == "stop" {
+				switch mode {
+				case "stop":
 					stop()
-				} else if mode == "pending_input" {
+				case "pending_input":
 					window.Reject(answerwindow.ErrPendingInput)
 				}
 				time.Sleep(81 * time.Millisecond)
