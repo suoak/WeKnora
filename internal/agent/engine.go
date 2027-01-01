@@ -537,7 +537,8 @@ func (e *AgentEngine) withinIterationBudget(round int) bool {
 // spinning without ever finishing: empty answers, the same answer repeated,
 // and rounds cut off at the completion-token cap.
 type loopGuards struct {
-	retrieval retrievalProgress
+	retrieval   retrievalProgress
+	roundBudget retrievalRoundBudget
 	// emptyRetries counts nudges sent after a stop with no content.
 	emptyRetries int
 	// consecutiveSameContent counts plain rounds that repeated the previous
@@ -859,7 +860,7 @@ loop:
 		if state.IsComplete {
 			break loop
 		}
-		if event.IsPublicationFailure(iterErr) && !event.IsUncommittedPhaseDeadline(iterErr) {
+		if blocksAgentRecovery(iterErr) {
 			return state, iterErr
 		}
 		if iterErr != nil && turn.synthesis != synthesisIdle {
@@ -873,9 +874,10 @@ loop:
 			}
 			return state, iterErr
 		}
-		if iterErr != nil && guards.retrieval.reserveDecisionDone {
-			// An unsuccessful required-tool decision never authorizes fallback
-			// over the old search bodies, even if the provider ignored its timer.
+		if iterErr != nil && (guards.retrieval.reserveDecisionDone || errors.Is(iterErr, errRetrievalRoundBudget)) {
+			// A refused ordinary round or failed required-tool decision never
+			// authorizes fallback over cached bodies, even if a provider ignored
+			// its timer.
 			return state, iterErr
 		}
 		if budgetExpired && guards.retrieval.active() {
@@ -1027,7 +1029,7 @@ func retrievalSynthesisPrompt(reason retrievalStopReason) string {
 	case retrievalStopMaxIterations:
 		stop = "New retrieval stopped at the agent iteration limit. "
 	case retrievalStopGenerationReserve:
-		stop = "The remaining turn budget is reserved for one final generation from the completed search evidence. "
+		stop = "The remaining turn budget is reserved for one final generation from the verified live transcript. "
 	case retrievalStopAccessDenied:
 		stop = "New retrieval stopped because a source authorization check denied access. "
 	case retrievalStopCoverageTimeout:
@@ -1090,6 +1092,13 @@ const generationDecisionPrompt = "Decide whether any further tool work is requir
 	"If so, call the necessary tools now. Otherwise, only if the verified evidence independently " +
 	"satisfies the task and no required step remains, respond exactly GENERATION_READY. " +
 	"Do not answer the task or claim an unperformed action succeeded."
+
+// A typed denial must survive both provider recovery and the outer deadline
+// check, even when a retry or a failed publication also reports a timeout.
+func blocksAgentRecovery(err error) bool {
+	return isNonTimeoutAccessDenied(err) ||
+		(event.IsPublicationFailure(err) && !event.IsUncommittedPhaseDeadline(err))
+}
 
 type retrievalDecisionFailure struct{ cause error }
 
@@ -1194,10 +1203,17 @@ func (e *AgentEngine) runReActIteration(
 	// call), so the very next LLM call sees the user's addition.
 	injected := e.drainSteerMessages(ctx, state, messagesPtr, sessionID, assistantMessageID)
 	decisionRound := false
+	roundBudgetDecision := false
 	if injected > 0 {
-		guards.retrieval.reserveFollowupDone = false
-		guards.retrieval.completeSearchEvidence = false
+		guards.resetGenerationDecision()
 	}
+	budgetStart, budgetEpoch := e.currentTime(), guards.roundBudget.epoch
+	defer func() {
+		if !decisionRound && retErr == nil && outcome == iterOutcomeNext && guards.retrieval.active() &&
+			guards.roundBudget.epoch == budgetEpoch {
+			guards.roundBudget.observe(e.currentTime().Sub(budgetStart))
+		}
+	}()
 	if injected == 0 && guards.retrieval.reserveFollowupDone {
 		guards.retrieval.markStop(e.currentTime(), retrievalStopGenerationReserve)
 		return iterOutcomeSynthesize, nil
@@ -1232,6 +1248,29 @@ func (e *AgentEngine) runReActIteration(
 
 	// 1. Think: Call LLM with function calling (includes retry + graceful degradation)
 	e.lastSentMsgCount = len(*messagesPtr)
+	// Check after synchronous context/round diagnostics too: they may have
+	// consumed time since the loop-head admission. This never grants evidence
+	// credit or bypasses a required-work decision on the mixed retrieval path.
+	if !decisionRound && injected == 0 {
+		if isNonTimeoutAccessDenied(guards.retrieval.accessDenied) {
+			return iterOutcomeBreak, guards.retrieval.accessDenied
+		}
+		if err := parentCtx.Err(); err != nil {
+			return iterOutcomeBreak, err
+		}
+		decision, err := e.budgetNextRetrievalRound(state, guards, e.currentTime())
+		if err != nil {
+			return iterOutcomeBreak, err
+		}
+		if decision {
+			if guards.retrieval.reserveDecisionDone {
+				return iterOutcomeBreak, errIncompleteAgentTurn
+			}
+			guards.retrieval.reserveDecisionDone = true
+			decisionRound = true
+			roundBudgetDecision = true
+		}
+	}
 	var resp *types.ChatResponse
 	var err error
 	if decisionRound {
@@ -1261,7 +1300,7 @@ func (e *AgentEngine) runReActIteration(
 		}
 		if len(resp.ToolCalls) == 0 {
 			if e.drainSteerMessages(parentCtx, state, messagesPtr, sessionID, assistantMessageID) > 0 {
-				guards.retrieval.completeSearchEvidence = false
+				guards.resetGenerationDecision()
 				return iterOutcomeContinue, nil
 			}
 			if !isNaturalStopFinishReason(resp.FinishReason) || strings.TrimSpace(resp.Content) != "GENERATION_READY" {
@@ -1523,8 +1562,7 @@ func (e *AgentEngine) runReActIteration(
 				})
 				injected := e.drainSteerMessages(ctx, state, messagesPtr, sessionID, assistantMessageID)
 				if injected > 0 {
-					guards.retrieval.reserveFollowupDone = false
-					guards.retrieval.completeSearchEvidence = false
+					guards.resetGenerationDecision()
 					verdict.step.IntermediateAnswer = true
 					state.RoundSteps = append(state.RoundSteps, verdict.step)
 					if !e.withinIterationBudget(nextRound) {
@@ -1627,7 +1665,8 @@ func (e *AgentEngine) runReActIteration(
 			return iterOutcomeBreak, errIncompleteAgentTurn
 		}
 		for _, call := range step.ToolCalls {
-			if !completeGenerationFollowup(call) {
+			if !completeGenerationFollowup(call) ||
+				(roundBudgetDecision && call.Name == agenttools.ToolReadDocument && !completeRoundBudgetRead(call)) {
 				return iterOutcomeBreak, errIncompleteAgentTurn
 			}
 		}

@@ -744,6 +744,9 @@ func (s *WebKnowledgeReadScope) evidenceSnapshotAdmitted(use *webScopeUse, ctx c
 	if err := event.CheckSynthesisEvidencePublication(ctx); err != nil {
 		return nil, err
 	}
+	if err := event.CheckEvidenceProviderPhaseDeadline(ctx); err != nil {
+		return nil, err
+	}
 	return evidence, nil
 }
 

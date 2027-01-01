@@ -1120,7 +1120,7 @@ func (e *AgentEngine) callLLMWithRetry(
 	messages = agenttools.SanitizeMessages(messages)
 
 	response, err := e.streamThinkingToEventBus(ctx, messages, tools, iteration, sessionID)
-	if event.IsPublicationFailure(err) && !event.IsUncommittedPhaseDeadline(err) {
+	if blocksAgentRecovery(err) {
 		return nil, err
 	}
 	if window := answerwindow.FromContext(ctx); window != nil {
@@ -1162,7 +1162,7 @@ func (e *AgentEngine) callLLMWithRetry(
 
 	// Evidence alone does not disable recovery from a transient 429/503.
 	// Only a measured stall or insufficient remaining budget favors synthesis.
-	if event.IsPublicationFailure(err) && !event.IsUncommittedPhaseDeadline(err) {
+	if blocksAgentRecovery(err) {
 		return nil, err
 	}
 	if err != nil && isTransientError(err) {
@@ -1185,6 +1185,9 @@ func (e *AgentEngine) callLLMWithRetry(
 			}
 
 			response, err = e.streamThinkingToEventBus(ctx, messages, tools, iteration, sessionID)
+			if blocksAgentRecovery(err) {
+				return nil, err
+			}
 			if err == nil || !isTransientError(err) {
 				break
 			}
