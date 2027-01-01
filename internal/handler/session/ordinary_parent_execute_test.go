@@ -46,6 +46,8 @@ func TestOrdinaryRenewedParentActualExecuteSealsBeforeFinalization(t *testing.T)
 		root, err = scope.Context(root)
 		require.NoError(t, err)
 		root = context.WithValue(root, types.SessionTenantIDContextKey, uint64(1))
+		root = context.WithValue(root, types.RequestIDContextKey, "r")
+		s.assistantMessage.SessionID, s.assistantMessage.RequestID = "s", "r"
 		parent, cancel := context.WithCancel(root)
 		defer cancel()
 		s.asyncCtx = parent

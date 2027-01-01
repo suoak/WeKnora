@@ -459,6 +459,7 @@ type Message struct {
 // MessageExecutionContext is a message-level snapshot of the non-secret
 // request state used by derived experiences such as follow-up suggestions.
 type MessageExecutionContext struct {
+	UsagePartial bool `json:"usage_partial,omitempty"`
 	// AuthenticatedResources restricts URL presentation without marking user input
 	// as a knowledge-derived assistant answer or granting source access.
 	AuthenticatedResources bool                      `json:"authenticated_resources,omitempty"`
@@ -515,6 +516,7 @@ type MessageExecutionTerminal struct {
 	DurationMs     int64       `json:"duration_ms,omitempty"`
 	TotalSteps     int         `json:"total_steps"`
 	ToolCalls      int         `json:"tool_calls"`
+	UsagePartial   bool        `json:"usage_partial,omitempty"`
 	UsageComplete  bool        `json:"usage_complete"`
 	Usage          *TokenUsage `json:"usage,omitempty"`
 	RequestID      string      `json:"request_id,omitempty"`
@@ -578,7 +580,8 @@ func NormalizeMessageExecutionTerminal(in *MessageExecutionTerminal) *MessageExe
 		out.ToolCalls = 0
 	}
 	out.Usage = NormalizeTerminalUsage(in.Usage)
-	out.UsageComplete = out.Usage != nil
+	out.UsagePartial = in.UsagePartial
+	out.UsageComplete = out.Usage != nil && !out.UsagePartial
 	return &out
 }
 

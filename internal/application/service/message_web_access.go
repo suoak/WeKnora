@@ -35,6 +35,7 @@ func (s *messageService) authorizeScopedMessageBodies(ctx context.Context, messa
 			CreatedAt:           message.CreatedAt, UpdatedAt: message.UpdatedAt,
 			ExecutionContext: types.MessageExecutionContext{
 				KnowledgeScope:    message.ExecutionContext.KnowledgeScope.Clone(),
+				UsagePartial:      message.ExecutionContext.UsagePartial,
 				ExecutionTerminal: types.CloneMessageExecutionTerminal(message.ExecutionContext.ExecutionTerminal),
 			},
 		}

@@ -107,11 +107,15 @@ func (h *Handler) claimPendingInputFollowUp(ctx context.Context,
 	}
 	userID, assistantID, requestID := key.IDs()
 	follow.requestID, follow.userMessageID = requestID, userID
+	// The trusted successor is a new execution identity. Keep the standard
+	// cancel chain while replacing the source request inherited by Execute.
+	follow.ctx = context.WithValue(follow.ctx, types.RequestIDContextKey, requestID)
 	follow.userCreatedAt = time.Now()
 	execution := s.assistantMessage.ExecutionContext
 	attachKnowledgeScopeSnapshot(&execution, follow.knowledgeScope)
 	execution.KnowledgeEvidence, execution.KnowledgeEvidenceVerified = nil, false
 	execution.ExecutionTerminal = nil
+	execution.UsagePartial = false
 	follow.assistantMessage = &types.Message{
 		ID: assistantID, SessionID: follow.sessionID, RequestID: requestID, Role: "assistant",
 		CreatedAt: time.Now(), Channel: follow.channel, ExecutionContext: execution,

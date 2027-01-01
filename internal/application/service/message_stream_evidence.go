@@ -56,11 +56,13 @@ func (s *messageService) GetMessageStreamAuth(ctx context.Context, session, id s
 	return &types.Message{
 		ID: message.ID, SessionID: message.SessionID, RequestID: message.RequestID,
 		Role: message.Role, IsCompleted: message.IsCompleted, AgentTenantID: message.AgentTenantID,
-		Usage:               types.NormalizeTerminalUsage(message.Usage),
+		Usage:               types.CloneUsage(message.Usage),
 		KnowledgeReferences: references,
 		ExecutionTerminal:   types.CloneMessageExecutionTerminal(message.ExecutionContext.ExecutionTerminal),
 		ExecutionContext: types.MessageExecutionContext{
-			KnowledgeScope: message.ExecutionContext.KnowledgeScope.Clone(), KnowledgeEvidence: evidence,
+			UsagePartial:      message.ExecutionContext.UsagePartial,
+			ExecutionTerminal: types.CloneMessageExecutionTerminal(message.ExecutionContext.ExecutionTerminal),
+			KnowledgeScope:    message.ExecutionContext.KnowledgeScope.Clone(), KnowledgeEvidence: evidence,
 			KnowledgeEvidenceVerified: message.ExecutionContext.KnowledgeEvidenceVerified,
 		},
 	}, nil

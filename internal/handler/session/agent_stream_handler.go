@@ -69,6 +69,10 @@ type AgentStreamHandler struct {
 	answerSegments  []*answerSegment     // Per-answer-event-ID accumulation, so superseded preambles can be dropped
 	eventStartTimes map[string]time.Time // Track start time for duration calculation
 	failureTerminal *types.MessageExecutionTerminal
+	usageSettlement *types.AgentUsageSettlement
+	settledUsage    *types.AgentUsageSettlement
+	settledFailure  *types.MessageExecutionTerminal
+	failureReadback bool // A failed persistence/readback keeps completion withheld.
 	errorEmitted    bool
 	streamContext   *sseStreamContext
 	mu              sync.Mutex
@@ -704,19 +708,25 @@ func (h *AgentStreamHandler) handleError(ctx context.Context, evt event.Event) e
 	duplicate := h.errorEmitted && h.failureTerminal != nil
 	if !duplicate {
 		h.errorEmitted = true
+		previous := types.CloneMessageExecutionTerminal(h.failureTerminal)
 		code := safeExecutionErrorCode(data.ErrorCode)
 		h.failureTerminal = types.NormalizeMessageExecutionTerminal(&types.MessageExecutionTerminal{
 			State: types.MessageExecutionTerminalStateFailed, Code: code,
 			Stage: data.Stage, StopReason: data.StopReason, DeadlineOrigin: data.DeadlineOrigin,
 			TotalSteps: data.TotalSteps, ToolCalls: data.ToolCalls, DurationMs: data.DurationMs,
 		})
+		if previous != nil {
+			mergeFailureCause(h.failureTerminal, previous)
+		}
+		h.projectBoundUsageLocked()
 	}
+	terminal := types.CloneMessageExecutionTerminal(h.failureTerminal)
 	h.mu.Unlock()
 	if duplicate {
 		return nil
 	}
 	if s := h.streamContext; s != nil {
-		s.setFailureTerminal(h.failureTerminal)
+		s.setFailureTerminal(terminal)
 		if event.HasPendingInputFailure(ctx) && !s.pendingInputDenied.Load() {
 			s.pendingInputFailure.Store(true)
 		}
@@ -803,6 +813,18 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
+	if h.assistantMessage == nil || data.MessageID != h.assistantMessageID {
+		return nil
+	}
+	if h.usageSettlement != nil {
+		return nil
+	} // repeats and other turns cannot mutate DB or SSE
+	if incoming := data.UsageSettlement; incoming != nil &&
+		(!incoming.Matches(h.sessionID, h.assistantMessageID, h.requestID) ||
+			!incoming.Matches(h.assistantMessage.SessionID, h.assistantMessage.ID, h.assistantMessage.RequestID)) {
+		return nil
+	}
+
 	// Update assistant message with final data
 	if data.MessageID == h.assistantMessageID {
 		// h.assistantMessage.Content = data.FinalAnswer
@@ -851,9 +873,6 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 			h.failureTerminal = types.CloneMessageExecutionTerminal(
 				h.assistantMessage.ExecutionContext.ExecutionTerminal)
 		}
-		if h.streamContext != nil && h.failureTerminal != nil {
-			h.streamContext.setFailureTerminal(h.failureTerminal)
-		}
 		if failed && h.assistantMessage.ExecutionContext.KnowledgeScope != nil {
 			h.assistantMessage.Content = ""
 			h.assistantMessage.KnowledgeReferences = nil
@@ -890,6 +909,22 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 		// reads still carry it after the live stream is gone.
 		if usage, ok := data.Usage.(*types.TokenUsage); ok && usage != nil {
 			h.assistantMessage.Usage = usage
+		}
+
+		// Only the bound engine cut owns final accounting; old error/seal
+		// terminals keep their cause but never replace these usage fields.
+		if incoming := data.UsageSettlement; h.usageSettlement == nil &&
+			incoming.Matches(h.sessionID,
+				h.assistantMessageID,
+				h.requestID) {
+
+			h.usageSettlement = types.CloneAgentUsageSettlement(incoming)
+		}
+		// A cut is immutable: duplicate completion or another execution using
+		// the same request cannot replace the already-bound turn's snapshot.
+		h.projectBoundUsageLocked()
+		if h.streamContext != nil && h.failureTerminal != nil {
+			h.streamContext.setFailureTerminal(h.failureTerminal)
 		}
 
 		// Check point /workspace before draining artifacts. Every tool has
@@ -1051,12 +1086,14 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 	// and on the typed event field, which buildStreamResponse promotes to the
 	// response's top-level usage.
 	turnUsage, _ := data.Usage.(*types.TokenUsage)
+	if cut := h.usageSettlement; cut != nil {
+		turnUsage = types.CloneUsage(cut.Usage)
+		completeData["usage_partial"] = cut.Partial
+	}
 	if turnUsage != nil {
 		completeData["usage"] = turnUsage
 	}
-	if data.Failure != nil {
-		completeData["failure"] = types.CloneMessageExecutionTerminal(data.Failure)
-	} else if terminal := h.failureTerminalForComplete(); terminal != nil {
+	if terminal := h.failureTerminalForComplete(); terminal != nil {
 		completeData["failure"] = terminal
 	}
 	h.completionEvent = &interfaces.StreamEvent{
@@ -1105,6 +1142,9 @@ func (h *AgentStreamHandler) publishCompletion(ctx context.Context) error {
 	defer h.mu.Unlock()
 	if h.completionEvent == nil {
 		return nil
+	}
+	if h.failureReadback {
+		return access.ErrForbidden
 	}
 	if err := h.streamManager.AppendEvent(ctx, h.sessionID, h.assistantMessageID, *h.completionEvent); err != nil {
 		return err
@@ -1171,4 +1211,70 @@ func (h *AgentStreamHandler) handleCommandOutput(_ context.Context, evt event.Ev
 			"started_at": data.StartedAt, "output": data.Output, "done": data.Done,
 		},
 	})
+}
+
+// projectBoundUsageLocked is accounting projection only, never authorization.
+// The caller holds h.mu; the bound snapshot is immutable and detached.
+func (h *AgentStreamHandler) projectBoundUsageLocked() {
+	cut := h.usageSettlement
+	if h.settledUsage != nil {
+		cut = h.settledUsage
+	}
+	if !cut.Matches(h.sessionID, h.assistantMessageID, h.requestID) || h.assistantMessage == nil {
+		return
+	}
+	h.assistantMessage.Usage = types.CloneUsage(cut.Usage)
+	h.assistantMessage.ExecutionContext.UsagePartial = cut.Partial
+	terminal := types.CloneMessageExecutionTerminal(h.failureTerminal)
+	if other := h.assistantMessage.ExecutionContext.ExecutionTerminal; other != nil {
+		if terminal == nil {
+			terminal = types.CloneMessageExecutionTerminal(other)
+		} else {
+			terminal.TotalSteps = max(terminal.TotalSteps, other.TotalSteps)
+			terminal.ToolCalls = max(terminal.ToolCalls, other.ToolCalls)
+			terminal.DurationMs = max(terminal.DurationMs, other.DurationMs)
+			mergeFailureCause(terminal, other)
+		}
+	}
+	if h.streamContext != nil {
+		if sealed := h.streamContext.getFailureTerminal(); sealed != nil {
+			if terminal == nil {
+				terminal = types.CloneMessageExecutionTerminal(sealed)
+			} else {
+				terminal.TotalSteps = max(terminal.TotalSteps, sealed.TotalSteps)
+				terminal.ToolCalls = max(terminal.ToolCalls, sealed.ToolCalls)
+				terminal.DurationMs = max(terminal.DurationMs, sealed.DurationMs)
+				mergeSealedFailureCause(terminal, sealed)
+			}
+		}
+	}
+	if h.settledFailure != nil {
+		terminal = types.CloneMessageExecutionTerminal(h.settledFailure)
+	}
+	if terminal != nil {
+		terminal.Usage = types.NormalizeTerminalUsage(cut.Usage)
+		terminal.UsagePartial = cut.Partial
+		terminal.UsageComplete = terminal.Usage != nil && !cut.Partial
+		h.failureTerminal = terminal
+		if h.streamContext != nil {
+			h.streamContext.projectBoundFailureUsage(cut)
+		}
+		h.assistantMessage.ExecutionContext.ExecutionTerminal = types.CloneMessageExecutionTerminal(terminal)
+		h.assistantMessage.ExecutionTerminal = types.CloneMessageExecutionTerminal(terminal)
+	}
+	// Execute emits EventError after EventAgentComplete. Keep the pending
+	// completion projection consistent if the error contributes a stronger cause.
+	if h.completionEvent != nil {
+		h.completionEvent.Usage = types.CloneUsage(cut.Usage)
+		if data := h.completionEvent.Data; data != nil {
+			delete(data, "usage")
+			if cut.Usage != nil {
+				data["usage"] = types.CloneUsage(cut.Usage)
+			}
+			data["usage_partial"] = cut.Partial
+			if terminal != nil {
+				data["failure"] = types.CloneMessageExecutionTerminal(terminal)
+			}
+		}
+	}
 }

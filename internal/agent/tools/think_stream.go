@@ -1,6 +1,9 @@
 package tools
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // thinkOpenTag / thinkCloseTag are the inline reasoning markers some models
 // (DeepSeek, Qwen, …) embed directly in their `content` field instead of the
@@ -28,7 +31,11 @@ type ThinkStreamSplitter struct {
 	// pending holds trailing bytes from a previous Feed that may be the start
 	// of a (possibly split) <think>/</think> tag and therefore cannot yet be
 	// classified as think or answer text.
-	pending string
+	pending       string
+	sourceEnabled bool
+	sourceAt      time.Time
+	sources       []ThinkAnswerSource
+	answers       []ThinkAnswerSource
 }
 
 // NewThinkStreamSplitter returns a splitter ready to receive content chunks.
@@ -44,32 +51,38 @@ func (sp *ThinkStreamSplitter) Feed(s string) (thinkOut, answerOut string) {
 	if s == "" {
 		return "", ""
 	}
+	sp.answers = nil
 	sp.pending += s
+	if sp.sourceEnabled {
+		sp.sources = append(sp.sources, ThinkAnswerSource{Content: s, At: sp.sourceAt})
+	}
 
 	var think, answer strings.Builder
 	for {
 		if sp.inThink {
 			if idx := strings.Index(sp.pending, thinkCloseTag); idx >= 0 {
 				think.WriteString(sp.pending[:idx])
-				sp.pending = sp.pending[idx+len(thinkCloseTag):]
+				sp.consumeSource(idx, false)
+				sp.consumeSource(len(thinkCloseTag), false)
 				sp.inThink = false
 				continue
 			}
-			safe, hold := holdBackPartialTag(sp.pending, thinkCloseTag)
+			safe, _ := holdBackPartialTag(sp.pending, thinkCloseTag)
 			think.WriteString(safe)
-			sp.pending = hold
+			sp.consumeSource(len(safe), false)
 			return think.String(), answer.String()
 		}
 
 		if idx := strings.Index(sp.pending, thinkOpenTag); idx >= 0 {
 			answer.WriteString(sp.pending[:idx])
-			sp.pending = sp.pending[idx+len(thinkOpenTag):]
+			sp.consumeSource(idx, true)
+			sp.consumeSource(len(thinkOpenTag), false)
 			sp.inThink = true
 			continue
 		}
-		safe, hold := holdBackPartialTag(sp.pending, thinkOpenTag)
+		safe, _ := holdBackPartialTag(sp.pending, thinkOpenTag)
 		answer.WriteString(safe)
-		sp.pending = hold
+		sp.consumeSource(len(safe), true)
 		return think.String(), answer.String()
 	}
 }
@@ -78,7 +91,8 @@ func (sp *ThinkStreamSplitter) Feed(s string) (thinkOut, answerOut string) {
 // block is treated as thinking text; anything else is answer text.
 func (sp *ThinkStreamSplitter) Flush() (thinkOut, answerOut string) {
 	rest := sp.pending
-	sp.pending = ""
+	sp.answers = nil
+	sp.consumeSource(len(rest), !sp.inThink)
 	if rest == "" {
 		return "", ""
 	}
@@ -103,4 +117,49 @@ func holdBackPartialTag(s, tag string) (safe, hold string) {
 		}
 	}
 	return s, ""
+}
+
+// ThinkAnswerSource attributes only actual answer bytes emitted by the splitter.
+// Inline reasoning markers and reasoning text never become answer candidates.
+type ThinkAnswerSource struct {
+	Content string
+	At      time.Time
+}
+
+// FeedWithSource is an optional per-stream interface for server-owned candidate
+// times. Callers must use it consistently from the first frame of the stream.
+// It uses the exact Feed parser; existing Feed callers retain their behavior.
+func (sp *ThinkStreamSplitter) FeedWithSource(s string, at time.Time) (string, []ThinkAnswerSource) {
+	sp.sourceEnabled = true
+	sp.sourceAt = at
+	sp.answers = nil
+	thought, _ := sp.Feed(s)
+	return thought, sp.answers
+}
+
+// FlushWithSource retains the original terminal-only disposition and sources.
+func (sp *ThinkStreamSplitter) FlushWithSource() (string, []ThinkAnswerSource) {
+	thought, _ := sp.Flush()
+	return thought, sp.answers
+}
+
+func (sp *ThinkStreamSplitter) consumeSource(n int, answer bool) {
+	sp.pending = sp.pending[n:]
+	if !sp.sourceEnabled {
+		return
+	}
+	for n > 0 && len(sp.sources) > 0 {
+		head := sp.sources[0]
+		count := min(n, len(head.Content))
+		if answer && count > 0 {
+			head.Content = head.Content[:count]
+			sp.answers = append(sp.answers, head)
+		}
+		sp.sources[0].Content = sp.sources[0].Content[count:]
+		n -= count
+		if sp.sources[0].Content == "" {
+			sp.sources[0] = ThinkAnswerSource{}
+			sp.sources = sp.sources[1:]
+		}
+	}
 }

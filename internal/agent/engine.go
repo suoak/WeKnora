@@ -19,6 +19,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/modelcontext"
+	"github.com/Tencent/WeKnora/internal/models/api"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/sandbox"
 	"github.com/Tencent/WeKnora/internal/synthesistiming"
@@ -675,6 +676,7 @@ const (
 )
 
 type turnExecution struct {
+	usage        *api.UsageBook
 	parent       context.Context
 	state        *types.AgentState
 	retrieval    *retrievalProgress
@@ -778,12 +780,18 @@ func (e *AgentEngine) executeLoop(
 	// (thinking + tool_call history) gets written onto assistantMessage.AgentSteps
 	// so it can be persisted by the caller's defer. Use WithoutCancel so a
 	// cancelled ctx does not short-circuit the emit on the stop path.
+	turn := &turnExecution{
+		parent: ctx, state: state, retrieval: &guards.retrieval,
+		usage: newExecutionUsage(ctx, sessionID, messageID, state.TurnUsage),
+	}
+	ctx = context.WithValue(ctx, turnExecutionKey{}, turn)
 	completionEmitted := false
 	emitCompletion := func() {
 		if completionEmitted {
 			return
 		}
 		completionEmitted = true
+		turn.cutUsage() // sole authoritative cut before terminal classification/events
 		if state != nil {
 			if state.IsComplete {
 				state.LifecycleFailure = nil
@@ -801,8 +809,6 @@ func (e *AgentEngine) executeLoop(
 	}
 	defer emitCompletion()
 
-	turn := &turnExecution{parent: ctx, state: state, retrieval: &guards.retrieval}
-	ctx = context.WithValue(ctx, turnExecutionKey{}, turn)
 	if deadline, ok := ctx.Deadline(); ok {
 		guards.retrieval.parentDeadline = deadline
 	}
@@ -1765,6 +1771,10 @@ func (e *AgentEngine) lifecycleFailure(
 	failure.DurationMs = time.Since(startTime).Milliseconds()
 	if usage := turnUsage(state); usage != nil {
 		failure.Usage = types.NormalizeTerminalUsage(usage)
+	}
+	if state.UsageSettlement != nil {
+		failure.Usage = types.CloneUsage(state.UsageSettlement.Usage)
+		failure.UsagePartial = state.UsageSettlement.Partial
 	}
 	return types.NormalizeMessageExecutionTerminal(failure)
 }

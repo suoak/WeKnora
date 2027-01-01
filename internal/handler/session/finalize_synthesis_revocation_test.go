@@ -151,6 +151,7 @@ func runFinalSynthesisRevocation(t *testing.T, mode string, flushWhileOpen bool)
 	root, err = scope.Context(root)
 	require.NoError(t, err)
 	root = context.WithValue(root, types.SessionTenantIDContextKey, uint64(1))
+	root = context.WithValue(root, types.RequestIDContextKey, stream.assistantMessage.RequestID)
 	ctx, cancel := context.WithCancel(root)
 	defer cancel()
 	stream.asyncCtx, stream.cancel = ctx, cancel
@@ -424,7 +425,12 @@ func runFinalSynthesisRevocation(t *testing.T, mode string, flushWhileOpen bool)
 	require.NotNil(t, failure)
 	require.Equal(t, "access_denied", failure.Code)
 	require.Equal(t, 1, failure.ToolCalls)
-	require.True(t, failure.UsageComplete)
+	// Timer revocation cancels an open synthesis with only an interim snapshot.
+	// Buffered revocation follows the provider's final usage frame.
+	require.NotNil(t, completions[0].UsageSettlement)
+	require.Equal(t, flushWhileOpen, completions[0].UsageSettlement.Partial)
+	require.Equal(t, flushWhileOpen, failure.UsagePartial)
+	require.Equal(t, !flushWhileOpen, failure.UsageComplete)
 	require.NotNil(t, failure.Usage)
 	require.Equal(t, wantUsage, failure.Usage.TotalTokens)
 	errorFrames := 0

@@ -58,7 +58,10 @@ func NewNativeWikiNamespaceKBRead(original any, frame *gorm.DB) (NativeWikiNames
 	return &nativeKBRead{original: r, frame: frame, clocks: r.contentClocks, documents: r.contentDocuments, entries: r.contentEntries, native: &knowledgeBaseRepository{db: frame, contentClocks: r.contentClocks, contentDocuments: r.contentDocuments, contentEntries: r.contentEntries}}, nil
 }
 
-func (r *nativeKBRead) GetKnowledgeBaseByID(ctx context.Context, id string) (*types.KnowledgeBase, error) {
+func (r *nativeKBRead) GetKnowledgeBaseByID(
+	ctx context.Context, id string,
+) (result *types.KnowledgeBase, resultErr error) {
+	defer func() { resultErr = access.RequireStreamProofReadObservation(resultErr) }()
 	if ctx == nil {
 		return nil, access.ErrNativeWikiNamespaceNilContext
 	}

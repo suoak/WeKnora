@@ -230,9 +230,17 @@ func (h *Handler) stopRetainedPending(ctx context.Context, c *gin.Context, owned
 				return true
 			}
 		}
-		payload, marshalErr := json.Marshal(&types.MessageExecutionTerminal{
-			State: types.MessageExecutionTerminalStateFailed, Code: "cancelled", Stage: "agent_execution",
-			StopReason: "parent_cancelled", RequestID: binding[1],
+		payload, marshalErr := json.Marshal(struct {
+			types.MessageExecutionTerminal
+			UsagePending bool `json:"usage_pending"`
+		}{
+			MessageExecutionTerminal: types.MessageExecutionTerminal{
+				State: types.MessageExecutionTerminalStateFailed, Code: "cancelled", Stage: "agent_execution",
+				StopReason: "parent_cancelled", RequestID: binding[1],
+			},
+			// Stop is immediate. The server-owned Cut can arrive after this
+			// seal; only that accounting may be filled, once, on the same row.
+			UsagePending: true,
 		})
 		if marshalErr != nil {
 			pendingHTTPUnknown(c)

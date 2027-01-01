@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"gorm.io/gorm"
@@ -78,6 +79,7 @@ question_generation_config,auto_tag_config,profile_config,indexing_strategy`)
 			Select("id, tenant_id, creator_id, name, type, vector_store_id, " +
 				"storage_backend_id, storage_provider_config, cos_config, indexing_strategy")
 	}
+	query = access.ObserveStreamProofQuery(query)
 	if err := query.Where("id = ?", id).First(&kb).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrKnowledgeBaseNotFound

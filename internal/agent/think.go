@@ -16,6 +16,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/modelcontext"
+	"github.com/Tencent/WeKnora/internal/models/api"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/synthesistiming"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -105,6 +106,12 @@ type synthesisStreamWait struct {
 	timer func() <-chan time.Time
 	fire  func() error
 	abort func()
+	// Ordinary pending text must not be promoted by a decoder's EOF flush.
+	// Forced synthesis retains its separately validated terminal contract.
+	rejectIncompleteEOF bool
+	originDecoder       *modelcontext.OriginStreamDecoder
+	originEmit          func(*types.StreamResponse, []modelcontext.OriginSpan, uint64, time.Time) error
+	originFail          func(error)
 }
 
 func (w *synthesisStreamWait) reject() {
@@ -188,6 +195,18 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 	reportModelContextLeaks(ctx, "Agent", e.modelContext, messages)
 	prefixFingerprint := chat.PromptPrefixFingerprint(messages, opts)
 	llmCtx = types.WithLLMCallMetadata(llmCtx, "agent_round", prefixFingerprint)
+	turn := executionFromContext(ctx)
+	var usageCall *api.UsageCall
+	if turn != nil && turn.usage != nil {
+		var beginErr error
+		usageCall, beginErr = turn.usage.Begin()
+		if beginErr != nil {
+			return nil, beginErr
+		}
+		llmCtx = api.WithUsageCall(llmCtx, usageCall)
+	}
+	// Every dispatched ChatStream invocation is an attempt, including an
+	// error whose network-send outcome is unknown. No tokens are invented.
 	stallTimeout := e.getLLMStallTimeout()
 	stalled, stopWatchdog := watchStreamStall(llmCtx, llmCancel, stallTimeout, &lastChunkAt)
 	defer stopWatchdog()
@@ -209,12 +228,18 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 	}
 
 	result := &streamLLMResult{}
-	// Settle exactly once per physical stream, before any retry/fallback or
-	// terminal validation can discard the response. Provider usage snapshots
-	// are cumulative within a stream; only the final reported snapshot counts.
-	if turn := executionFromContext(ctx); turn != nil {
+	// Refresh from the per-attempt snapshot set. Parser-owned snapshots
+	// survive dropped final consumer frames; non-parser legacy calls retain
+	// their existing consumer-frame path. The sole final cut is in executeLoop.
+	if turn != nil {
 		defer func() {
-			if result.Usage != nil {
+			if usageCall != nil {
+				if result.Usage != nil {
+					usageCall.ObserveLegacy(ctx, *result.Usage, result.StreamError == "" && ctx.Err() == nil)
+				}
+				turn.refreshUsage() // replace from the call set; never add twice
+			} else if result.Usage != nil {
+				// Standalone legacy/test turnExecution without a U1 book.
 				turn.state.TurnUsage.Accumulate(*result.Usage)
 			}
 		}()
@@ -244,6 +269,7 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 	var expiredTimer <-chan time.Time
 	readyWhileTimer := 0
 	const maxReadyWhileTimer = 8
+	var frameOrigin uint64
 	flushTimer := func() (bool, error) {
 		if err := ctx.Err(); err != nil {
 			if terminal == streamStateCompleted {
@@ -387,11 +413,34 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 			}
 			continue
 		}
+		frameOrigin++
+		candidateAt := time.Now()
+		var originSpans []modelcontext.OriginSpan
 		if chunk.ResponseType == types.ResponseTypeThinking {
 			chunk.Content = thinkingDecoder.Feed(chunk.Content)
 			if chunk.Done {
 				chunk.Content += thinkingDecoder.Flush()
 			}
+		} else if wait != nil && wait.originDecoder != nil {
+			var decodeErr error
+			originSpans, decodeErr = wait.originDecoder.Feed(chunk.Content, frameOrigin)
+			if decodeErr != nil {
+				if wait.originFail != nil {
+					wait.originFail(decodeErr)
+				}
+				return result, decodeErr
+			}
+			if chunk.Done {
+				tail, decodeErr := wait.originDecoder.Flush()
+				if decodeErr != nil {
+					if wait.originFail != nil {
+						wait.originFail(decodeErr)
+					}
+					return result, decodeErr
+				}
+				originSpans = append(originSpans, tail...)
+			}
+			chunk.Content = decodedOriginText(originSpans)
 		} else {
 			chunk.Content = answerDecoder.Feed(chunk.Content)
 			if chunk.Done {
@@ -440,7 +489,11 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 			result.ReasoningMetadata = md
 		}
 
-		if emitFunc != nil {
+		if wait != nil && wait.originEmit != nil {
+			if err := wait.originEmit(&chunk, originSpans, frameOrigin, candidateAt); err != nil {
+				return result, err
+			}
+		} else if emitFunc != nil {
 			emitFunc(&chunk, result.Content)
 		}
 		if err := event.PublicationFailure(ctx); err != nil {
@@ -464,11 +517,43 @@ func (e *AgentEngine) streamLLMToEventBusWithInputCheck(
 			}
 		}
 	}
-	answerTail := answerDecoder.Flush()
+	if wait != nil && wait.rejectIncompleteEOF && terminal != streamStateCompleted {
+		wait.reject()
+	}
+	answerTail := ""
+	var originTail []modelcontext.OriginSpan
+	if wait != nil && wait.originDecoder != nil {
+		var decodeErr error
+		originTail, decodeErr = wait.originDecoder.Flush()
+		if decodeErr != nil {
+			if wait.originFail != nil {
+				wait.originFail(decodeErr)
+			}
+			return result, decodeErr
+		}
+		answerTail = decodedOriginText(originTail)
+	} else {
+		answerTail = answerDecoder.Flush()
+	}
 	thinkingTail := thinkingDecoder.Flush()
 	result.Content += answerTail
 	result.ReasoningContent += thinkingTail
-	if emitFunc != nil {
+	if wait != nil && wait.originEmit != nil {
+		// Release old attributed prose before queued display boundaries. A real
+		// terminal Flush alone decides unresolved private protocol disposition.
+		frameOrigin++
+		tailChunk := &types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: answerTail}
+		if err := wait.originEmit(tailChunk, originTail, frameOrigin, time.Now()); err != nil {
+			return result, err
+		}
+		if thinkingTail != "" {
+			frameOrigin++
+			tailChunk := &types.StreamResponse{ResponseType: types.ResponseTypeThinking, Content: thinkingTail}
+			if err := wait.originEmit(tailChunk, nil, frameOrigin, time.Now()); err != nil {
+				return result, err
+			}
+		}
+	} else if emitFunc != nil {
 		if thinkingTail != "" {
 			emitFunc(&types.StreamResponse{ResponseType: types.ResponseTypeThinking, Content: thinkingTail}, result.Content)
 		}
@@ -667,7 +752,7 @@ func (e *AgentEngine) streamThinkingToEventBus(
 			return
 		}
 		emittedEventTypes["thought_chunk"]++
-		e.eventBus.Emit(ctx, event.Event{
+		_ = e.eventBus.Emit(ctx, event.Event{
 			ID:        thinkingID,
 			Type:      event.EventAgentThought,
 			SessionID: sessionID,
@@ -687,24 +772,18 @@ func (e *AgentEngine) streamThinkingToEventBus(
 			thinkingOpen = false
 		}
 	}
-	emitAnswer := func(content string, candidateAt time.Time) {
-		if content == "" {
-			return
-		}
-		// Suppress whitespace-only content emitted before the real answer has
-		// started. OpenAI-compatible models frequently prepend a stray newline
-		// (e.g. "\n\n") to the plain content channel in the same chunk where
-		// they request tool calls. Routing that to the final-answer area leaks
-		// spurious empty "answer" events interleaved with tool_call events.
-		// Once genuine answer text has streamed (answerStreamed), preserve all
-		// whitespace so the answer's own formatting stays intact.
-		if !answerStreamed && strings.TrimSpace(content) == "" {
+	var publishedAnswer strings.Builder
+	var answerPublishErr error
+	emitAnswerNow := func(content string, candidateAt time.Time) {
+		if content == "" || answerPublishErr != nil || event.PublicationFailure(ctx) != nil {
 			return
 		}
 		closeThinking()
-		answerStreamed = true
+		if event.PublicationFailure(ctx) != nil {
+			return
+		}
 		emittedEventTypes["final_answer_chunk"]++
-		e.eventBus.Emit(ctx, event.Event{
+		answerPublishErr = e.eventBus.Emit(ctx, event.Event{
 			ID:        answerID,
 			Type:      event.EventAgentFinalAnswer,
 			SessionID: sessionID,
@@ -713,7 +792,12 @@ func (e *AgentEngine) streamThinkingToEventBus(
 				Done:    false,
 			},
 		})
-		if strings.TrimSpace(content) != "" && event.PublicationFailure(ctx) == nil {
+		if answerPublishErr != nil || event.PublicationFailure(ctx) != nil {
+			return
+		}
+		publishedAnswer.WriteString(content)
+		answerStreamed = true
+		if strings.TrimSpace(content) != "" {
 			if window := answerwindow.FromContext(ctx); window != nil {
 				if err := window.AuthorizedBody(candidateAt); err != nil {
 					window.Reject(err)
@@ -721,125 +805,238 @@ func (e *AgentEngine) streamThinkingToEventBus(
 			}
 		}
 	}
+	emitAnswer := emitAnswerNow
+	var ordinary *ordinaryAnswerCoalescer
+	var ordinaryWait *synthesisStreamWait
+	// Only an admitted ordinary answer window coalesces. Forced synthesis and
+	// legacy/non-window streams retain their original publication contracts.
+	if answerwindow.FromContext(ctx) != nil && event.HasPublicationCapture(ctx) {
+		ordinary = newOrdinaryAnswerCoalescer(ctx, emitAnswerNow)
+		defer ordinary.body.discard()
+		emitAnswer = ordinary.feed
+		ordinaryWait = ordinary.wait()
+	}
 
-	llmResult, err := e.streamLLMToEventBus(
-		ctx,
-		messages,
-		opts,
-		func(chunk *types.StreamResponse, fullContent string) {
-			if chunk.ResponseType == types.ResponseTypeToolCall && chunk.Data != nil {
-				toolCallID, _ := chunk.Data["tool_call_id"].(string)
-				toolName, _ := chunk.Data["tool_name"].(string)
-				args, _ := chunk.Data["arguments"].(map[string]any)
-
-				if toolCallID != "" && toolName != "" && !pendingToolCalls[toolCallID] {
-					pendingToolCalls[toolCallID] = true
-					emittedEventTypes["tool_call_pending"]++
-					e.eventBus.Emit(ctx, event.Event{
-						ID:        fmt.Sprintf("%s-tool-call-pending", toolCallID),
-						Type:      event.EventAgentToolCall,
-						SessionID: sessionID,
-						Data: event.AgentToolCallData{
-							ToolCallID: toolCallID,
-							ToolName:   toolName,
-							Arguments:  args,
-							Iteration:  iteration,
-						},
-					})
-				} else if toolCallID != "" && pendingToolCalls[toolCallID] && args != nil {
-					emittedEventTypes["tool_call_progress"]++
-					_ = e.eventBus.Emit(ctx, event.Event{
-						ID:        fmt.Sprintf("%s-tool-call-progress", toolCallID),
-						Type:      event.EventAgentToolCall,
-						SessionID: sessionID,
-						Data: event.AgentToolCallData{
-							ToolCallID: toolCallID,
-							ToolName:   toolName,
-							Arguments:  args,
-							Iteration:  iteration,
-						},
-					})
+	var answerGuard streamAnswerGuard
+	// Admit leading whitespace only alongside visible text from this Feed.
+	// The bounded writer may split an admitted indent into whitespace frames.
+	emitFeedAnswers := func(parts []agenttools.ThinkAnswerSource) {
+		if !answerStreamed {
+			visible := false
+			for _, part := range parts {
+				if strings.TrimSpace(part.Content) != "" {
+					visible = true
+					break
 				}
 			}
-
-			// Handle thinking tool's streaming thought content
-			if chunk.ResponseType == types.ResponseTypeThinking && chunk.Data != nil {
-				if source, _ := chunk.Data["source"].(string); source == "thinking_tool" {
-					toolCallID, _ := chunk.Data["tool_call_id"].(string)
-					eventID, exists := thinkingToolIDs[toolCallID]
-					if !exists {
-						eventID = generateEventID("thinking-tool")
-						thinkingToolIDs[toolCallID] = eventID
-					}
-					emittedEventTypes["thinking_tool_chunk"]++
-					e.eventBus.Emit(ctx, event.Event{
-						ID:        eventID,
-						Type:      event.EventAgentThought,
-						SessionID: sessionID,
-						Data: event.AgentThoughtData{
-							Content:   chunk.Content,
-							Iteration: iteration,
-							Done:      false,
-						},
-					})
+			if !visible {
+				return
+			}
+		}
+		var prefix strings.Builder
+		started := false
+		var lastAt time.Time
+		for _, part := range parts {
+			lastAt = part.At
+			if !started && strings.TrimSpace(part.Content) == "" {
+				prefix.WriteString(part.Content)
+				continue
+			}
+			if !started {
+				// Whitespace has no renewal candidate of its own. Its first
+				// real word keeps that word's exact source timestamp.
+				part.Content = prefix.String() + part.Content
+				started = true
+			}
+			emitAnswer(part.Content, part.At)
+		}
+		if !started && prefix.Len() > 0 {
+			emitAnswer(prefix.String(), lastAt)
+		}
+	}
+	var sourceCandidateAt time.Time
+	emitChunk := func(chunk *types.StreamResponse, _ string) {
+		if ordinary != nil {
+			if ordinary.body.err != nil {
+				return
+			}
+			bodyFrame := chunk.ResponseType == types.ResponseTypeAnswer || chunk.ResponseType == ""
+			if ordinary.body.rejected && bodyFrame {
+				return
+			}
+			boundary := chunk.ResponseType != types.ResponseTypeAnswer && chunk.ResponseType != ""
+			if boundary || len(chunk.ToolCalls) > 0 {
+				if !ordinary.boundary() {
 					return
 				}
 			}
+		}
+		if chunk.ResponseType == types.ResponseTypeToolCall && chunk.Data != nil {
+			toolCallID, _ := chunk.Data["tool_call_id"].(string)
+			toolName, _ := chunk.Data["tool_name"].(string)
+			args, _ := chunk.Data["arguments"].(map[string]any)
 
-			// reasoning_content (separate thinking channel, e.g. DeepSeek V4) →
-			// thought area. Forward the Done marker the provider sends when it
-			// transitions from reasoning to answer.
-			if chunk.ResponseType == types.ResponseTypeThinking {
-				if chunk.Content != "" {
-					thinkingOpen = true
-					emitThought(chunk.Content, false)
-				} else if chunk.Done && thinkingOpen {
-					closeThinking()
+			if toolCallID != "" && toolName != "" && !pendingToolCalls[toolCallID] {
+				pendingToolCalls[toolCallID] = true
+				emittedEventTypes["tool_call_pending"]++
+				_ = e.eventBus.Emit(ctx, event.Event{
+					ID:        fmt.Sprintf("%s-tool-call-pending", toolCallID),
+					Type:      event.EventAgentToolCall,
+					SessionID: sessionID,
+					Data: event.AgentToolCallData{
+						ToolCallID: toolCallID,
+						ToolName:   toolName,
+						Arguments:  args,
+						Iteration:  iteration,
+					},
+				})
+			} else if toolCallID != "" && pendingToolCalls[toolCallID] && args != nil {
+				emittedEventTypes["tool_call_progress"]++
+				_ = e.eventBus.Emit(ctx, event.Event{
+					ID:        fmt.Sprintf("%s-tool-call-progress", toolCallID),
+					Type:      event.EventAgentToolCall,
+					SessionID: sessionID,
+					Data: event.AgentToolCallData{
+						ToolCallID: toolCallID,
+						ToolName:   toolName,
+						Arguments:  args,
+						Iteration:  iteration,
+					},
+				})
+			}
+		}
+
+		// Handle thinking tool's streaming thought content
+		if chunk.ResponseType == types.ResponseTypeThinking && chunk.Data != nil {
+			if source, _ := chunk.Data["source"].(string); source == "thinking_tool" {
+				toolCallID, _ := chunk.Data["tool_call_id"].(string)
+				eventID, exists := thinkingToolIDs[toolCallID]
+				if !exists {
+					eventID = generateEventID("thinking-tool")
+					thinkingToolIDs[toolCallID] = eventID
 				}
+				emittedEventTypes["thinking_tool_chunk"]++
+				_ = e.eventBus.Emit(ctx, event.Event{
+					ID:        eventID,
+					Type:      event.EventAgentThought,
+					SessionID: sessionID,
+					Data: event.AgentThoughtData{
+						Content:   chunk.Content,
+						Iteration: iteration,
+						Done:      false,
+					},
+				})
 				return
 			}
+		}
 
-			// Plain content channel. Streamed live to the answer area
-			// (optimistically rendered as the final answer). If the round turns
-			// out to call tools, this was a preamble; the subsequent tool-call
-			// events let the UI retract it from the answer area and relocate it
-			// into the steps. Split out any inline <think> reasoning so it goes
-			// to the thought area instead.
-			var thinkPart, answerPart, tailThought, tailAnswer string
+		// reasoning_content (separate thinking channel, e.g. DeepSeek V4) →
+		// thought area. Forward the Done marker the provider sends when it
+		// transitions from reasoning to answer.
+		if chunk.ResponseType == types.ResponseTypeThinking {
 			if chunk.Content != "" {
-				thinkPart, answerPart = splitter.Feed(chunk.Content)
-			}
-			if chunk.Done {
-				tailThought, tailAnswer = splitter.Flush()
-			}
-			// Both body segments are now known. Associated thought/Done writes
-			// may block on live proof, so neither may move this candidate time.
-			candidateAt := time.Now()
-			if thinkPart != "" {
 				thinkingOpen = true
-				emitThought(thinkPart, false)
-			}
-			emitAnswer(answerPart, candidateAt)
-			if chunk.Done {
-				if tailThought != "" {
-					thinkingOpen = true
-					emitThought(tailThought, false)
-				}
-				emitAnswer(tailAnswer, candidateAt)
+				emitThought(chunk.Content, false)
+			} else if chunk.Done && thinkingOpen {
 				closeThinking()
 			}
-		},
-	)
+			return
+		}
+
+		// Plain content channel. Streamed live to the answer area
+		// (optimistically rendered as the final answer). If the round turns
+		// out to call tools, this was a preamble; the subsequent tool-call
+		// events let the UI retract it from the answer area and relocate it
+		// into the steps. Split out any inline <think> reasoning so it goes
+		// to the thought area instead.
+		var thinkPart, tailThought string
+		var answerParts, tailAnswers []agenttools.ThinkAnswerSource
+		candidateAt := sourceCandidateAt
+		if candidateAt.IsZero() {
+			candidateAt = time.Now()
+		}
+		if chunk.Content != "" {
+			thinkPart, answerParts = splitter.FeedWithSource(chunk.Content, candidateAt)
+		}
+		if chunk.Done {
+			tailThought, tailAnswers = splitter.FlushWithSource()
+		}
+
+		if thinkPart != "" {
+			if ordinary != nil && !ordinary.boundary() {
+				return
+			}
+			thinkingOpen = true
+			emitThought(thinkPart, false)
+		}
+		emitFeedAnswers(answerGuard.feed(answerParts))
+		if chunk.Done {
+			if tailThought != "" {
+				if ordinary != nil && !ordinary.boundary() {
+					return
+				}
+				thinkingOpen = true
+				emitThought(tailThought, false)
+			}
+			emitFeedAnswers(answerGuard.feed(tailAnswers))
+			closeThinking()
+		}
+	}
+	if ordinary != nil {
+		display := &ordinaryDisplayOrigins{decoder: e.modelContext.OriginStreamDecoder()}
+		defer display.discard()
+		display.emit = func(chunk *types.StreamResponse, at time.Time) error {
+			sourceCandidateAt = at
+			emitChunk(chunk, "")
+			sourceCandidateAt = time.Time{}
+			if ordinary.body.err != nil {
+				return ordinary.body.err
+			}
+			return ordinary.check()
+		}
+		ordinaryWait.originDecoder = display.decoder
+		ordinaryWait.originFail = ordinary.fail
+		ordinaryWait.originEmit = func(chunk *types.StreamResponse, spans []modelcontext.OriginSpan,
+			origin uint64, at time.Time,
+		) error {
+			if ordinary.body.rejected {
+				return nil // Abort discards undecided body and deferred displays, never replays them.
+			}
+			err := display.push(chunk, spans, origin, at)
+			ordinary.fail(err)
+			return err
+		}
+		abort := ordinaryWait.abort
+		ordinaryWait.abort = func() { abort(); display.discard() }
+	}
+	llmResult, err := e.streamLLMToEventBusWithWait(ctx, messages, opts, emitChunk, ordinaryWait)
+	if ordinary != nil && ordinary.body.err != nil {
+		return nil, ordinary.body.err
+	}
 	if err != nil {
 		logger.Errorf(ctx, "[Agent][Thinking] Iteration-%d failed: %v", iteration+1, err)
 		return nil, err
+	}
+	// EOF is not completion. Drain only after the original terminal/usage and
+	// error checks accepted the whole stream; all other exits discard the tail.
+	// A provider Done can be invalidated by later content, so it is too early
+	// to release the guard's ambiguous suffix in the frame callback.
+	emitFeedAnswers(answerGuard.finish())
+	if ordinary != nil {
+		if err := ordinary.body.flush(); err != nil {
+			return nil, err
+		}
+	}
+
+	if answerPublishErr != nil {
+		return nil, answerPublishErr
 	}
 
 	// Emit diagnostics: helps identify when answer content went to "thought" vs "final_answer" events
 	logger.Infof(ctx, "[Agent][Thinking] Iteration-%d completed: content=%d chars, tool_calls=%d, emitted_events=%v",
 		iteration+1, len(llmResult.Content), len(llmResult.ToolCalls), emittedEventTypes)
 
-	fullContent := agenttools.StripThinkBlocks(llmResult.Content)
+	fullContent := terminalAnswerText(publishedAnswer.String(), answerStreamed)
 
 	// Use actual finish_reason from LLM stream instead of hardcoding "stop".
 	// Fallback to "stop" when the stream did not report a finish_reason

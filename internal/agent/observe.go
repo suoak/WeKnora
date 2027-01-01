@@ -389,22 +389,25 @@ func (e *AgentEngine) analyzeResponse(
 			"content_len": len(response.Content),
 		})
 
-		answer := response.Content
+		answer := terminalAnswerText(response.Content, response.AnswerStreamed)
 		if answer == "" {
 			answer = "Sorry, this request was blocked by the content safety policy. Please try rephrasing your question."
 		}
 
-		answerID := generateEventID("answer")
-		e.eventBus.Emit(ctx, event.Event{
-			ID:        answerID,
-			Type:      event.EventAgentFinalAnswer,
-			SessionID: sessionID,
-			Data: event.AgentFinalAnswerData{
-				Content: answer,
-				Done:    false,
-			},
-		})
-		e.eventBus.Emit(ctx, event.Event{
+		answerID := response.AnswerEventID
+		if !response.AnswerStreamed || answerID == "" || answer != response.Content {
+			answerID = generateEventID("answer")
+			_ = e.eventBus.Emit(ctx, event.Event{
+				ID:        answerID,
+				Type:      event.EventAgentFinalAnswer,
+				SessionID: sessionID,
+				Data: event.AgentFinalAnswerData{
+					Content: answer,
+					Done:    false,
+				},
+			})
+		}
+		_ = e.eventBus.Emit(ctx, event.Event{
 			ID:        answerID,
 			Type:      event.EventAgentFinalAnswer,
 			SessionID: sessionID,
@@ -425,7 +428,7 @@ func (e *AgentEngine) analyzeResponse(
 	if isNaturalStopFinishReason(response.FinishReason) && len(response.ToolCalls) == 0 {
 		// Strip <think>…</think> blocks that some models embed in content
 		// (DeepSeek, Qwen, etc.) before processing or displaying.
-		response.Content = agenttools.StripThinkBlocks(response.Content)
+		response.Content = terminalAnswerText(response.Content, response.AnswerStreamed)
 		logger.Infof(ctx, "[Agent][Round-%d] Agent finished naturally: answer=%d chars, duration=%dms",
 			iteration+1, len(response.Content), time.Since(roundStart).Milliseconds())
 		common.PipelineInfo(ctx, "Agent", "round_final_answer", map[string]interface{}{
@@ -466,7 +469,7 @@ func (e *AgentEngine) analyzeResponse(
 		} else {
 			answerID = generateEventID("answer")
 			if response.Content != "" {
-				e.eventBus.Emit(ctx, event.Event{
+				_ = e.eventBus.Emit(ctx, event.Event{
 					ID:        answerID,
 					Type:      event.EventAgentFinalAnswer,
 					SessionID: sessionID,
@@ -509,7 +512,7 @@ func (e *AgentEngine) analyzeResponse(
 	// fragment, and the reliable form of continuation (assistant prefill) is
 	// not available on most OpenAI-compatible endpoints.
 	if isLengthFinishReason(response.FinishReason) && len(response.ToolCalls) == 0 {
-		response.Content = agenttools.StripThinkBlocks(response.Content)
+		response.Content = terminalAnswerText(response.Content, response.AnswerStreamed)
 		round := iteration + 1
 		// Nothing was produced but reasoning: there is no partial answer to
 		// hand over, so use the existing empty-content path, which nudges and

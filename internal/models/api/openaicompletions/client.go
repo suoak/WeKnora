@@ -301,7 +301,9 @@ func splitThinkTags(content string) (answer, reasoning string) {
 func (c *Client) processStream(
 	ctx context.Context, body io.Reader, ch chan<- types.StreamResponse, dumper *api.StreamPacketDumper,
 ) {
+	api.ArmParsedUsage(ctx)
 	assembler := api.NewStreamAssembler(ctx, c.cfg.Endpoint.Model)
+	sawFinishReason := false
 	reader := api.NewSSEReader(body)
 	var reasoningDetails []json.RawMessage
 
@@ -358,8 +360,21 @@ func (c *Client) processStream(
 			assembler.Fail(ch, fmt.Errorf("API stream error: %s", env.Error.Message))
 			return
 		}
+		terminalUsage := sawFinishReason
+		for _, choice := range env.Choices {
+			if choice.FinishReason != "" {
+				terminalUsage = true
+			}
+		}
 		if env.Usage != nil {
-			assembler.SetUsage(env.Usage.ToTokenUsage(c.cfg.Settings.PromptCacheAccounting))
+			u := env.Usage.ToTokenUsage(c.cfg.Settings.PromptCacheAccounting)
+			// A choices-empty snapshot before any finish context is known-only.
+			// Finality belongs to this exact parsed snapshot, not to reader exit.
+			api.PublishParsedUsage(ctx, u, terminalUsage)
+			assembler.SetUsage(u)
+		}
+		if terminalUsage {
+			sawFinishReason = true
 		}
 		if len(env.Choices) == 0 {
 			continue
